@@ -245,6 +245,7 @@ function page({ file, title, desc, active, body, model, scripts }) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(desc)}">
   <meta property="og:title" content="${esc(title)}">
