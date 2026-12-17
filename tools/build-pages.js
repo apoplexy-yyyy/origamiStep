@@ -20,7 +20,8 @@ const VERSION = (() => {
   const ymd = `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
   return { label: `v${VERSION_BASE}.${n + 1}`, date: ymd };
 })();
-const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file);
+// Cloudflare Pages は .html なしのURLが正式（cat.html → /cat に転送される）
+const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file.replace(/\.html$/, ''));
 const CONTACT = {
   mail: 'apoplexy.yyyy@gmail.com',
   x: 'apoplexy_yyyy',
