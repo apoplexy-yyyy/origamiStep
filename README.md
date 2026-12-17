@@ -2,7 +2,7 @@
 
 折り紙の折り方を、紙が実際に折れていくアニメーションで1手ずつ見せるサイトです。
 
-公開ページ：https://apoplexy-yyyy.github.io/origamiStep/
+公開ページ：https://origamistep.pages.dev/
 
 - ビルド不要の素の HTML / CSS / JavaScript。`index.html` をブラウザで開くだけで動きます。
 - 作品：紙飛行機・かぶと・いぬの顔・鶴

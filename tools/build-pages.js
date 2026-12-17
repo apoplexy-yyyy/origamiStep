@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..');
 const SITE = 'おりがみステップ';
 const YEAR = 2026;
 // 公開先（GitHub Pages）。X の投稿・canonical・og:url に使う
-const BASE_URL = 'https://apoplexy-yyyy.github.io/origamiStep/';
+const BASE_URL = 'https://origamistep.pages.dev/';
 // バージョン（x.x.x）：メジャー.マイナーは VERSION_BASE を手で上げる。パッチはコミットの数 + 1（このあとコミットする版）で自動
 // ヘッダーのタイトルの横に、作った日付と一緒に出す
 const VERSION_BASE = '1.1';
