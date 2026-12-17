@@ -360,8 +360,48 @@
 
   // ---- 初期化 -------------------------------------------------------------
   // 作品ごとのページ（<body data-model="crane"> など）。トップに古い URL（index.html#/crane）で来たら作品ページへ
+  // トップの見本：紙飛行機が1手ずつ折られていくのを、くり返し再生する
+  function startHeroAnim(svg) {
+    const m = compiled.find((x) => x.id === 'plane');
+    if (!m) return;
+    const r = new O.Renderer(svg, { pad: 0.14, guides: false });
+    r.setColor(m.color);
+    const box = (st) => G.bbox(st.map((f) => f.pts));
+    // 再生する区切り：うら返し（pre）→ 手順、の順。最後はできあがりで少し止まる
+    const segs = [];
+    m.compiled.forEach((cs, i) => {
+      const bb = G.bboxUnion(box(m.shown[i]), box(m.states[i + 1]));
+      if (cs.pre) segs.push({ cs: cs.pre, bb, dur: 700, hold: 150, step: i });
+      segs.push({ cs, bb, dur: 1100, hold: 450, step: i });
+    });
+    const cap = $('#hero-cap');
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let k = 0, start = null, last = 0;
+    r.setTarget(segs[0].bb, true);
+    function tick(ts) {
+      const dt = last ? ts - last : 16;
+      last = ts;
+      if (start == null) { start = ts; r.setTarget(segs[k].bb); }
+      const s = segs[k];
+      const t = reduce ? 1 : Math.min(1, (ts - start) / s.dur);
+      r.stepViewBox(dt);
+      const items = O.Engine.frame(s.cs, t);
+      r.render(items, [], 0, [{ marks: marksUntil(m, s.step + (t >= 1 ? 1 : 0)), alpha: 1 }]);
+      if (cap) cap.textContent = `紙飛行機　手順 ${s.step + 1} / ${m.steps.length}`;
+      const end = k === segs.length - 1;
+      if (ts - start > s.dur + (end ? 2200 : s.hold)) {
+        k = end ? 0 : k + 1;
+        start = null;
+        if (k === 0) r.setTarget(segs[0].bb, true);
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
   function init() {
     if ($('#model-list')) buildList();
+    if ($('#hero-anim')) startHeroAnim($('#hero-anim'));
     const fixed = document.body.dataset.model;
     if (!fixed) {
       const old = location.hash.replace(/^#\/?/, '');

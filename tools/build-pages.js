@@ -10,13 +10,15 @@ const SITE = 'おりがみステップ';
 const YEAR = 2026;
 // 公開先（GitHub Pages）。X の投稿・canonical・og:url に使う
 const BASE_URL = 'https://apoplexy-yyyy.github.io/origamiStep/';
-// バージョン：コミットの数 + 1（このあとコミットする版の番号）と、作った日付。ヘッダーのタイトルの横に出す
+// バージョン（x.x.x）：メジャー.マイナーは VERSION_BASE を手で上げる。パッチはコミットの数 + 1（このあとコミットする版）で自動
+// ヘッダーのタイトルの横に、作った日付と一緒に出す
+const VERSION_BASE = '1.1';
 const VERSION = (() => {
   let n = 0;
   try { n = +require('child_process').execSync('git rev-list --count HEAD', { cwd: root }).toString().trim(); } catch (e) { /* git なし */ }
   const d = new Date();
   const ymd = `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
-  return { label: `ver.${n + 1}`, date: ymd };
+  return { label: `v${VERSION_BASE}.${n + 1}`, date: ymd };
 })();
 const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file);
 const CONTACT = {
@@ -275,9 +277,15 @@ page({
   desc: '紙飛行機・かぶと・いぬの顔・鶴の折り方を、紙が実際に折れていくアニメーションで1手ずつ解説する折り紙サイトです。つぶし折り・花弁折り・中割り折りも立体的な動きで確認できます。',
   active: 'top',
   body: `    <section class="hero">
-      <h1>紙が動いて、1手ずつわかる折り紙</h1>
-      <p class="lead">${SITE}は、折り紙の折り方を「紙が実際に折れていく動き」で見せる折り方ガイドです。折り図だけではわかりにくい、紙をどちらへ、どこまで折るのかを、1手ずつアニメーションで確かめながら折り進められます。</p>
-      ${shareButton(`${SITE}｜紙が動いて1手ずつわかる折り紙の折り方`, 'index.html')}
+      <div class="hero-text">
+        <h1>紙が動いて、1手ずつわかる折り紙</h1>
+        <p class="lead">${SITE}は、折り紙の折り方を「紙が実際に折れていく動き」で見せる折り方ガイドです。折り図だけではわかりにくい、紙をどちらへ、どこまで折るのかを、1手ずつアニメーションで確かめながら折り進められます。</p>
+        ${shareButton(`${SITE}｜紙が動いて1手ずつわかる折り紙の折り方`, 'index.html')}
+      </div>
+      <a class="hero-anim" href="plane.html" title="紙飛行機の折り方を見る">
+        <svg id="hero-anim" role="img" aria-label="紙飛行機が折られていくアニメーション"></svg>
+        <span id="hero-cap" class="hero-cap">紙飛行機</span>
+      </a>
     </section>
 
     <section id="list-view">
