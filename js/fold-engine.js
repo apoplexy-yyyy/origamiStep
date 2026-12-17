@@ -1,0 +1,874 @@
+// 折りエンジン：紙の状態（重なり順つき多角形の集合）に手順を適用し、アニメーション用データを作る
+//
+// 紙の状態 facet = { pts:[[x,y]...], face:'front'|'back', z:number, tags:[...] }
+//
+// 手順の共通オプション  morph:true  点を始め→終わりへまっすぐ動かす（翼を開くなど、紙がつながったまま動くとき）
+//                      via:[p1,p2]  動く部分をいったんこの線で垂直に立て、そこから開いておさえる（つぶし折り）
+//
+// 手順（step）の種類
+//   fold   : 折り線で折る。folds:[subFold...] を「同時に」適用（中割り折り・花弁折りなども表現できる）
+//   crease : 折って戻す（折り筋をつける）。folds を順番に再生し、形は変えずに折り筋だけ残す
+//   flip   : 裏返す（左右に返す）
+//   rotate : 向きを変える（angle: 度、時計回り）
+//   petal  : 花弁折り。面を3次元の剛体として、折り線を蝶番にしたリンク機構で動かす（下の「petal」参照）
+//
+// subFold のオプション
+//   line:[p1,p2]  折り線     move:[x,y] 動かす側にある点     kind:'valley'|'mountain'
+//   only:['A&B',...] / except:[...]  タグで動かす層を選ぶ（'&' は AND、配列は OR）
+//   clip:[{line:[p1,p2], keep:[x,y]}]  動かす範囲をさらに半平面で制限
+//   chain:[[p1,p2] | {c,deg,shift}, ...]  折った後に続けて行う鏡映（線）や回転（花弁折りの側面、翼を開くなど）
+//   whole:true   折り線で切らず、選んだ部分をまるごと動かす（move は使わない）
+//   tag:'name'   動かした部分にタグを付ける
+//   tagSides:{TAG:[x,y],...}  crease で、指定点の側にある部分にタグを付ける
+//   layer / z / zBelow / zAbove  折った後の重なり順の指定
+//
+// 紙のつながり：どの小手順にも選ばれていない層でも、動く部分と（元の紙で）辺がつながっていて
+// 折り線の動く側にあれば、一緒に折る。つなぎ目が折り線や clip の線の上にあるときは、そこで曲がるだけなので一緒には動かない。
+(function (O) {
+  'use strict';
+  const G = O.G;
+
+  // m: 元の紙の座標 → 今の座標 の対応（(0,0),(1,0),(0,1) の行き先で表す）
+  const ID = [[0, 0], [1, 0], [0, 1]];
+  const clone = (f) => ({
+    pts: f.pts.map((p) => [p[0], p[1]]), face: f.face, z: f.z, tags: f.tags.slice(), m: f.m || ID, force: f.force,
+  });
+  const flipFace = (face) => (face === 'front' ? 'back' : 'front');
+  const matchExpr = (f, expr) => expr.split('&').every((t) => f.tags.includes(t.trim()));
+  const selects = (f, sf) => {
+    if (sf.only && !sf.only.some((e) => matchExpr(f, e))) return false;
+    if (sf.except && sf.except.some((e) => matchExpr(f, e))) return false;
+    return true;
+  };
+
+  // f を直線で分け、sign 側（mv）と反対側（st）を返す
+  function halves(f, a, b, sign) {
+    const P = G.clip(f.pts, a, b, sign);
+    const N = G.clip(f.pts, a, b, -sign);
+    const mv = G.isValid(P) ? Object.assign(clone(f), { pts: P }) : null;
+    const st = G.isValid(N) ? Object.assign(clone(f), { pts: N }) : null;
+    return { mv, st };
+  }
+
+  function applyOp(p, op, t) {
+    if (op.type === 'reflect') return G.partialReflect(p, op.a, op.b, t);
+    if (op.type === 'rotate') {
+      const r = G.rotate(p, op.c, op.ang * t);
+      return [r[0] + op.shift[0] * t, r[1] + op.shift[1] * t];
+    }
+    return p;
+  }
+  const applyOps = (p, ops, t) => ops.reduce((q, op) => applyOp(q, op, t), p);
+  const reflectCount = (ops) => ops.filter((o) => o.type === 'reflect').length;
+
+  // ---- 紙のつながり --------------------------------------------------------
+  const aff = (m, p) => [
+    m[0][0] + p[0] * (m[1][0] - m[0][0]) + p[1] * (m[2][0] - m[0][0]),
+    m[0][1] + p[0] * (m[1][1] - m[0][1]) + p[1] * (m[2][1] - m[0][1]),
+  ];
+  function affInv(m, q) {
+    const o = m[0], u = G.sub(m[1], o), v = G.sub(m[2], o), r = G.sub(q, o);
+    const det = u[0] * v[1] - u[1] * v[0];
+    return [(r[0] * v[1] - r[1] * v[0]) / det, (u[0] * r[1] - u[1] * r[0]) / det];
+  }
+  const origPoly = (f) => f.pts.map((p) => affInv(f.m || ID, p));
+
+  // A と B が元の紙で共有している辺（元の座標の区間）の一覧
+  function sharedSegs(A, B) {
+    const pa = origPoly(A), pb = origPoly(B), segs = [];
+    for (let i = 0; i < pa.length; i++) {
+      const p = pa[i], q = pa[(i + 1) % pa.length];
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (L < 1e-9) continue;
+      const d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
+      for (let j = 0; j < pb.length; j++) {
+        const r = pb[j], w = pb[(j + 1) % pb.length];
+        if (Math.abs(G.cross(d, G.sub(r, p))) > 1e-6 || Math.abs(G.cross(d, G.sub(w, p))) > 1e-6) continue;
+        const t1 = G.dot(G.sub(r, p), d), t2 = G.dot(G.sub(w, p), d);
+        const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(L, Math.max(t1, t2));
+        if (hi - lo > 1e-5) segs.push([G.add(p, G.mul(d, lo)), G.add(p, G.mul(d, hi))]);
+      }
+    }
+    return segs;
+  }
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
+  // A と B が、lines のどれの上でもない辺でつながっているか
+  function linked(A, B, lines) {
+    for (const [o1, o2] of sharedSegs(A, B)) {
+      const c1 = aff(A.m || ID, o1), c2 = aff(A.m || ID, o2);
+      if (!near(c1, aff(B.m || ID, o1)) || !near(c2, aff(B.m || ID, o2))) continue;
+      if (lines.some(([a, b]) => Math.abs(G.side(c1, a, b)) < 1e-6 && Math.abs(G.side(c2, a, b)) < 1e-6)) continue;
+      return true;
+    }
+    return false;
+  }
+  // 動く部分とつながっている自由な層を、折り線の動く側で切って一緒に動かす
+  function pullConnected(work, isMover, isFree, a, b, sign, lines, mark) {
+    for (let changed = true; changed;) {
+      changed = false;
+      const movers = work.filter(isMover);
+      const out = [];
+      for (const f of work) {
+        if (!isFree(f)) { out.push(f); continue; }
+        const { mv, st } = halves(f, a, b, sign);
+        if (mv && movers.some((M) => linked(M, mv, lines))) {
+          mark(mv);
+          out.push(mv);
+          if (st) { st.claim = -1; out.push(st); }
+          changed = true;
+        } else out.push(f);
+      }
+      work = out;
+    }
+    return work;
+  }
+
+  // ---- 遠近感 --------------------------------------------------------------
+  // 折り線を軸に起き上がった紙は、折り線からの距離 d に対して高さ d·sin(πt) だけ手前に来る。
+  // 手前に来た点は、視点の中心から外へ少し広がって見える（紙の角が弧を描いてはみ出す）。
+  function opsWithLift(p, ops, t, sign) {
+    let q = p, h = 0;
+    for (const op of ops) {
+      if (op.type === 'reflect') h += Math.abs(G.side(q, op.a, op.b)) * Math.sin(Math.PI * t);
+      q = applyOp(q, op, t);
+    }
+    return { q, h: h * sign };
+  }
+  function viewOf(cstep) {
+    if (!cstep._view) {
+      const bb = G.bbox(cstep.pieces.map((p) => p.pts));
+      const size = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0, 0.2);
+      cstep._view = { c: [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2], f: 3 * size };
+    }
+    return cstep._view;
+  }
+  function project(q, h, view) {
+    const k = view.f / (view.f - h);
+    return [view.c[0] + (q[0] - view.c[0]) * k, view.c[1] + (q[1] - view.c[1]) * k];
+  }
+
+  // z を密な順位（0,1,2,...）に正規化
+  function rankZ(values) {
+    const uniq = Array.from(new Set(values.map((v) => Math.round(v * 1e6) / 1e6))).sort((a, b) => a - b);
+    const map = new Map(uniq.map((v, i) => [v, i]));
+    return values.map((v) => map.get(Math.round(v * 1e6) / 1e6));
+  }
+
+  function finish(pieces) {
+    const post = pieces.map((pc) => ({
+      pts: pc.pts.map((p) => applyOps(p, pc.ops, 1)),
+      face: reflectCount(pc.ops) % 2 ? flipFace(pc.face) : pc.face,
+      z: pc.zEnd,
+      tags: pc.tags.slice(),
+      m: (pc.m || ID).map((p) => applyOps(p, pc.ops, 1)),
+    }));
+    const ranks = rankZ(post.map((f) => f.z));
+    post.forEach((f, i) => { f.z = ranks[i]; });
+    return post;
+  }
+
+  // ---- fold ---------------------------------------------------------------
+  function compileFold(facets, step) {
+    const subs = step.folds || [step];
+    let work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
+
+    subs.forEach((sf, k) => {
+      const [a, b] = sf.line;
+      const sign = sf.whole ? 1 : Math.sign(G.side(sf.move, a, b));
+      const next = [];
+      for (const f of work) {
+        if (f.claim >= 0 || !selects(f, sf)) { next.push(f); continue; }
+        // whole: 折り線で切らずに、選んだ部分をまるごと動かす
+        let { mv, st } = sf.whole ? { mv: Object.assign(clone(f), { claim: -1 }), st: null } : halves(f, a, b, sign);
+        if (st) { st.claim = -1; next.push(st); }
+        if (mv && sf.clip) {
+          for (const c of sf.clip) {
+            const cs = Math.sign(G.side(c.keep, c.line[0], c.line[1]));
+            const parts = halves(mv, c.line[0], c.line[1], cs);
+            if (parts.st) { parts.st.claim = -1; next.push(parts.st); }
+            mv = parts.mv;
+            if (!mv) break;
+          }
+        }
+        if (mv) { mv.claim = k; next.push(mv); }
+      }
+      work = next;
+      if (!sf.whole) {
+        const lines = [sf.line].concat((sf.clip || []).map((c) => c.line));
+        work = pullConnected(work, (f) => f.claim === k, (f) => f.claim < 0 && !subs.some((s2) => selects(f, s2)),
+          a, b, sign, lines, (f) => { f.claim = k; });
+      }
+    });
+
+    const zs = work.map((f) => f.z);
+    const maxZ = Math.max(...zs), minZ = Math.min(...zs);
+    const pieces = work.map((f) => ({
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null, sub: -1,
+    }));
+
+    subs.forEach((sf, k) => {
+      const ops = [{ type: 'reflect', a: sf.line[0], b: sf.line[1] }]
+        .concat((sf.chain || []).map((l) => (Array.isArray(l)
+          ? { type: 'reflect', a: l[0], b: l[1] }
+          : { type: 'rotate', c: l.c, ang: (l.deg * Math.PI) / 180, shift: l.shift || [0, 0] })));
+      const moved = pieces.filter((pc, i) => work[i].claim === k);
+      if (!moved.length) return;
+      const zmin = Math.min(...moved.map((p) => p.zStart));
+      const zmax = Math.max(...moved.map((p) => p.zStart));
+      const span = zmax - zmin + 1;
+      const odd = reflectCount(ops) % 2 === 1;
+      const kind = sf.kind || 'valley';
+      const unclaimed = (expr) => pieces.filter((pc, i) => work[i].claim < 0 && matchExpr(pc, expr)).map((p) => p.zStart);
+      for (const pc of moved) {
+        // 折り終わりは重なりが逆順になる（奇数回の鏡映）。折っている前半は元の順のまま
+        const fracEnd = odd ? (zmax - pc.zStart) / span : (pc.zStart - zmin) / span;
+        const fracLift = (pc.zStart - zmin) / span;
+        const zFor = (frac) => {
+          if (sf.zBelow) { const r = unclaimed(sf.zBelow); return (r.length ? Math.min(...r) : minZ) - 0.9 + frac * 0.8; }
+          if (sf.zAbove) { const r = unclaimed(sf.zAbove); return (r.length ? Math.max(...r) : maxZ) + 0.1 + frac * 0.8; }
+          if (typeof sf.z === 'number') return sf.z + frac * 0.9;
+          if (kind === 'mountain') return minZ - (sf.layer || 1) - 0.95 + frac * 0.9;
+          return maxZ + (sf.layer || 1) + frac * 0.9;
+        };
+        pc.zEnd = zFor(fracEnd);
+        pc.zLift = zFor(fracLift);
+        pc.ops = ops;
+        pc.moved = true;
+        pc.kind = kind;
+        pc.sub = k;
+        if (sf.tag) pc.tags = pc.tags.concat([sf.tag]);
+      }
+    });
+
+    const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
+    return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
+  }
+
+  // 折り線（実際に折れる範囲）と矢印を求める
+  function foldGuide(moved, sf, kind, mode) {
+    if (!moved.length) return null;
+    const [a, b] = sf.line;
+    const d = G.norm(G.sub(b, a));
+    let onLine = [];
+    let all = [];
+    for (const pc of moved) for (const p of pc.pts) {
+      const proj = G.dot(G.sub(p, a), d);
+      all.push(proj);
+      if (Math.abs(G.side(p, a, b)) < 1e-6) onLine.push(proj);
+    }
+    const use = onLine.length >= 2 ? onLine : all;
+    const lo = Math.min(...use) - 0.025, hi = Math.max(...use) + 0.025;
+    const seg = [G.add(a, G.mul(d, lo)), G.add(a, G.mul(d, hi))];
+    // 矢印：動く部分の重心 → 移動先
+    let area = 0, c = [0, 0];
+    for (const pc of moved) {
+      const ar = Math.abs(G.area(pc.pts));
+      c = G.add(c, G.mul(G.centroid(pc.pts), ar));
+      area += ar;
+    }
+    const from = sf.arrowFrom || G.mul(c, 1 / (area || 1));
+    const ops = moved[0].ops && moved[0].ops.length ? moved[0].ops : [{ type: 'reflect', a, b }];
+    const to = sf.arrowTo || applyOps(from, ops, 1);
+    return { type: 'line', seg, kind, mode, arrow: G.len(G.sub(to, from)) > 0.02 ? [from, to] : null };
+  }
+
+  // ---- crease（折って戻す）--------------------------------------------------
+  function compileCrease(facets, step) {
+    const subs = step.folds || [step];
+    let work = facets.map(clone);
+    subs.forEach((sf, k) => {
+      const [a, b] = sf.line;
+      const next = [];
+      for (const f of work) {
+        if (!selects(f, sf)) { next.push(f); continue; }
+        const { mv, st } = halves(f, a, b, 1);
+        for (const part of [mv, st]) {
+          if (!part) continue;
+          if (sf.tagSides) {
+            const c = G.centroid(part.pts);
+            for (const [tag, pt] of Object.entries(sf.tagSides)) {
+              if (Math.sign(G.side(pt, a, b)) === Math.sign(G.side(c, a, b))) part.tags.push(tag);
+            }
+          }
+          next.push(part);
+        }
+      }
+      work = next;
+      if (sf.move) {
+        const sign = Math.sign(G.side(sf.move, a, b));
+        const forced = (f) => !!(f.force && f.force.includes(k));
+        work = pullConnected(work,
+          (f) => forced(f) || (selects(f, sf) && Math.sign(G.side(G.centroid(f.pts), a, b)) === sign),
+          (f) => !forced(f) && !subs.some((s2) => selects(f, s2)),
+          a, b, sign, [sf.line], (f) => { f.force = (f.force || []).concat([k]); });
+      }
+    });
+
+    const pieces = work.map((f) => {
+      const c = G.centroid(f.pts);
+      const segOps = subs.map((sf, k) => {
+        if (!sf.move) return null;
+        const [a, b] = sf.line;
+        if (f.force && f.force.includes(k)) return { type: 'reflect', a, b, kind: sf.kind };
+        if (!selects(f, sf)) return null;
+        return Math.sign(G.side(sf.move, a, b)) === Math.sign(G.side(c, a, b)) ? { type: 'reflect', a, b, kind: sf.kind } : null;
+      });
+      return { pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], segOps, moved: false };
+    });
+
+    const guides = subs.map((sf, k) => {
+      if (!sf.move) return null;
+      const moved = pieces.filter((p) => p.segOps[k]).map((p) => Object.assign({}, p, { ops: [p.segOps[k]] }));
+      return foldGuide(moved, sf, sf.kind || 'valley', 'crease');
+    });
+    return { pieces, post: finish(pieces), guides: guides.filter(Boolean), segments: subs.length };
+  }
+
+  // ---- flip / rotate ------------------------------------------------------
+  function compileFlip(facets, step) {
+    const bb = G.bbox(facets.map((f) => f.pts));
+    const cx = typeof step.axis === 'number' ? step.axis : (bb.x0 + bb.x1) / 2;
+    const op = { type: 'reflect', a: [cx, 0], b: [cx, 1] };
+    const pieces = facets.map((f) => ({
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: -f.z, ops: [op], moved: true, kind: 'flip',
+    }));
+    return { pieces, post: finish(pieces), guides: [{ type: 'flip', bbox: bb }] };
+  }
+
+  function compileRotate(facets, step) {
+    const bb = G.bbox(facets.map((f) => f.pts));
+    const c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];
+    const to = step.center || c;
+    const op = { type: 'rotate', c, ang: (step.angle * Math.PI) / 180, shift: G.sub(to, c) };
+    const pieces = facets.map((f) => ({
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [op], moved: true, kind: 'rotate',
+    }));
+    return { pieces, post: finish(pieces), guides: [{ type: 'rotate', bbox: bb, angle: step.angle }] };
+  }
+
+  // 形は変えず、顔などの描き込み（marks）だけを加える
+  function compileDecorate(facets) {
+    const pieces = facets.map((f) => ({
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false,
+    }));
+    return { pieces, post: finish(pieces), guides: [] };
+  }
+
+  // ---- petal（花弁折り）---------------------------------------------------
+  // 面を3次元の剛体として動かす。頂点の補間はせず、各面は回転だけで動く。
+  //   hinge: 持ち上げる蝶番の線（H）   lift: 持ち上げる側の点
+  //   kites: [{ line, out }]  左右の折りすじ（out はふち側の点）
+  //   top:   持ち上げる層   flaps: その下で、ふちが top とつながっている層   tag: 持ち上げた部分のタグ
+  // 面（板）は5種類：center（中央、H を軸に回る）、side_i（中央のふち側。中央と flap_i の両方につながる）、
+  // flap_i（下の層のふち側。動かない部分と折りすじでつながる）、ground（動かない）。
+  // 折りすじはすべて V_i（kite_i と H の交点）を通るので、各側は V_i を中心とする球面4節リンクになり、
+  // 中央の角度 θ を決めると side_i と flap_i の向きがただ1つに決まる（自由度1）。
+  function compilePetal(facets, step) {
+    const [ha, hb] = step.hinge;
+    const signH = Math.sign(G.side(step.lift, ha, hb));
+    const kites = step.kites.map((k) => ({ a: k.line[0], b: k.line[1], out: Math.sign(G.side(k.out, k.line[0], k.line[1])) }));
+    const pieces = [];
+    let nid = 0;
+    const add = (f, plate) => pieces.push({
+      id: nid++, plate, pts: f.pts, face: f.face, tags: f.tags.slice(), m: f.m || ID, zStart: f.z, zEnd: f.z,
+      ops: [], moved: plate !== 'ground', kind: plate === 'ground' ? null : 'valley',
+    });
+    for (const f of facets) {
+      const isTop = selects(f, { only: step.top });
+      const isFlap = !isTop && selects(f, { only: step.flaps });
+      if (!isTop && !isFlap) { add(clone(f), 'ground'); continue; }
+      const { mv: low, st: high } = halves(f, ha, hb, signH);
+      if (high) add(high, 'ground');
+      if (!low) continue;
+      let rest = [low];
+      kites.forEach((k, i) => {
+        const next = [];
+        for (const g of rest) {
+          const { mv: out, st: inn } = halves(g, k.a, k.b, k.out);
+          if (out) add(out, (isTop ? 'side' : 'flap') + i);
+          if (inn) next.push(inn);
+        }
+        rest = next;
+      });
+      for (const g of rest) add(g, isTop ? 'center' : 'ground');
+    }
+
+    // 折り終わり（θ = π）は鏡映で正確に表す
+    const R = (a, b) => ({ type: 'reflect', a, b });
+    for (const pc of pieces) {
+      const m = /^(side|flap)(\d)$/.exec(pc.plate);
+      if (pc.plate === 'center') pc.ops = [R(ha, hb)];
+      else if (m) {
+        const k = kites[+m[2]];
+        pc.ops = m[1] === 'side' ? [R(k.a, k.b), R(ha, hb)] : [R(k.a, k.b)];
+      }
+      if ((pc.plate === 'center' || /^side/.test(pc.plate)) && step.tag) pc.tags.push(step.tag);
+    }
+
+    // 折りすじでつながった面どうし（元の紙で辺を共有し、今もその辺が重なっている）
+    const adj = [];
+    for (let i = 0; i < pieces.length; i++) for (let j = i + 1; j < pieces.length; j++) {
+      for (const seg of sharedSegs(pieces[i], pieces[j])) {
+        const ok = seg.every((o) => near(aff(pieces[i].m, o), aff(pieces[j].m, o)));
+        if (ok) { adj.push({ a: pieces[i].id, b: pieces[j].id, seg }); break; }
+      }
+    }
+
+    // リンク機構の定数
+    const P3 = (p) => [p[0], p[1], 0];
+    const hd = G.norm(G.sub(hb, ha));
+    const sides = kites.map((k) => {
+      const Vt = lineX(k.a, k.b, ha, hb);
+      let kd = G.norm(G.sub(k.b, k.a));
+      if (Math.sign(G.side(G.add(Vt, kd), ha, hb)) !== signH) kd = G.mul(kd, -1);
+      // h: V から中央側へ向かう H の向き
+      const other = kites.map((k2) => lineX(k2.a, k2.b, ha, hb)).find((p) => !near(p, Vt)) || step.lift;
+      let h = hd;
+      if (G.dot(G.sub(other, Vt), h) < 0) h = G.mul(h, -1);
+      // e0: side と flap の境目（H を kite で折り返した向き）
+      const e0 = G.sub(G.mul(kd, 2 * G.dot(h, kd)), h);
+      return { V: P3(Vt), k: P3(kd), e0: P3(e0), cosA: G.dot(kd, e0) };
+    });
+    const R3 = O.Rigid;
+    const axis = P3(hd);
+    // 持ち上げる向き（lift の点が手前 +z に来る向き）
+    const c0 = P3(lineX(kites[0].a, kites[0].b, ha, hb));
+    const dirSign = R3.applyT({ R: R3.axisRot(axis, 0.01), c: c0 }, P3(step.lift))[2] > 0 ? 1 : -1;
+    const kin = { axis, dirSign, c0, sides };
+    // 枝の選び方：θ が小さいとき e が e0 の近くにある方
+    sides.forEach((sd) => {
+      sd.sigma = 1;
+      const e = linkE(kin, sd, 1e-3);
+      sd.sigma = 1;
+      const ep = linkE(kin, sd, 1e-3);
+      sd.sigma = -1;
+      const em = linkE(kin, sd, 1e-3);
+      sd.sigma = R3.V.len(R3.V.sub(ep, sd.e0)) <= R3.V.len(R3.V.sub(em, sd.e0)) ? 1 : -1;
+      void e;
+    });
+
+    const cstep = { type: 'petal', pieces, adj, kin };
+    cstep.adjSet = new Set(adj.map((x) => x.a + '|' + x.b));
+
+    // 折り終わりの重なり順：θ = π の直前の幾何から決める（重なっていない面どうしは元の順）
+    const near1 = petalPose(cstep, Math.PI * (1 - 1e-4)).map(tagGroup);
+    const res = R3.analyze(near1, null);
+    res.order.forEach((idx, r) => { pieces[idx].zEnd = r; });
+    cstep.endRanked = true;
+
+    const guides = [
+      foldGuide(pieces.filter((p) => p.plate === 'center'), { line: step.hinge }, 'valley', 'fold'),
+    ].concat(kites.map((k, i) => {
+      const mv = pieces.filter((p) => p.plate === 'side' + i).map((p) => Object.assign({}, p, { ops: [R(k.a, k.b)] }));
+      const g = foldGuide(mv, { line: [k.a, k.b] }, 'mountain', 'fold');
+      if (g) g.arrow = null;
+      return g;
+    })).filter(Boolean);
+
+    // 段階（停止して確かめる位置）：θ の値
+    const D = Math.PI / 180;
+    cstep.stages = step.stages || { A: 0, B: 60 * D, C: 120 * D, D: 160 * D, E: Math.PI };
+    cstep.stageT = {};
+    for (const [k, th] of Object.entries(cstep.stages)) cstep.stageT[k] = petalTimeOf(th);
+    cstep.poseAt = (t) => petalPose(cstep, Math.PI * ease(t));
+    return Object.assign(cstep, { post: finish(pieces), guides });
+  }
+
+  // 2直線の交点
+  function lineX(a, b, c, d) {
+    const r = G.sub(b, a), s = G.sub(d, c);
+    const t = G.cross(G.sub(c, a), s) / G.cross(r, s);
+    return G.add(a, G.mul(r, t));
+  }
+
+  // 中央が θ だけ回ったときの、side と flap の境目の向き e（球面4節リンクの解）
+  // e は kF（回った kite の向き）と k（動かない kite の向き）の両方と角 α をなす
+  function linkE(kin, sd, theta) {
+    const V = O.Rigid.V;
+    if (theta <= 0) return sd.e0;
+    const Rc = O.Rigid.axisRot(kin.axis, kin.dirSign * theta);
+    const k = sd.k, kF = O.Rigid.matVec(Rc, k);
+    const g = Math.max(-1, Math.min(1, V.dot(k, kF)));
+    const a = sd.cosA / (1 + g);
+    const w = V.cross(k, kF);
+    const ww = V.dot(w, w);
+    const c2 = ww < 1e-18 ? 0 : Math.max(0, (1 - 2 * a * a * (1 + g)) / ww);
+    return V.norm(V.add(V.mul(V.add(k, kF), a), V.mul(w, sd.sigma * Math.sqrt(c2))));
+  }
+
+  // 各面の剛体変換
+  function petalTransforms(cstep, theta) {
+    const R3 = O.Rigid, kin = cstep.kin;
+    const Rc = R3.axisRot(kin.axis, kin.dirSign * theta);
+    const T = { ground: { R: R3.IDENT, c: [0, 0, 0] }, center: { R: Rc, c: kin.c0 } };
+    kin.sides.forEach((sd, i) => {
+      const kF = R3.matVec(Rc, sd.k);
+      const e = linkE(kin, sd, theta);
+      T['side' + i] = { R: R3.frameRot(sd.k, sd.e0, kF, e), c: sd.V };
+      T['flap' + i] = { R: R3.frameRot(sd.k, sd.e0, sd.k, e), c: sd.V };
+    });
+    return T;
+  }
+
+  // θ での各面の3次元の位置。
+  // rank は「同じ平面に重なったときだけ使う」重なり順位：折り始めの半分は元の順、後半は折り上がりの順
+  // （平面が一致するのは折り始めと折り終わりの近くだけなので、それぞれの平らな状態の順に合わせる）
+  function petalPose(cstep, theta) {
+    const T = petalTransforms(cstep, theta);
+    const late = theta > Math.PI / 2 && cstep.endRanked;
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.plate];
+      return { id: pc.id, pc, T: tr, rank: late ? pc.zEnd : pc.zStart, R: tr.R, p3: pc.pts.map((p) => O.Rigid.applyT(tr, p)) };
+    });
+  }
+
+  function petalFrame(cstep, theta, opts) {
+    return frameFromPose(cstep, petalPose(cstep, theta), null, theta > Math.PI / 2, opts);
+  }
+
+  // 同じ剛体に乗っている面の印：group（剛体の名前）、flip（裏返っているか）、zs（元の重なり順）
+  function tagGroup(it) {
+    it.group = it.pc.plate;
+    it.flip = it.R[2][2] < 0;
+    it.zs = it.pc.zStart;
+    return it;
+  }
+
+  // 剛体の位置（pose）から1フレームを作る（petal・reverse 共通）
+  //   cam: 見る向きの回転 { R, c }（なければ真上から）  late: 折り終わりに近い（同じ平面の順位に折り上がりの順を使う）
+  //   opts.check で衝突・交差を調べ、該当する面に hit を付ける。opts.prevRels で前のフレームからのすり抜けも調べる
+  function frameFromPose(cstep, pose, cam, late, opts) {
+    const R3 = O.Rigid;
+    if (cam) for (const it of pose) { it.p3 = it.p3.map((p) => R3.applyT(cam, p)); it.R = R3.matMul(cam.R, it.R); }
+    // 裏返っているか（flip）は、見る向き（カメラ）から判断する
+    for (const it of pose) {
+      it.rank = late && cstep.endRanked ? it.pc.zEnd : it.pc.zStart;
+      tagGroup(it);
+    }
+    const res = O.Rigid.analyze(pose, cstep.adjSet, { check: !!(opts && opts.check) });
+    const view = viewOf(cstep);
+    const hits = new Set();
+    for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
+    const zOf = new Array(pose.length);
+    res.order.forEach((idx, r) => { zOf[idx] = r; });
+    const items = pose.map((it, i) => {
+      const nz = it.R[2][2];   // 面の法線（元は +z）の z 成分
+      return {
+        id: it.id,
+        pts: it.p3.map((p) => project([p[0], p[1]], p[2], view)),
+        p3: it.p3,
+        face: nz < 0 ? flipFace(it.pc.face) : it.pc.face,
+        z: zOf[i],
+        shade: it.pc.moved ? Math.min(1, 1 - Math.abs(nz)) : 0,
+        hit: hits.has(it.id),
+      };
+    });
+    items.issues = res.issues;
+    items.rels = res.rels;
+    // 前のフレーム（opts.prevRels）から前後が入れ替わった組 = すり抜け
+    if (opts && opts.prevRels) {
+      for (const c of O.Rigid.crossings(opts.prevRels, res.rels)) {
+        items.issues.push(c);
+        for (const it of items) if (it.id === c.a || it.id === c.b) it.hit = true;
+      }
+    }
+    return items;
+  }
+
+  // ---- reverse（中割り折り）------------------------------------------------
+  // 2つ折りになった部分（足など）の先を、折り線で裏返して内側へ押し込む。面はすべて剛体で、回転だけで動く。
+  //   line: 中割りの折り線   tip: 押し込む側（先）の点   only: 対象の層   hinge: 背（2つ折りの折り目）の線
+  //   side: hinge のどちら側の部分を開くか（足のある側の点）
+  //   splitHinge: true … hinge の線をまたぐ面をその線で分ける（胴体も背の線で開く。頭の中割り折りなど）
+  // 対象の層は、背（hinge）で「手前の半分」と「奥の半分」に分かれ、手前の半分は折り線（line）で先とつながる。
+  // 背と折り線が交わる点 P は4本の折りすじの集まる点になり、
+  //   手前の半分 F・奥の半分 B は hinge を軸に開き（角度 a）、先 TF・TB は F・B に折り線でつながったまま、
+  //   背の先側の向き s が、F・B の両方の折り線と同じ角度をなすように決まる。
+  // 剛体のままで先の山谷を反転できるのは、開く角度 a が 90°（左右合わせて180°、平らに開ききった）ときだけ。
+  // そこで  A 折る前 → B 開く → C 開ききって立ち上げる → D 折り線を反転して内側へ押し込む → E 平らに畳む  と動かす。
+  // 手前の半分・奥の半分は、背以外でつながっている面をすべて含む（つながりを保つため、足の付け根の上の羽や胴体も一緒に開く）。
+  function compileReverse(facets, step) {
+    const [la, lb] = step.line;
+    const [ha, hb] = step.hinge;
+    const tipSign = Math.sign(G.side(step.tip, la, lb));
+    const legSide = Math.sign(G.side(step.side, ha, hb));
+    if (step.splitHinge) {
+      facets = facets.flatMap((f) => {
+        const { mv, st } = halves(f, ha, hb, 1);
+        return mv && st ? [mv, st] : [f];
+      });
+    }
+    const pieces = [];
+    let nid = 0;
+    const add = (f, isTip) => pieces.push({
+      id: nid++, plate: null, isTip, pts: f.pts, face: f.face, tags: f.tags.slice(), m: f.m || ID,
+      zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null,
+    });
+    for (const f of facets) {
+      const onLeg = Math.sign(G.side(G.centroid(f.pts), ha, hb)) === legSide;
+      if (onLeg && selects(f, { only: step.only })) {
+        const { mv, st } = halves(f, la, lb, tipSign);
+        if (mv) add(mv, true);
+        if (st) add(st, false);
+      } else add(clone(f), false);
+    }
+    const onLeg = (pc) => Math.sign(G.side(G.centroid(pc.pts), ha, hb)) === legSide;
+    const onHinge = (seg, pc) => seg.every((o) => Math.abs(G.side(aff(pc.m, o), ha, hb)) < 1e-6);
+
+    // つながり（元の紙で辺を共有し、今もその辺が重なっている）
+    const adj = [];
+    for (let i = 0; i < pieces.length; i++) for (let j = i + 1; j < pieces.length; j++) {
+      for (const seg of sharedSegs(pieces[i], pieces[j])) {
+        if (seg.every((o) => near(aff(pieces[i].m, o), aff(pieces[j].m, o)))) { adj.push({ a: pieces[i].id, b: pieces[j].id, seg }); break; }
+      }
+    }
+    // 足の側の面を、背（hinge）の上以外のつながりでまとめる → 手前の半分・奥の半分
+    const comp = new Map();
+    const leg = pieces.filter(onLeg);
+    for (const pc of leg) comp.set(pc.id, pc.id);
+    const find = (x) => { while (comp.get(x) !== x) x = comp.get(x); return x; };
+    for (const ad of adj) {
+      const A = pieces[ad.a], B = pieces[ad.b];
+      if (!comp.has(A.id) || !comp.has(B.id) || onHinge(ad.seg, A)) continue;
+      comp.set(find(A.id), find(B.id));
+    }
+    const tips = leg.filter((p) => p.isTip);
+    if (!tips.length) throw new Error('中割り：先になる層がありません');
+    const topTip = tips.reduce((a, b) => (b.zStart > a.zStart ? b : a));
+    const botTip = tips.reduce((a, b) => (b.zStart < a.zStart ? b : a));
+    const cF = find(topTip.id), cB = find(botTip.id);
+    if (cF === cB) throw new Error('中割り：手前と奥の半分が背以外でつながっています');
+    const meanZ = (c) => { const z = leg.filter((p) => find(p.id) === c).map((p) => p.zStart); return z.reduce((a, b) => a + b, 0) / z.length; };
+    const mid = (meanZ(cF) + meanZ(cB)) / 2;
+    for (const pc of pieces) {
+      if (!onLeg(pc)) { pc.plate = 'ground'; continue; }
+      const c = find(pc.id);
+      const front = c === cF || (c !== cB && meanZ(c) > mid);
+      pc.plate = (pc.isTip ? 'T' : '') + (front ? 'F' : 'B');
+      pc.moved = true;
+      pc.kind = 'valley';
+    }
+    // 前の半分と奥の半分が、背以外でつながっていないこと（つながっていたら開けない）
+    for (const ad of adj) {
+      const A = pieces[ad.a], B = pieces[ad.b];
+      const sa = A.plate.replace('T', ''), sb = B.plate.replace('T', '');
+      if (A.plate !== 'ground' && B.plate !== 'ground' && sa !== sb && !onHinge(ad.seg, A)) {
+        throw new Error('中割り：手前と奥が背以外でつながっています（面' + A.id + '・面' + B.id + '）');
+      }
+    }
+    // 折り終わり：先だけが折り線で裏返る
+    for (const pc of pieces) if (pc.isTip && pc.plate !== 'ground') pc.ops = [{ type: 'reflect', a: la, b: lb }];
+    if (step.tag) for (const pc of pieces) if (pc.isTip && pc.plate !== 'ground') pc.tags.push(step.tag);
+
+    // 機構の定数
+    const R3 = O.Rigid;
+    const P2 = lineX(la, lb, ha, hb);
+    const P = [P2[0], P2[1], 0];
+    let bd = G.norm(G.sub(hb, ha));
+    if (G.dot(bd, G.sub(step.tip, P2)) > 0) bd = G.mul(bd, -1);     // b: 背の、先と反対（付け根）の向き
+    let ld = G.norm(G.sub(lb, la));
+    if (Math.sign(G.side(G.add(P2, ld), ha, hb)) !== legSide) ld = G.mul(ld, -1); // ℓ: 折り線の、足の側の向き
+    let rd = [-bd[1], bd[0]];
+    if (Math.sign(G.side(G.add(P2, rd), ha, hb)) !== legSide) rd = G.mul(rd, -1);
+    const b = [bd[0], bd[1], 0], l0 = [ld[0], ld[1], 0], r = [rd[0], rd[1], 0], s0 = [-bd[0], -bd[1], 0];
+    const cc = -G.dot(ld, bd), Lr = G.dot(ld, rd);
+    // 手前の半分が手前（+z）へ開く向き
+    const sigma = R3.matVec(R3.axisRot(b, 0.1), r)[2] > 0 ? 1 : -1;
+    const kin = { P, b, l0, r, s0, cc, Lr, sigma, yaw: (step.yaw == null ? 40 : step.yaw) * Math.PI / 180 };
+    const cstep = { type: 'reverse', pieces, adj, kin, visible: step.visible, adjSet: new Set(adj.map((x) => x.a + '|' + x.b)) };
+    cstep.poseAt = (t) => reversePoseA(cstep, ...reverseParams(t));
+    cstep.camAt = (t) => ({ R: R3.axisRot(b, kin.yaw * Math.sin(Math.PI * t)), c: P });
+
+    // 折り上がりの重なり順：畳み終わる直前（反転した側、a がわずか）の幾何から決める
+    const nearEnd = reversePoseA(cstep, 1e-3, true);
+    for (const it of nearEnd) { it.rank = it.pc.zStart; tagGroup(it); }
+    const res = R3.analyze(nearEnd, null);
+    res.order.forEach((idx, k) => { pieces[idx].zEnd = k; });
+    cstep.endRanked = true;
+
+    // 段階（時刻 t）：A 折る前 / B 開く(a=45°) / C 開ききる(a=90°) / D 反転して押し込む(a=45°) / E 畳んだ完成
+    cstep.stageT = { A: 0, B: 0.25, C: 0.5, D: 0.75, E: 1 };
+    const guides = [foldGuide(pieces.filter((p) => p.isTip && p.plate !== 'ground').map((p) => Object.assign({}, p)),
+      { line: step.line }, 'valley', 'fold')].filter(Boolean);
+    return Object.assign(cstep, { post: finish(pieces), guides });
+  }
+
+  // 時刻 t → 開く角度 a と、反転したかどうか
+  function reverseParams(t) {
+    if (t <= 0.5) return [(Math.PI / 2) * ease(2 * t), false];
+    return [(Math.PI / 2) * (1 - ease(2 * t - 1)), true];
+  }
+
+  // 開く角度 a、反転前（flipped=false）/後 での各面の位置
+  function reversePoseA(cstep, a, flipped) {
+    const R3 = O.Rigid, k = cstep.kin, V = R3.V;
+    const RF = R3.axisRot(k.b, k.sigma * a), RB = R3.axisRot(k.b, -k.sigma * a);
+    // 先の背の向き s：反転前は背の向きのまま、反転後は tan(θ/2) = Lr·cos a / cc
+    const th = flipped ? 2 * Math.atan2(k.Lr * Math.cos(a), k.cc) : 0;
+    const s = V.add(V.mul(k.s0, Math.cos(th)), V.mul(k.r, Math.sin(th)));
+    const T = {
+      ground: { R: R3.IDENT, c: k.P },
+      F: { R: RF, c: k.P },
+      B: { R: RB, c: k.P },
+      TF: { R: R3.frameRot(k.l0, k.s0, R3.matVec(RF, k.l0), s), c: k.P },
+      TB: { R: R3.frameRot(k.l0, k.s0, R3.matVec(RB, k.l0), s), c: k.P },
+    };
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.plate];
+      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+    });
+  }
+
+  // sequence: いくつかの動き（例：うら返す → 谷折り）を1つの手順として続けて再生する
+  function compileSequence(facets, step) {
+    let cur = facets;
+    const parts = step.parts.map((p) => {
+      const c = compileStep(cur, p);
+      cur = c.post;
+      return Object.assign({}, p, c);
+    });
+    const guides = [].concat(...parts.filter((p) => !p.noGuide).map((p) => p.guides));
+    // デバッグの段階停止：部分ごとの段階を、手順全体の時刻に直す
+    const n = parts.length;
+    const stageGroups = [];
+    parts.forEach((p, i) => {
+      if (!p.stageT) return;
+      const st = {};
+      for (const [k, t] of Object.entries(p.stageT)) st[k] = (i + t) / n;
+      stageGroups.push({ label: p.label || String(i + 1), stages: st, part: i });
+    });
+    return { parts, pieces: parts[0].pieces, post: cur, guides, stageGroups: stageGroups.length ? stageGroups : null };
+  }
+
+  function compileStep(facets, step) {
+    switch (step.type) {
+      case 'sequence': return compileSequence(facets, step);
+      case 'petal': return compilePetal(facets, step);
+      case 'reverse': return compileReverse(facets, step);
+      case 'decorate': return compileDecorate(facets, step);
+      case 'crease': return compileCrease(facets, step);
+      case 'flip': return compileFlip(facets, step);
+      case 'rotate': return compileRotate(facets, step);
+      default: return compileFold(facets, step);
+    }
+  }
+
+  // 作品データ全体をコンパイル：各手順の前後の状態を求めておく
+  function compileModel(model) {
+    const paper = model.paper || [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const states = [[{ pts: paper, face: model.startFace || 'front', z: 0, tags: [], m: ID }]];
+    // shown[i]: 手順 i+1 を待っている間に表示する状態。
+    // flipBefore の手順は、前の手順が終わったあと（手順と手順の間）に裏返してから表示する
+    const shown = [];
+    const steps = model.steps.map((step, i) => {
+      try {
+        let start = states[i];
+        let pre = null;
+        if (step.flipBefore) {
+          pre = Object.assign({ type: 'flip' }, compileFlip(start, { axis: step.flipAxis }));
+          start = pre.post;
+        }
+        shown.push(start);
+        const c = compileStep(start, step);
+        if (pre) c.pre = pre;
+        // retag: 折った後の状態で、条件に合う部分にタグを追加（動かさない層に名前を付ける用）
+        for (const rt of step.retag || []) {
+          for (const f of c.post) if (selects(f, rt) && !f.tags.includes(rt.add)) f.tags.push(rt.add);
+        }
+        states.push(c.post);
+        return Object.assign({}, step, c);
+      } catch (e) {
+        throw new Error(`${model.id} 手順${i + 1}: ${e.message}`);
+      }
+    });
+    shown.push(states[states.length - 1]);
+    return Object.assign({}, model, { states, shown, compiled: steps });
+  }
+
+  // ---- アニメーションの1フレーム -----------------------------------------
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  // 返り値: [{ pts, face, z, shade }]（shade: 0〜1 の陰り）
+  function frame(cstep, t, opts) {
+    if (cstep.type === 'petal') {
+      // 折る前・折った後は、平らな状態をそのまま返す（逆再生でも同じ状態に戻る）
+      if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      return petalFrame(cstep, Math.PI * ease(t), opts);
+    }
+    if (cstep.type === 'reverse') {
+      if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
+    }
+    if (cstep.type === 'sequence') {
+      const n = cstep.parts.length;
+      const seg = Math.min(n - 1, Math.floor(t * n));
+      return frame(cstep.parts[seg], t * n - seg, opts);
+    }
+    if (cstep.type === 'crease') {
+      const n = cstep.segments;
+      const seg = Math.min(n - 1, Math.floor(t * n));
+      const u = t * n - seg;
+      const e = ease(u < 0.5 ? u * 2 : 2 - u * 2);
+      return cstep.pieces.map((pc) => {
+        const op = t > 0 && t < 1 ? pc.segOps[seg] : null;
+        if (!op) return { pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 };
+        const view = viewOf(cstep);
+        const sign = op.kind === 'mountain' ? -1 : 1;
+        return {
+          pts: pc.pts.map((p) => { const r = opsWithLift(p, [op], e, sign); return project(r.q, r.h, view); }),
+          face: e > 0.5 ? flipFace(pc.face) : pc.face,
+          z: e > 0.5 ? 1000 - pc.zStart : 1000 + pc.zStart,
+          shade: 1 - Math.abs(Math.cos(Math.PI * e)),
+        };
+      });
+    }
+    const e = ease(t);
+    return cstep.pieces.map((pc) => {
+      if (!pc.moved) return { pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 };
+      const flips = reflectCount(pc.ops) % 2 === 1 && e > 0.5;
+      let pts;
+      if (cstep.via) {
+        // via（つぶし折り）：前半は via の線を軸に起こして垂直に立て、
+        // 後半はそこから開いて、それぞれの終わりの位置へおさえつける
+        const [a, b] = cstep.via;
+        if (e <= 0.5) pts = pc.pts.map((p) => G.partialReflect(p, a, b, e));
+        else {
+          const s = -Math.cos(Math.PI * e);
+          pts = pc.pts.map((p) => G.lerp(G.partialReflect(p, a, b, 0.5), applyOps(p, pc.ops, 1), s));
+        }
+      } else if (cstep.morph) {
+        // morph: 各点を始めの位置から終わりの位置へまっすぐ動かす。
+        // つながっている点は同じ動きをするので、紙の間にすき間ができない
+        pts = pc.pts.map((p) => G.lerp(p, applyOps(p, pc.ops, 1), e));
+      } else {
+        const view = viewOf(cstep);
+        const sign = pc.kind === 'mountain' ? -1 : pc.kind === 'rotate' ? 0 : 1;
+        pts = pc.pts.map((p) => { const r = opsWithLift(p, pc.ops, e, sign); return project(r.q, r.h, view); });
+      }
+      // 谷折りは前半から手前（zLift）、山折り・裏返しは前半は元の高さ
+      let z = pc.zEnd;
+      if (e <= 0.5) z = cstep.via ? 1000 + pc.zStart : pc.kind === 'valley' && pc.zLift != null ? pc.zLift : pc.zStart;
+      return {
+        pts,
+        face: flips ? flipFace(pc.face) : pc.face,
+        z,
+        shade: pc.kind === 'rotate' ? 0 : 1 - Math.abs(Math.cos(Math.PI * e)),
+      };
+    });
+  }
+
+  // θ（0〜π）になる時刻 t（ease の逆関数）
+  function petalTimeOf(theta) {
+    const u = theta / Math.PI;
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (ease(m) < u) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+
+  O.Engine = { compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
+  O.models = O.models || [];
+})(window.Origami = window.Origami || {});

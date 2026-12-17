@@ -1,0 +1,199 @@
+// 完成形の立体表示（作品に finish3d があるときだけ使う）
+//
+// 完成した平らな形（上から見た図）を、まん中の線（axis）を背にした「本のページ」のように分ける。
+//   左右の翼   … 少し上に持ち上げる（上反角）
+//   胴体（hang）… まん中の線から下へぶら下げる
+// それをななめ上から見た図に投影して、ゆっくり回す。
+//
+// finish3d: { axis: x, hang: (facet) => bool, hangDeg, dihedral }
+(function (O) {
+  'use strict';
+  const D = Math.PI / 180;
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  const BLEND = 1.8;      // 平らな図 → 立体 へ変わる秒数
+  const ELEV_END = 14;    // 見下ろす角度（90 = 真上）。低めにして胴体が見えるように
+  const YAW_END = -35;    // 立体になったときの向き
+  const SPIN = 18;        // そのあと回る速さ（度/秒）
+
+  function build(m) {
+    const cfg = m.finish3d;
+    if (cfg.type === 'wings') return buildWings(m);
+    const st = m.states[m.states.length - 1];
+    const ys = st.flatMap((f) => f.pts.map((p) => p[1]));
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    let R = 0;
+    const polys = st.map((f) => {
+      const cx = f.pts.reduce((s, p) => s + p[0], 0) / f.pts.length;
+      const hang = !!cfg.hang(f);
+      for (const p of f.pts) R = Math.max(R, Math.hypot(p[0] - cfg.axis, p[1] - cy));
+      return {
+        face: f.face,
+        z: f.z,
+        side: cx < cfg.axis ? -1 : 1,
+        hang,
+        group: (cx < cfg.axis ? 'L' : 'R') + (hang ? 'h' : 'w'),
+        pts: f.pts.map((p) => [p[0] - cfg.axis, p[1] - cy]),
+      };
+    });
+    R *= 1.04;
+    return {
+      cfg, cy, polys,
+      box: { x0: cfg.axis - R, y0: cy - R * 0.85, x1: cfg.axis + R, y1: cy + R * 0.85 },
+    };
+  }
+
+  // t: 完成してからの秒数
+  function frame(v, t) {
+    if (v.wings) return frameWings(v, t);
+    const cfg = v.cfg;
+    const b = ease(Math.min(1, t / BLEND));
+    // 胴体は最初から真下にぶら下げておく（真上から見ると線になるので、平らな図と見た目は同じ）
+    const hang = (cfg.hangDeg || 90) * D;
+    const dih = b * (cfg.dihedral || 6) * D;
+    const elev = (90 - b * (90 - ELEV_END)) * D;
+    const yaw = (b * YAW_END + Math.max(0, t - BLEND) * SPIN) * D;
+    const se = Math.sin(elev), ce = Math.cos(elev);
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+
+    // 模型の座標 (x, y, z上向き) → 画面 (sx, sy) と奥行き（大きいほど手前）
+    const view = (x, y, z) => {
+      const x2 = x * cyw - y * syw;
+      const y2 = x * syw + y * cyw;
+      return [x2, y2 * se - z * ce, y2 * ce + z * se];
+    };
+
+    const items = v.polys.map((pl) => {
+      const phi = pl.side * (pl.hang ? -hang : dih);
+      const c = Math.cos(phi), s = Math.sin(phi);
+      const pts = pl.pts.map(([dx, y]) => {
+        const q = view(dx * c, y, dx * s);
+        return [q[0] + cfg.axis, q[1] + v.cy];
+      });
+      // ページ（まん中の線から外へ向かう向き）の奥行きで、ページどうしの前後を決める
+      const out = view(pl.side * c, 0, pl.side * s)[2];
+      // 紙の上向きの面がこちらを向いているか
+      const nd = view(-s, 0, c)[2];
+      const facing = nd >= 0;
+      return {
+        pts,
+        face: facing ? pl.face : pl.face === 'front' ? 'back' : 'front',
+        g: out,
+        // 同じ面にある2つのページ（胴体の左右）は、こちらを向いている方を必ず手前に描く
+        zt: facing ? 1000 + pl.z : -pl.z,
+        shade: Math.min(1, (1 - Math.abs(nd)) * 0.9),
+        hang: pl.hang,
+      };
+    });
+    items.sort((a, b2) => a.g - b2.g || a.zt - b2.zt);
+    items.forEach((it, i) => { it.z = i; });
+    return items;
+  }
+
+  // ---- 羽を広げる（鶴）--------------------------------------------------------
+  // 完成した平らな図は横から見た姿。羽（wingTags のついた、腰の線 hinge より上の面）を
+  // hinge を蝶番に、手前の羽は手前へ、奥の羽は奥へ回して広げる。胴体・首・尾はそのまま。
+  // 面は剛体として回すだけで、前後は O.Rigid.analyze で3次元の奥行きから決める。
+  //   finish3d: { type: 'wings', hinge: y, wingTags: [...], spread: 度 }
+  const W_ELEV = 28;      // 見下ろす角度
+  const W_YAW = 40;       // 回りこむ角度
+
+  function buildWings(m) {
+    const cfg = m.finish3d;
+    const st = m.states[m.states.length - 1];
+    const bb = O.G.bbox(st.map((f) => f.pts));
+    const c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];
+    const isWing = (f) => cfg.wingTags.some((tg) => f.tags.includes(tg)) && O.G.centroid(f.pts)[1] < cfg.hinge - 1e-6;
+    // 手前の羽と奥の羽：重なり順（z）の平均が大きい方が手前
+    const avg = (tg) => {
+      const z = st.filter((f) => isWing(f) && f.tags.includes(tg)).map((f) => f.z);
+      return z.length ? z.reduce((a, b) => a + b, 0) / z.length : 0;
+    };
+    const frontTag = cfg.wingTags.slice().sort((a, b) => avg(b) - avg(a))[0];
+    let R = 0;
+    // 腰の線で面を上下に分ける（上の部分だけが羽といっしょに回りうる。分けた線は蝶番になる）
+    const H = [[0, cfg.hinge], [1, cfg.hinge]];
+    const parts = [];
+    for (const f of st) {
+      for (const sgn of [-1, 1]) {
+        const pts = O.G.clip(f.pts, H[0], H[1], sgn);
+        if (O.G.isValid(pts)) parts.push(Object.assign({}, f, { pts }));
+      }
+    }
+    const above = (f) => O.G.centroid(f.pts)[1] < cfg.hinge - 1e-6;
+    const polys = parts.map((f, i) => {
+      for (const p of f.pts) R = Math.max(R, Math.hypot(p[0] - c[0], p[1] - c[1]));
+      return {
+        id: i, face: f.face, z: f.z, pts: f.pts, tags: f.tags,
+        plate: isWing(f) ? (f.tags.includes(frontTag) ? 1 : -1) : 0,
+        above: above(f),
+      };
+    });
+    // 羽の外側に重なっている紙（足を細くしたときに羽の上へ折り重なった部分など）は、羽といっしょに回る。
+    // そうしないと、広げた羽がその紙を突き抜けてしまう
+    const overlaps = (a, b) => { const o = O.Rigid.overlap2(a.pts, b.pts); return o.length && Math.abs(O.G.area(o)) > 1e-9; };
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const p of polys) {
+        if (p.plate || !p.above) continue;
+        for (const w of polys) {
+          if (!w.plate || !overlaps(p, w)) continue;
+          if ((w.plate === 1 && p.z > w.z) || (w.plate === -1 && p.z < w.z)) { p.plate = w.plate; changed = true; break; }
+        }
+      }
+    }
+    // 表示枠：羽を広げた形の、中心からの3次元の距離の最大（カメラは中心まわりの回転だけなので、これで収まる）
+    for (let k = 1; k <= 8; k++) {
+      const ang = (k / 8) * (cfg.spread || 80) * D;
+      for (const pl of polys) {
+        if (!pl.plate) continue;
+        const Rw = O.Rigid.axisRot([1, 0, 0], pl.plate === 1 ? -ang : ang);
+        for (const p of pl.pts) {
+          const q = O.Rigid.matVec(Rw, [p[0] - c[0], p[1] - cfg.hinge, 0]);
+          R = Math.max(R, Math.hypot(q[0], q[1] + cfg.hinge - c[1], q[2]));
+        }
+      }
+    }
+    R *= 1.03;
+    return { wings: true, cfg, c, polys, box: { x0: c[0] - R, y0: c[1] - R, x1: c[0] + R, y1: c[1] + R } };
+  }
+
+  function frameWings(v, t) {
+    const R3 = O.Rigid, cfg = v.cfg, [cx, cy] = v.c;
+    const b = ease(Math.min(1, t / BLEND));
+    const spread = b * (cfg.spread || 80) * D;
+    const elev = b * W_ELEV * D;
+    const yaw = (b * W_YAW + Math.max(0, t - BLEND) * SPIN) * D;
+    // カメラ：鉛直軸（y）まわりに yaw、そのあと上から見下ろすように x 軸まわりに傾ける
+    const cam = R3.matMul(R3.axisRot([1, 0, 0], -elev), R3.axisRot([0, 1, 0], yaw));
+    const wingRot = {
+      0: R3.IDENT,
+      1: R3.axisRot([1, 0, 0], -spread),   // 手前の羽：先が手前（+z）へ
+      '-1': R3.axisRot([1, 0, 0], spread), // 奥の羽：先が奥へ
+    };
+    const toView = (Rw, p) => {
+      const q = R3.matVec(Rw, [p[0] - cx, p[1] - cfg.hinge, 0]);
+      return R3.matVec(cam, [q[0], q[1] + cfg.hinge - cy, q[2]]);
+    };
+    const items = v.polys.map((pl) => {
+      const Rw = wingRot[pl.plate];
+      const n = R3.matVec(cam, R3.matVec(Rw, [0, 0, 1]));
+      const facing = n[2] >= 0;
+      return {
+        id: pl.id,
+        p3: pl.pts.map((p) => toView(Rw, p)),
+        // 同じ平面に重なるときだけ使う順位：見ている側から数えた重なり順
+        rank: facing ? pl.z : -pl.z,
+        face: facing ? pl.face : pl.face === 'front' ? 'back' : 'front',
+        shade: Math.min(1, (1 - Math.abs(n[2])) * 0.8),
+      };
+    });
+    const res = R3.analyze(items, null);
+    res.order.forEach((idx, r) => { items[idx].z = r; });
+    return items.map((it) => ({
+      pts: it.p3.map((p) => [p[0] + cx, p[1] + cy]), face: it.face, z: it.z, shade: it.shade,
+    }));
+  }
+
+  O.View3D = { build, frame };
+})(window.Origami = window.Origami || {});

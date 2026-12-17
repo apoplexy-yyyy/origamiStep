@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>鶴の折り方｜1手ずつ動くアニメーションで解説 | おりがみステップ</title>
+  <meta name="description" content="折り鶴（鶴）の折り方を14手順で解説。つぶし折り・花弁折り・中割り折りの動きを、紙が立体的に動くアニメーションで確認できます。">
+  <meta property="og:title" content="鶴の折り方｜1手ずつ動くアニメーションで解説 | おりがみステップ">
+  <meta property="og:description" content="折り鶴（鶴）の折り方を14手順で解説。つぶし折り・花弁折り・中割り折りの動きを、紙が立体的に動くアニメーションで確認できます。">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="おりがみステップ">
+  <meta property="og:url" content="https://apoplexy-yyyy.github.io/origamiStep/crane.html">
+  <link rel="canonical" href="https://apoplexy-yyyy.github.io/origamiStep/crane.html">
+  <meta name="twitter:card" content="summary">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-model="crane">
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      おりがみステップ
+    </a>
+    <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
+    <nav class="site-nav" aria-label="サイト内">
+      <a href="index.html">トップ</a>
+      <a href="plane.html">紙飛行機</a>
+      <a href="kabuto.html">かぶと</a>
+      <a href="dog.html">いぬの顔</a>
+      <a href="crane.html" aria-current="page">鶴</a>
+      <a href="about.html">このサイトについて</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="現在地"><a href="index.html">トップ</a> › 鶴の折り方</nav>
+    <div class="viewer-head">
+      <h1 id="model-name">鶴の折り方</h1>
+      <a class="share-x" href="https://x.com/intent/post?text=%E9%B6%B4%E3%81%AE%E6%8A%98%E3%82%8A%E6%96%B9%E3%82%92%E3%80%81%E7%B4%99%E3%81%8C%E5%8B%95%E3%81%8F%E3%82%A2%E3%83%8B%E3%83%A1%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%A71%E6%89%8B%E3%81%9A%E3%81%A4%EF%BD%9C%E3%81%8A%E3%82%8A%E3%81%8C%E3%81%BF%E3%82%B9%E3%83%86%E3%83%83%E3%83%97&amp;url=https%3A%2F%2Fapoplexy-yyyy.github.io%2ForigamiStep%2Fcrane.html" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a>
+    </div>
+    <p class="lead">折り鶴（鶴）の折り方を14手順で解説。つぶし折り・花弁折り・中割り折りの動きを、紙が立体的に動くアニメーションで確認できます。</p>
+
+    <section id="viewer" class="viewer">
+      <div class="viewer-body">
+        <div class="stage-wrap">
+          <svg id="stage" role="img" aria-label="折り紙の図"></svg>
+          <div id="complete" class="complete" hidden>
+            <div class="complete-text">できあがり！</div>
+            <button id="btn-again" class="btn">もう一度はじめから再生</button>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="step-head">
+            <span id="step-count" class="step-count"></span>
+            <span id="step-kind" class="chip"></span>
+          </div>
+          <p id="step-text" class="step-text"></p>
+          <div class="controls">
+            <button id="btn-prev" class="btn" title="前の手順（←）">◀ 戻る</button>
+            <button id="btn-next" class="btn primary" title="次の手順を折る（→）">折る ▶</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-replay" class="btn ghost" title="今の手順をもう一度（R）">↺ もう一度</button>
+            <button id="btn-auto" class="btn ghost" title="自動再生（スペース）">▶▶ 自動再生</button>
+            <button id="btn-restart" class="btn ghost" title="最初の状態へ">⏮ 最初から</button>
+          </div>
+          <div class="speed">
+            <span>速さ</span>
+            <label><input type="radio" name="speed" value="slowest"> とてもゆっくり</label>
+            <label><input type="radio" name="speed" value="slow"> ゆっくり</label>
+            <label><input type="radio" name="speed" value="normal" checked> ふつう</label>
+            <label><input type="radio" name="speed" value="fast"> はやい</label>
+            <label><input type="radio" name="speed" value="fastest"> とてもはやい</label>
+          </div>
+          <div id="progress" class="progress" aria-label="手順の進み具合"></div>
+          <div id="debug" class="debug" hidden></div>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="article">
+      <table class="spec">
+        <tr><th>難しさ</th><td><span class="stars" aria-label="難しさ 3/3">★★★</span></td></tr>
+        <tr><th>手順の数</th><td>14 手順</td></tr>
+        <tr><th>目安の時間</th><td>約10分</td></tr>
+        <tr><th>用意するもの</th><td>正方形の折り紙1枚（はじめは 15cm がおすすめ）</td></tr>
+      </table>
+
+      <h2>鶴について</h2>
+      <p>折り鶴は、日本の折り紙を代表する作品です。正方形の紙1枚を、切らずにのりも使わずに、首と尾と大きな羽をもつ鶴の形に折り上げます。千羽鶴のように、願いをこめて折られることでも知られています。</p>
+      <p>鶴には、「つぶし折り」「花弁折り」「中割り折り」という、ほかの作品でも使う大切な折り方がすべて出てきます。このページのアニメーションでは、ふくろを開いてつぶすところや、紙をいったん立体的に開いて内側へ押しこむところを、紙が実際に動くように見られます。</p>
+
+      <h2>折り方のポイント</h2>
+      <ol class="points">
+        <li><strong>色の面を下にして始める</strong><p>手順1は色の面を下にして三角に折ります。こうすると、できあがりの鶴の外側がすべて色の面になります。</p></li>
+        <li><strong>つぶし折りはふくろの中心をそろえる</strong><p>手順3・4のつぶし折りでは、ふくろに指を入れて開き、上の角が下の角にくるように四角くつぶします。開いたふくろの折りすじがまん中の線と重なるようにすると、きれいな「正方基本形」になります。</p></li>
+        <li><strong>花弁折りの前に折りすじをしっかり</strong><p>手順5・6でつける折りすじが、花弁折り（手順7）のガイドになります。すじが弱いと、左右を内側にたたむときに紙が思った位置で折れません。</p></li>
+        <li><strong>花弁折りは「持ち上げながら、たたむ」</strong><p>手順7では、手前の1枚の下の角を上へ持ち上げながら、左右のふちを折りすじに沿って内側へたたみます。アニメーションのように、中央を起こす動きと左右をたたむ動きを同時に進めるのがコツです。</p></li>
+        <li><strong>足は細く、左右同じ幅に</strong><p>手順11・12で足を細くするときは、まん中の線にふちをぴったり合わせます。ここで細くしておくと、首と尾がすっきりした形になります。</p></li>
+        <li><strong>中割り折りは「開いて、反転して、押しこむ」</strong><p>手順13・14の中割り折りは、足（首）をいったん開き、先の部分の山と谷を反対にして、内側へ押しこんでから平らにたたみます。先に折りすじをつけておくと、押しこむ位置が決まり、折りやすくなります。</p></li>
+        <li><strong>仕上げに羽を広げる</strong><p>最後に左右の羽を広げ、胴体を少しふくらませると立体的な鶴になります。</p></li>
+      </ol>
+
+      <h2>うまくいかないときは</h2>
+      <dl class="faq">
+        <dt>花弁折りで紙が破れそうになります</dt><dd>先に手順5・6の折りすじを強くつけ、たたむ位置を決めてから持ち上げると、無理な力がかかりません。</dd>
+        <dt>中割り折りがうまく入りません</dt><dd>折りたい位置で一度ふつうに折って折りすじをつけてから、開いて内側へ押しこむと、すじに沿ってスムーズに入ります。</dd>
+        <dt>小さな紙で折るには？</dt><dd>7.5cm 程度の小さな紙でも折れますが、最初は 15cm の紙で手順になれるのがおすすめです。</dd>
+      </dl>
+
+      <div class="legend">
+        <h2>折り図の記号</h2>
+        <ul>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#1f6feb" stroke-width="2.4" stroke-dasharray="7 5"/></svg>谷折り（手前に折る）</li>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#d9480f" stroke-width="2.4" stroke-dasharray="10 4 2 4 2 4"/></svg>山折り（うしろに折る）</li>
+          <li><span class="chip crease">折りすじ</span>折って、もどして、すじをつける</li>
+        </ul>
+      </div>
+
+      <h2>ほかの作品も折ってみよう</h2>
+      <ul class="related">
+        <li><a href="plane.html">紙飛行機の折り方</a> <span class="stars" aria-label="難しさ 1/3">★☆☆</span><span>先のとがった、いちばん定番でよく飛ぶ紙飛行機の折り方。7手順で、折り方を1手ずつアニメーションで確認できます。</span></li>
+        <li><a href="kabuto.html">かぶとの折り方</a> <span class="stars" aria-label="難しさ 2/3">★★☆</span><span>こどもの日の定番、かぶとの折り方。7手順を1手ずつアニメーションで解説。新聞紙で大きく折れば、頭にかぶって遊べます。</span></li>
+        <li><a href="dog.html">いぬの顔の折り方</a> <span class="stars" aria-label="難しさ 1/3">★☆☆</span><span>小さな子どもでも折れる、かんたんでかわいい「いぬの顔」の折り方。5手順を1手ずつアニメーションで紹介します。</span></li>
+      </ul>
+      <p class="share-row"><a class="share-x" href="https://x.com/intent/post?text=%E9%B6%B4%E3%81%AE%E6%8A%98%E3%82%8A%E6%96%B9%E3%82%92%E3%80%81%E7%B4%99%E3%81%8C%E5%8B%95%E3%81%8F%E3%82%A2%E3%83%8B%E3%83%A1%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%A71%E6%89%8B%E3%81%9A%E3%81%A4%EF%BD%9C%E3%81%8A%E3%82%8A%E3%81%8C%E3%81%BF%E3%82%B9%E3%83%86%E3%83%83%E3%83%97&amp;url=https%3A%2F%2Fapoplexy-yyyy.github.io%2ForigamiStep%2Fcrane.html" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>ご感想・お問い合わせ</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>匿名フォーム</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="フッター">
+        <a href="index.html">トップ</a>
+        <a href="plane.html">紙飛行機の折り方</a>
+        <a href="kabuto.html">かぶとの折り方</a>
+        <a href="dog.html">いぬの顔の折り方</a>
+        <a href="crane.html">鶴の折り方</a>
+        <a href="about.html">このサイトについて</a>
+        <a href="contact.html">お問い合わせ</a>
+        <a href="privacy.html">プライバシーポリシー・免責事項</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 おりがみステップ</p>
+  </footer>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/rigid.js"></script>
+  <script src="js/fold-engine.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/view3d.js"></script>
+  <script src="js/models/plane.js"></script>
+  <script src="js/models/kabuto.js"></script>
+  <script src="js/models/dog.js"></script>
+  <script src="js/models/crane.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

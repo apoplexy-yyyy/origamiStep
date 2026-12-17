@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>いぬの顔の折り方｜1手ずつ動くアニメーションで解説 | おりがみステップ</title>
+  <meta name="description" content="小さな子どもでも折れる、かんたんでかわいい「いぬの顔」の折り方。5手順を1手ずつアニメーションで紹介します。">
+  <meta property="og:title" content="いぬの顔の折り方｜1手ずつ動くアニメーションで解説 | おりがみステップ">
+  <meta property="og:description" content="小さな子どもでも折れる、かんたんでかわいい「いぬの顔」の折り方。5手順を1手ずつアニメーションで紹介します。">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="おりがみステップ">
+  <meta property="og:url" content="https://apoplexy-yyyy.github.io/origamiStep/dog.html">
+  <link rel="canonical" href="https://apoplexy-yyyy.github.io/origamiStep/dog.html">
+  <meta name="twitter:card" content="summary">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-model="dog">
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      おりがみステップ
+    </a>
+    <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
+    <nav class="site-nav" aria-label="サイト内">
+      <a href="index.html">トップ</a>
+      <a href="plane.html">紙飛行機</a>
+      <a href="kabuto.html">かぶと</a>
+      <a href="dog.html" aria-current="page">いぬの顔</a>
+      <a href="crane.html">鶴</a>
+      <a href="about.html">このサイトについて</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="現在地"><a href="index.html">トップ</a> › いぬの顔の折り方</nav>
+    <div class="viewer-head">
+      <h1 id="model-name">いぬの顔の折り方</h1>
+      <a class="share-x" href="https://x.com/intent/post?text=%E3%81%84%E3%81%AC%E3%81%AE%E9%A1%94%E3%81%AE%E6%8A%98%E3%82%8A%E6%96%B9%E3%82%92%E3%80%81%E7%B4%99%E3%81%8C%E5%8B%95%E3%81%8F%E3%82%A2%E3%83%8B%E3%83%A1%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%A71%E6%89%8B%E3%81%9A%E3%81%A4%EF%BD%9C%E3%81%8A%E3%82%8A%E3%81%8C%E3%81%BF%E3%82%B9%E3%83%86%E3%83%83%E3%83%97&amp;url=https%3A%2F%2Fapoplexy-yyyy.github.io%2ForigamiStep%2Fdog.html" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a>
+    </div>
+    <p class="lead">小さな子どもでも折れる、かんたんでかわいい「いぬの顔」の折り方。5手順を1手ずつアニメーションで紹介します。</p>
+
+    <section id="viewer" class="viewer">
+      <div class="viewer-body">
+        <div class="stage-wrap">
+          <svg id="stage" role="img" aria-label="折り紙の図"></svg>
+          <div id="complete" class="complete" hidden>
+            <div class="complete-text">できあがり！</div>
+            <button id="btn-again" class="btn">もう一度はじめから再生</button>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="step-head">
+            <span id="step-count" class="step-count"></span>
+            <span id="step-kind" class="chip"></span>
+          </div>
+          <p id="step-text" class="step-text"></p>
+          <div class="controls">
+            <button id="btn-prev" class="btn" title="前の手順（←）">◀ 戻る</button>
+            <button id="btn-next" class="btn primary" title="次の手順を折る（→）">折る ▶</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-replay" class="btn ghost" title="今の手順をもう一度（R）">↺ もう一度</button>
+            <button id="btn-auto" class="btn ghost" title="自動再生（スペース）">▶▶ 自動再生</button>
+            <button id="btn-restart" class="btn ghost" title="最初の状態へ">⏮ 最初から</button>
+          </div>
+          <div class="speed">
+            <span>速さ</span>
+            <label><input type="radio" name="speed" value="slowest"> とてもゆっくり</label>
+            <label><input type="radio" name="speed" value="slow"> ゆっくり</label>
+            <label><input type="radio" name="speed" value="normal" checked> ふつう</label>
+            <label><input type="radio" name="speed" value="fast"> はやい</label>
+            <label><input type="radio" name="speed" value="fastest"> とてもはやい</label>
+          </div>
+          <div id="progress" class="progress" aria-label="手順の進み具合"></div>
+          <div id="debug" class="debug" hidden></div>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="article">
+      <table class="spec">
+        <tr><th>難しさ</th><td><span class="stars" aria-label="難しさ 1/3">★☆☆</span></td></tr>
+        <tr><th>手順の数</th><td>5 手順</td></tr>
+        <tr><th>目安の時間</th><td>約2分</td></tr>
+        <tr><th>用意するもの</th><td>正方形の折り紙1枚、目や鼻を描くペン</td></tr>
+      </table>
+
+      <h2>いぬの顔について</h2>
+      <p>いぬの顔は、三角に折って耳を折り下げるだけでできる、はじめての折り紙にぴったりの作品です。折る回数が少ないので、幼児とおうちの人がいっしょに折るのにも向いています。</p>
+      <p>耳を折る位置や角度を変えるだけで、たれ耳のいぬ、大きな耳のいぬなど、いろいろな表情になります。最後に目と鼻を描いて、自分だけのいぬに仕上げましょう。</p>
+
+      <h2>折り方のポイント</h2>
+      <ol class="points">
+        <li><strong>最初の三角をていねいに</strong><p>手順1で角と角をぴったり合わせて三角に折ります。かんたんな作品ほど、この最初の1回のていねいさが仕上がりに出ます。</p></li>
+        <li><strong>耳は左右同じ角度で</strong><p>手順2の耳は、左右の折り線の角度をそろえると顔が整って見えます。わざと角度を変えると、首をかしげたような表情にもなります。</p></li>
+        <li><strong>あごと頭は「少しだけ」うしろへ</strong><p>手順3・4は、角やふちをほんの少しだけうしろへ山折りにします。折りすぎると顔が小さくなるので、指の先くらいの幅が目安です。</p></li>
+        <li><strong>顔は最後に描く</strong><p>目と鼻は、全部折り終わってから描きます。耳の位置を見ながら描くと、バランスがとりやすくなります。</p></li>
+      </ol>
+
+      <h2>うまくいかないときは</h2>
+      <dl class="faq">
+        <dt>山折りがむずかしいです</dt><dd>紙を裏返して、手前に谷折りしてから表に戻しても同じ形になります。</dd>
+        <dt>何歳くらいから折れますか？</dt><dd>三角に折れるようになったら挑戦できます。3〜4歳ごろから、おうちの人といっしょに折るのがおすすめです。</dd>
+      </dl>
+
+      <div class="legend">
+        <h2>折り図の記号</h2>
+        <ul>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#1f6feb" stroke-width="2.4" stroke-dasharray="7 5"/></svg>谷折り（手前に折る）</li>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#d9480f" stroke-width="2.4" stroke-dasharray="10 4 2 4 2 4"/></svg>山折り（うしろに折る）</li>
+          <li><span class="chip crease">折りすじ</span>折って、もどして、すじをつける</li>
+        </ul>
+      </div>
+
+      <h2>ほかの作品も折ってみよう</h2>
+      <ul class="related">
+        <li><a href="plane.html">紙飛行機の折り方</a> <span class="stars" aria-label="難しさ 1/3">★☆☆</span><span>先のとがった、いちばん定番でよく飛ぶ紙飛行機の折り方。7手順で、折り方を1手ずつアニメーションで確認できます。</span></li>
+        <li><a href="kabuto.html">かぶとの折り方</a> <span class="stars" aria-label="難しさ 2/3">★★☆</span><span>こどもの日の定番、かぶとの折り方。7手順を1手ずつアニメーションで解説。新聞紙で大きく折れば、頭にかぶって遊べます。</span></li>
+        <li><a href="crane.html">鶴の折り方</a> <span class="stars" aria-label="難しさ 3/3">★★★</span><span>折り鶴（鶴）の折り方を14手順で解説。つぶし折り・花弁折り・中割り折りの動きを、紙が立体的に動くアニメーションで確認できます。</span></li>
+      </ul>
+      <p class="share-row"><a class="share-x" href="https://x.com/intent/post?text=%E3%81%84%E3%81%AC%E3%81%AE%E9%A1%94%E3%81%AE%E6%8A%98%E3%82%8A%E6%96%B9%E3%82%92%E3%80%81%E7%B4%99%E3%81%8C%E5%8B%95%E3%81%8F%E3%82%A2%E3%83%8B%E3%83%A1%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%A71%E6%89%8B%E3%81%9A%E3%81%A4%EF%BD%9C%E3%81%8A%E3%82%8A%E3%81%8C%E3%81%BF%E3%82%B9%E3%83%86%E3%83%83%E3%83%97&amp;url=https%3A%2F%2Fapoplexy-yyyy.github.io%2ForigamiStep%2Fdog.html" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>ご感想・お問い合わせ</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>匿名フォーム</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="フッター">
+        <a href="index.html">トップ</a>
+        <a href="plane.html">紙飛行機の折り方</a>
+        <a href="kabuto.html">かぶとの折り方</a>
+        <a href="dog.html">いぬの顔の折り方</a>
+        <a href="crane.html">鶴の折り方</a>
+        <a href="about.html">このサイトについて</a>
+        <a href="contact.html">お問い合わせ</a>
+        <a href="privacy.html">プライバシーポリシー・免責事項</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 おりがみステップ</p>
+  </footer>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/rigid.js"></script>
+  <script src="js/fold-engine.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/view3d.js"></script>
+  <script src="js/models/plane.js"></script>
+  <script src="js/models/kabuto.js"></script>
+  <script src="js/models/dog.js"></script>
+  <script src="js/models/crane.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
