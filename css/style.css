@@ -211,3 +211,4 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
   .article { padding: 4px 16px 20px; }
   .footer-nav { grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 }
+.version { font-size: 12px; color: var(--muted); background: #eee6d8; border-radius: 999px; padding: 1px 9px; margin-left: -8px; white-space: nowrap; }

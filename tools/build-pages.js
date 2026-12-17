@@ -10,6 +10,14 @@ const SITE = 'おりがみステップ';
 const YEAR = 2026;
 // 公開先（GitHub Pages）。X の投稿・canonical・og:url に使う
 const BASE_URL = 'https://apoplexy-yyyy.github.io/origamiStep/';
+// バージョン：コミットの数 + 1（このあとコミットする版の番号）と、作った日付。ヘッダーのタイトルの横に出す
+const VERSION = (() => {
+  let n = 0;
+  try { n = +require('child_process').execSync('git rev-list --count HEAD', { cwd: root }).toString().trim(); } catch (e) { /* git なし */ }
+  const d = new Date();
+  const ymd = `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+  return { label: `ver.${n + 1}`, date: ymd };
+})();
 const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file);
 const CONTACT = {
   mail: 'apoplexy.yyyy@gmail.com',
@@ -128,6 +136,7 @@ function header(active) {
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       ${SITE}
     </a>
+    <span class="version" title="更新日 ${VERSION.date}">${VERSION.label}（${VERSION.date}）</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <nav class="site-nav" aria-label="サイト内">
 ${nav.map(([href, label, key]) => `      <a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('\n')}
