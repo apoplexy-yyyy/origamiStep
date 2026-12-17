@@ -14,8 +14,9 @@ const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file);
 const CONTACT = {
   mail: 'apoplexy.yyyy@gmail.com',
   x: 'apoplexy_yyyy',
-  // 匿名フォームの URL（Google フォームなど）。空のあいだは「準備中」と表示します
+  // 匿名フォーム（Google フォーム）。formEntry の欄に、送った人が見ていたページの URL を入れて開く
   form: 'https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform',
+  formEntry: 'entry.1060293604',
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -134,9 +135,10 @@ ${nav.map(([href, label, key]) => `      <a href="${href}"${key === active ? ' a
   </header>`;
 }
 
-function contactList() {
+function contactList(file) {
+  const formUrl = CONTACT.form + '?' + new URLSearchParams({ usp: 'pp_url', [CONTACT.formEntry]: pageUrl(file) }).toString();
   const form = CONTACT.form
-    ? `<a href="${esc(CONTACT.form)}" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>匿名フォーム</a>`
+    ? `<a href="${esc(formUrl)}" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>匿名フォーム</a>`
     : `<span class="off"><span class="ci" aria-hidden="true">？</span>匿名フォーム（準備中）</span>`;
   return `<ul class="contact-list">
         <li><a href="mailto:${CONTACT.mail}"><span class="ci" aria-hidden="true">✉</span>${CONTACT.mail}</a></li>
@@ -145,12 +147,12 @@ function contactList() {
       </ul>`;
 }
 
-function footer() {
+function footer(file) {
   return `  <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-contact">
         <h2>ご感想・お問い合わせ</h2>
-        ${contactList()}
+        ${contactList(file)}
       </div>
       <nav class="footer-nav" aria-label="フッター">
         <a href="index.html">トップ</a>
@@ -194,7 +196,7 @@ ${header(active)}
 ${body}
   </main>
 
-${footer()}
+${footer(file)}
 
 ${(scripts || []).map((s) => `  <script src="js/${s}.js"></script>`).join('\n')}
 </body>
@@ -396,7 +398,7 @@ page({
     <section class="article">
       <h1>お問い合わせ</h1>
       <p>ご感想、折り方についてのご質問、アニメーションの不具合（紙の動きがおかしい、表示がくずれるなど）は、次のいずれかの方法でお気軽にお知らせください。</p>
-      ${contactList()}
+      ${contactList('contact.html')}
       <p class="note">名前を出さずに送りたい場合は、匿名フォームをご利用ください。不具合のご連絡の際は、作品名と手順の番号、お使いの端末・ブラウザを添えていただけると助かります。お返事にはお時間をいただく場合や、内容によってはお返事できない場合があります。</p>
     </section>`,
 });
