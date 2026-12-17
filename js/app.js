@@ -163,18 +163,25 @@
     }
     app.doneAt = 0;
     app.freeze = null;
+    // 再生中は、どちらのボタンでも中断できるように押せる状態にする
+    $('#btn-prev').disabled = false;
+    $('#btn-next').disabled = false;
     app.anim = { from, to, segs, k: 0, start: performance.now(), dur: segDur(segs[0].cs), prevRels: null, logged: new Set() };
     let bb = G.bboxUnion(shownBox(from), shownBox(to));
     bb = G.bboxUnion(bb, G.bboxUnion(stateBox(Math.max(from, to)), stateBox(Math.min(from, to) + 1)));
     app.renderer.setTarget(bb);
   }
 
+  // 折りアニメーションの途中で「折る」「戻る」を押したら、アニメーションを中断する
+  //   折る … その手順を折り終えた状態へ、戻る … その手順を折る前の状態へ
   function next() {
-    if (!app.model || app.anim) return;
+    if (!app.model) return;
+    if (app.anim) { jumpTo(Math.max(app.anim.from, app.anim.to)); return; }
     if (app.index < app.model.steps.length) play(app.index, app.index + 1);
   }
   function prev() {
-    if (!app.model || app.anim) return;
+    if (!app.model) return;
+    if (app.anim) { jumpTo(Math.min(app.anim.from, app.anim.to)); return; }
     if (app.index > 0) play(app.index, app.index - 1);
   }
   function replay() {
