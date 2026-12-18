@@ -17,7 +17,9 @@
   // 同じ直線の上で続いている線分を、1本にまとめる
   function mergeSegs(segs) {
     const lines = [];
-    for (const [a, b] of segs) {
+    // 長いものから見る（短い線分を基準にすると、向きの誤差が大きくなる）
+    const byLen = segs.slice().sort((x, y) => G.len(G.sub(y[1], y[0])) - G.len(G.sub(x[1], x[0])));
+    for (const [a, b] of byLen) {
       if (G.len(G.sub(b, a)) < 1e-5) continue;
       let L = lines.find((l) => onLine(a, l.a, l.b) && onLine(b, l.a, l.b));
       if (!L) { L = { a, b, d: G.norm(G.sub(b, a)), iv: [] }; lines.push(L); }
@@ -30,7 +32,7 @@
       let cur = null;
       const put = () => cur && out.push([G.add(L.a, G.mul(L.d, cur[0])), G.add(L.a, G.mul(L.d, cur[1]))]);
       for (const [lo, hi] of L.iv) {
-        if (cur && lo <= cur[1] + 1e-5) cur[1] = Math.max(cur[1], hi);
+        if (cur && lo <= cur[1] + 0.005) cur[1] = Math.max(cur[1], hi);
         else { put(); cur = [lo, hi]; }
       }
       put();
@@ -68,6 +70,88 @@
     return Array.from(map.values());
   }
 
+  // 左右対称な畳み方（水風船の基本形・正方基本形の形）。
+  // 紙の形の対称軸について鏡写しの2本と、そのまん中を通る1本の組を探す。手で付けた折りすじは
+  // 1点で交わらないことがあるので、少しのずれ（TOL）は許し、ぴったり対称な線に直して使う
+  const TOL = 0.03;
+  function symmetric(facets, creases, emit) {
+    const H = hull([].concat(...facets.map((f) => f.pts)));
+    const size = Math.max(...H.map((p) => Math.max(...H.map((q) => G.len(G.sub(p, q))))));
+    const tol = TOL * size, ctr = G.centroid(H);
+    const dir = (l) => G.norm(G.sub(l[1], l[0]));
+    const dist = (p, l) => Math.abs(G.cross(dir(l), G.sub(p, l[0])));
+    const turn = (d, e) => Math.asin(Math.min(1, Math.abs(G.cross(d, e))));      // 2つの向きの差（0〜90°）
+    const meet = (p, d, q, e) => { const den = G.cross(d, e); return Math.abs(den) < 1e-9 ? null : G.add(p, G.mul(d, G.cross(G.sub(q, p), e) / den)); };
+    // 対称軸：頂点や辺の中点と、中心を通る線
+    const axes = [];
+    H.forEach((p, i) => {
+      for (const q of [p, G.mul(G.add(p, H[(i + 1) % H.length]), 0.5)]) {
+        const d = G.norm(G.sub(q, ctr));
+        if (axes.some((e) => turn(d, e) < 1e-4)) continue;
+        if (H.every((a) => { const r = G.reflect(a, ctr, G.add(ctr, d)); return H.some((b) => G.len(G.sub(r, b)) < 1e-4); })) axes.push(d);
+      }
+    });
+    // v から d の向きに、折りすじ l の分だけのびる線。紙のふちの近くまで付いていれば、ふちまでのばす
+    const rays = (v, d, l) => [1, -1].map((sg) => {
+      const u = G.mul(d, sg);
+      let edge = Infinity;
+      H.forEach((p, i) => {
+        const w = G.sub(H[(i + 1) % H.length], p), den = G.cross(u, w);
+        if (Math.abs(den) < 1e-9) return;
+        const t = G.cross(G.sub(p, v), w) / den, k = G.cross(G.sub(p, v), u) / den;
+        if (t > 1e-6 && k > -1e-6 && k < 1 + 1e-6) edge = Math.min(edge, t);
+      });
+      const own = l ? Math.max(...l.map((p) => G.dot(G.sub(p, v), u))) : edge;
+      const len = own > edge - 2 * tol ? edge : own;
+      return len > tol ? { e: G.add(v, G.mul(u, len)), len, a: Math.atan2(u[1], u[0]) } : null;
+    });
+    const corner = (l) => Math.min(...H.map((p) => dist(p, l)));
+    for (const ax of axes) {
+      const on = G.add(ctr, ax);
+      const mir = (l) => l.map((p) => G.reflect(p, ctr, on));
+      for (let i = 0; i < creases.length; i++) for (let j = i + 1; j < creases.length; j++) {
+        const A = creases[i], B = creases[j], mb = mir(B);
+        const th = turn(dir(A), ax);
+        if (th < Math.PI / 12 || th > Math.PI * 5 / 12 || turn(dir(A), dir(mb)) > 0.06) continue;
+        const va = meet(A[0], dir(A), ctr, ax), vb = meet(B[0], dir(B), ctr, ax);
+        if (!va || !vb || G.len(G.sub(va, vb)) > tol) continue;
+        // 紙の角をより正確に通っている方に、もう片方を合わせる
+        const useA = corner(A) <= corner(B) + 1e-9;
+        const base = { v: useA ? va : vb, a: useA ? A : mb, more: 0 };
+        const tries = [base];
+        // 2本がぴったり鏡写しでないなら手で付けたずれとみて、紙の角を通る45°の線に直したものを先に試す
+        if (G.len(G.sub(va, vb)) > 1e-5 || turn(dir(A), dir(mb)) > 1e-5 || corner(base.a) > 1e-5) {
+          const d = dir(base.a);
+          const d45 = [1, -1].map((sg) => G.norm(G.add(ax, G.mul([-ax[1], ax[0]], sg)))).find((e) => turn(d, e) < 0.06) || d;
+          const P = H.reduce((m, p) => (dist(p, base.a) < dist(m, base.a) - 1e-6 ? p : m));
+          const q = dist(P, base.a) < tol ? P : base.v;
+          const v2 = meet(q, d45, ctr, ax);
+          if (v2 && G.len(G.sub(v2, base.v)) < 2 * tol) {
+            base.more = 0.5;
+            const move = (p) => G.add(v2, G.mul(d45, G.dot(G.sub(p, v2), d45)));
+            tries.unshift({ v: v2, a: base.a.map(move), more: 0 });
+          }
+        }
+        for (const { v, a, more } of tries) {
+          const b = mir(a);
+          if (!H.every((p, k) => Math.abs(G.side(v, p, H[(k + 1) % H.length])) > tol)) continue;
+          const ra = rays(v, dir(a), a), rb = rays(v, dir(b), b);
+          const across = [-ax[1], ax[0]];
+          for (const [d, ok] of [[across, th > Math.PI / 6 - 1e-3], [ax, th < Math.PI / 3 + 1e-3]]) {
+            if (!ok) continue;
+            const C = creases.find((c) => turn(dir(c), d) < 0.06 && dist(v, c) < tol && c.every((p) => G.len(G.sub(p, v)) > tol) && G.dot(G.sub(c[0], v), G.sub(c[1], v)) < 0);
+            if (!C && d === ax) continue;   // まだ付いていない折りすじを補うのは、軸に直角な線だけ
+            const rc = rays(v, d, C);
+            const rs = [...ra, ...rb, ...rc];
+            if (rs.some((r) => !r)) continue;
+            rs.sort((x, y) => x.a - y.a);
+            emit(v, rs, rc, (C ? 0 : 1.2) + Math.abs(d[1]) / 4 + more);
+          }
+        }
+      }
+    }
+  }
+
   // 1か所に集まる折りすじから、平らに畳める組み合わせを探す
   function collapse(facets, js) {
     const creases = mergeSegs(js.filter((q) => q.flat).map((q) => q.seg));
@@ -83,6 +167,33 @@
       if (!vs.some((q) => same(p, q))) vs.push(p);
     }));
     const out = [];
+    // rs: 使う折りすじ、odd: 1本（または1直線）だけ山折りにするもの
+    const emit = (v, rs, odd, rank) => {
+      const opp = (x) => rs.find((y) => Math.abs(Math.abs(x.a - y.a) - Math.PI) < 1e-5);
+      const sector = (p) => { const a = Math.atan2(p[1] - v[1], p[0] - v[0]); const k = rs.findIndex((r) => r.a > a); return k < 0 ? 0 : k; };
+      const sum = rs.map(() => 0), best = rs.map(() => null);
+      for (const f of facets) {
+        const c = G.centroid(f.pts), k = sector(c), w = area(f.pts);
+        sum[k] += w;
+        if (!best[k] || w > best[k].w + 1e-6 || (w > best[k].w - 1e-6 && c[1] > best[k].c[1] + 1e-6)) best[k] = { w, c };
+      }
+      // 動かさない部分：いちばん広いところ（同じなら下のほう）
+      let k = -1;
+      sum.forEach((w, i) => { if (best[i] && (k < 0 || w > sum[k] + 1e-6 || (w > sum[k] - 1e-6 && best[i].c[1] > best[k].c[1] + 1e-6))) k = i; });
+      if (k < 0) return;
+      const lines = [], used = new Set();
+      for (const r of rs) {
+        if (used.has(r)) continue;
+        const o = opp(r), kind = odd.includes(r) ? 'mountain' : 'valley';
+        const pair = o && odd.includes(o) === odd.includes(r);
+        used.add(r); if (pair) used.add(o);
+        lines.push({ line: [rp(r.e), rp(pair ? o.e : v)], kind });
+      }
+      lines.sort((x, y) => (x.kind === 'mountain') - (y.kind === 'mountain'));
+      const size = rs.reduce((s, r) => s + r.len, 0) / rs.length;
+      out.push({ rank, size, y: v[1], step: { type: 'collapse', creases: lines, fixed: rp(best[k].c) } });
+    };
+    symmetric(facets, creases, emit);
     for (const v of vs) {
       const rays = [];
       for (const c of creases) {
@@ -94,31 +205,7 @@
       rays.sort((x, y) => x.a - y.a);
       const opp = (x) => rays.find((y) => Math.abs(Math.abs(x.a - y.a) - Math.PI) < 1e-5);
       const gaps = (rs) => rs.map((r, i) => { const n = rs[(i + 1) % rs.length].a - r.a; return i === rs.length - 1 ? n + 2 * Math.PI : n; });
-      // rs: 使う折りすじ、odd: 1本（または1直線）だけ山折りにするもの
-      const push = (rs, odd, rank) => {
-        const sector = (p) => { const a = Math.atan2(p[1] - v[1], p[0] - v[0]); const k = rs.findIndex((r) => r.a > a); return k < 0 ? 0 : k; };
-        const sum = rs.map(() => 0), best = rs.map(() => null);
-        for (const f of facets) {
-          const c = G.centroid(f.pts), k = sector(c), w = area(f.pts);
-          sum[k] += w;
-          if (!best[k] || w > best[k].w + 1e-6 || (w > best[k].w - 1e-6 && c[1] > best[k].c[1] + 1e-6)) best[k] = { w, c };
-        }
-        // 動かさない部分：いちばん広いところ（同じなら下のほう）
-        let k = -1;
-        sum.forEach((w, i) => { if (best[i] && (k < 0 || w > sum[k] + 1e-6 || (w > sum[k] - 1e-6 && best[i].c[1] > best[k].c[1] + 1e-6))) k = i; });
-        if (k < 0) return;
-        const lines = [], used = new Set();
-        for (const r of rs) {
-          if (used.has(r)) continue;
-          const o = opp(r), kind = odd.includes(r) ? 'mountain' : 'valley';
-          const pair = o && rs.includes(o) && odd.includes(o) === odd.includes(r);
-          used.add(r); if (pair) used.add(o);
-          lines.push({ line: [rp(r.e), rp(pair ? o.e : v)], kind });
-        }
-        lines.sort((x, y) => (x.kind === 'mountain') - (y.kind === 'mountain'));
-        const size = rs.reduce((s, r) => s + r.len, 0) / rs.length;
-        out.push({ rank, size, step: { type: 'collapse', creases: lines, fixed: rp(best[k].c) } });
-      };
+      const push = (rs, odd, rank) => emit(v, rs, odd, rank);
       const lines = [];
       for (const r of rays) { const o = opp(r); if (o && r.a < o.a) lines.push([r, o]); }
       // 3本の直線：水風船の基本形・正方基本形の形
@@ -130,7 +217,7 @@
         for (const l of tri) {
           const n = rs.indexOf(l[0]);
           if (Math.max(g[n], g[(n + 5) % 6]) > wide - 1e-6 && Math.min(...g) < wide - 1e-6) continue;
-          push(rs, l, Math.abs(Math.sin(l[0].a)));
+          push(rs, l, 1.5 + Math.abs(Math.sin(l[0].a)) / 4);
         }
       }
       // 4本の折りすじ：角の和が 180°になる組（つまみ折りなど）。せまいすき間のふち1本だけを山折りにする
@@ -143,7 +230,7 @@
         push(rs, [rs[(n + 1) % 4]], 2.5 + (flat ? 2 : 0));
       }
     }
-    return out.sort((x, y) => x.rank - y.rank || y.size - x.size);
+    return out.sort((x, y) => (Math.abs(x.rank - y.rank) > 1e-6 ? x.rank - y.rank : Math.abs(x.size - y.size) > 1e-6 ? y.size - x.size : x.y - y.y));
   }
 
   // 背（折り目）の先がとがっているところを探し、先を折りこむ
@@ -233,9 +320,18 @@
       if (!c.pieces.some((p) => p.moved)) return false;
       if (step.type === 'petal' && ![0, 1].every((i) => c.pieces.some((p) => p.plate === 'flap' + i) && c.pieces.some((p) => p.plate === 'side' + i))) return false;
       // つながっていた辺が、折ったあとも離れていないこと
-      if (O.Engine.joints(c.pieces.map((p) => ({ pts: p.pts, m: p.m, face: p.face }))).length !== O.Engine.joints(c.post).length) return false;
+      //（折りすじの交点の近くにできる、ごく短い辺は数えない）
+      const count = (fs) => O.Engine.joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
+      if (count(c.pieces) !== count(c.post)) return false;
       return [0.2, 0.5, 0.8, 1].every((t) => O.Engine.frame(c, t).every((f) => f.pts.every((p) => isFinite(p[0]) && isFinite(p[1]))));
     } catch (e) { return false; }
+  }
+
+  // ほとんど同じ線の候補は、同じものとして扱う
+  function keyOf(step) {
+    if (step.type !== 'collapse') return JSON.stringify(step);
+    const p3 = (p) => p.map((v) => (Math.round(v * 50) / 50 + 0).toFixed(2)).join();
+    return step.creases.map((c) => c.kind + c.line.map(p3).sort().join(' ')).sort().join('|');
   }
 
   function find(facets, type) {
@@ -243,7 +339,7 @@
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {
-      const key = JSON.stringify(c.step);
+      const key = keyOf(c.step);
       if (seen.has(key)) continue;
       seen.add(key);
       if (works(facets, c.step)) list.push(c.step);

@@ -869,6 +869,60 @@
   //    （同じ面に別の道で着いて位置が食い違えば、その折りすじでは平らに畳めない）
   // 3. 重なり順：谷折りをまたぐと上、山折りをまたぐと下（裏返っている面から見ると逆）
   // 動きは、つながった点が離れないように、各点を始め→終わりへまっすぐ動かす（morph）
+  // 手で付けた折りすじが、畳む線とほんの少しずれていると、細い切れ端ができて畳めない。
+  // ずれた折りすじのある1枚を、いったん切れ目のない形に戻し、ずれた折りすじ以外で切り直す
+  function tidyCreases(facets, creases) {
+    const js = joints(facets).filter((q) => q.flat);
+    const off = (c, p) => Math.abs(G.cross(c.d, G.sub(p, c.a)));
+    const span = (c, p) => { const t = G.dot(G.sub(p, c.a), c.d); return t > -0.04 && t < c.L + 0.04; };
+    const close = (seg) => creases.some((c) => seg.every((p) => off(c, p) < 0.04 && span(c, p)) &&
+      Math.abs(G.cross(c.d, G.norm(G.sub(seg[1], seg[0])))) < 0.07);
+    const exact = (seg) => creases.some((c) => seg.every((p) => off(c, p) < 1e-7));
+    const done = new Set(), out = [];
+    facets.forEach((f, i) => {
+      if (done.has(i)) return;
+      const ids = Array.from(spread(js, [i], () => true)).sort((a, b) => a - b);
+      ids.forEach((k) => done.add(k));
+      const mine = js.filter((q) => ids.includes(q.i));
+      const keep = () => ids.forEach((k) => out.push(facets[k]));
+      if (!mine.some((q) => close(q.seg) && !exact(q.seg))) return keep();
+      const tags = JSON.stringify(f.tags);
+      if (ids.some((k) => facets[k].z !== f.z || JSON.stringify(facets[k].tags) !== tags)) return keep();
+      // 1枚の形（へこみのある形は、元のまま）
+      const P = [].concat(...ids.map((k) => facets[k].pts)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const half = (list) => {
+        const h = [];
+        for (const p of list) {
+          while (h.length > 1 && G.cross(G.sub(h[h.length - 1], h[h.length - 2]), G.sub(p, h[h.length - 1])) <= 1e-9) h.pop();
+          h.push(p);
+        }
+        h.pop();
+        return h;
+      };
+      const pts = half(P).concat(half(P.slice().reverse()));
+      const sum = ids.reduce((t, k) => t + Math.abs(G.area(facets[k].pts)), 0);
+      if (Math.abs(Math.abs(G.area(pts)) - sum) > 1e-5) return keep();
+      let parts = [Object.assign(clone(f), { pts })];
+      const longFirst = mine.slice().sort((x, y) => G.len(G.sub(y.seg[1], y.seg[0])) - G.len(G.sub(x.seg[1], x.seg[0])));
+      for (const { seg } of longFirst) {
+        if (close(seg) || G.len(G.sub(seg[1], seg[0])) < 2e-3) continue;
+        const L = G.len(G.sub(seg[1], seg[0])), d = G.norm(G.sub(seg[1], seg[0]));
+        // 折りすじは面ごとに分かれているので、同じ直線の上の続きもまとめて見る
+        const line = mine.filter((q) => q.seg.every((p) => Math.abs(G.cross(d, G.sub(p, seg[0]))) < 1e-6));
+        const ts = [].concat(...line.map((q) => q.seg.map((p) => G.dot(G.sub(p, seg[0]), d))));
+        const lo = Math.min(0, ...ts) - 1e-6, hi = Math.max(L, ...ts) + 1e-6;
+        parts = parts.flatMap((g) => {
+          const { mv, st } = halves(g, seg[0], seg[1], 1);
+          if (!mv || !st) return [g];
+          const cut = mv.pts.filter((p) => Math.abs(G.cross(d, G.sub(p, seg[0]))) < 1e-6);
+          return cut.length >= 2 && cut.every((p) => { const t = G.dot(G.sub(p, seg[0]), d); return t > lo && t < hi; }) ? [mv, st] : [g];
+        });
+      }
+      out.push(...parts);
+    });
+    return out;
+  }
+
   function compileCollapse(facets, step) {
     const creases = (step.creases || []).map((c) => {
       const [a, b] = c.line;
@@ -881,7 +935,7 @@
     const onLine = (c, p) => Math.abs(G.cross(c.d, G.sub(p, c.a))) < 1e-6;
     const onSeg = (c, p) => onLine(c, p) && along(c, p) > -1e-6 && along(c, p) < 1 + 1e-6;
 
-    let work = facets.map(clone);
+    let work = tidyCreases(facets, creases).map(clone);
     for (const c of creases) {
       const next = [];
       for (const f of work) {
@@ -902,6 +956,8 @@
         const c1 = aff(work[i].m || ID, o1), c2 = aff(work[i].m || ID, o2);
         if (!near(c1, aff(work[j].m || ID, o1)) || !near(c2, aff(work[j].m || ID, o2))) continue;
         const ci = creases.findIndex((c) => onSeg(c, c1) && onSeg(c, c2));
+        // 折りすじの交点の近くの、ごく短い辺は、つながりとして数えない
+        if (ci < 0 && G.len(G.sub(c2, c1)) < 2e-3) continue;
         adj[i].push({ j, ci });
         adj[j].push({ j: i, ci });
         break;
