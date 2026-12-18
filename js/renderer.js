@@ -73,7 +73,8 @@
       out.push(`<g ${this.opts.shadow ? `filter="url(#${this.fid})"` : ''}>`);
       for (const it of sorted) {
         const base = it.face === 'front' ? this.color : BACK;
-        const fill = it.shade ? shadeColor(base, it.shade * 0.28) : base;
+        // hole: 袋の口などのすき間（紙の色をぐっと暗くして、奥が見えないように描く）
+        const fill = it.hole ? shadeColor(this.color, 0.62) : it.shade ? shadeColor(base, it.shade * 0.28) : base;
         if (it.hit) {
           // デバッグ：交差・すり抜けしている面を赤く表示
           out.push(`<path d="${pathOf(it.pts)}" fill="#ff1a1a" fill-opacity="0.85" stroke="#5c0000" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);

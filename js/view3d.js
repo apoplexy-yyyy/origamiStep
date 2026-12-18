@@ -202,7 +202,7 @@
   // 8つの三角形に分け、紙の板として動かす。C を口の奥（いちばん下）にして、4つの角 K を上へ寄せると口が4つでき、
   // 角を2つずつ左右（または前後）に離すと口が開く。各時点の形は、辺の長さを保ったまま角を目標へ近づけて求める。
   //   finish3d: { type: 'pakupaku', center: [x, y], half }
-  const P_ELEV = 24;      // 見下ろす角度
+  const P_ELEV = 16;      // 見下ろす角度（低めにして、下の方にある袋の口が見えるように）
   const P_PERIOD = 3.2;   // 開いて閉じて、反対向きに開いて閉じるまでの秒数
 
   function buildPaku(m) {
@@ -299,21 +299,43 @@
     const yaw = (ease(b) * 30 + Math.max(0, t - BLEND) * SPIN * 0.6) * D;
     // 模型は z が上。カメラ：z 軸まわりに yaw、そのあと見下ろす（elev = 90 で真上）
     const cam = R3.matMul(R3.axisRot([1, 0, 0], -(90 * D - elev)), R3.axisRot([0, 0, 1], yaw));
-    const Q = P.map((p) => R3.matVec(cam, p));
-    // 画面：x はそのまま、y は下向き。奥行きは z（大きいほど手前）
-    const items = v.tris.map((tr) => {
-      const p3 = tr.map((i) => Q[i]);
-      const n = R3.V.cross(R3.V.sub(p3[1], p3[0]), R3.V.sub(p3[2], p3[0]));
-      const nl = R3.V.len(n) || 1;
-      return {
-        pts: p3.map((q) => [cx + q[0], cy - q[1]]),
-        face: 'front',
-        depth: (p3[0][2] + p3[1][2] + p3[2][2]) / 3,
-        shade: Math.min(0.85, (1 - Math.abs(n[2] / nl)) * 0.75),
-      };
-    });
-    items.sort((a, c) => a.depth - c.depth);
-    return items.map((it, i) => ({ pts: it.pts, face: it.face, z: i, shade: it.shade }));
+    const V3 = R3.V;
+    const toScreen = (p) => { const q = R3.matVec(cam, p); return { s: [cx + q[0], cy - q[1]], d: q[2] }; };
+    const camDir = cam[2];   // 見ている人の向き（模型の座標）：画面の奥行き方向の行
+    const poly = (pts3, extra) => {
+      const sc = pts3.map(toScreen);
+      const n = V3.cross(V3.sub(pts3[1], pts3[0]), V3.sub(pts3[2], pts3[0]));
+      const nl = V3.len(n) || 1;
+      const nd = V3.dot(n, camDir) / nl;   // 1 = こちらを真正面に向いている
+      return Object.assign({ pts: sc.map((x) => x.s), face: 'front', depth: sc.reduce((a, x) => a + x.d, 0) / sc.length,
+        shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) }, extra || {});
+    };
+    // 指を入れる袋：外側の四角（2枚の三角）に重なる紙。角 K の両側のふちでは下地とつながり、
+    // まん中の点 C の側に口が開いている。指が入ってふくらんだ形にする
+    const bulge = ease(b);
+    const groups = [];
+    for (let i = 0; i < 4; i++) {
+      const iC = 0, iM1 = 1 + i, iM2 = 1 + ((i + 1) % 4), iK = 5 + i;
+      const C = P[iC], M1 = P[iM1], M2 = P[iM2], K = P[iK];
+      // 袋の外向き：2枚の三角の法線の平均を、口の中（上）から離れる向きにそろえる
+      let n = V3.add(V3.cross(V3.sub(M1, C), V3.sub(K, C)), V3.cross(V3.sub(K, C), V3.sub(M2, C)));
+      const mid = V3.mul(V3.add(V3.add(M1, M2), V3.add(C, K)), 0.25);
+      if (V3.dot(n, [mid[0], mid[1], -0.25]) < 0) n = V3.mul(n, -1);
+      n = V3.mul(n, 1 / (V3.len(n) || 1));
+      const Cp = V3.add(V3.add(C, V3.mul(n, 0.045 * bulge)), V3.mul(V3.sub(K, C), 0.14 * bulge));   // 袋の口の先
+      const F = V3.add(V3.mul(V3.add(C, K), 0.5), V3.mul(n, 0.05 * bulge));                       // 指でふくらんだところ
+      const base = [poly([C, M1, K]), poly([C, K, M2])];
+      const hole = poly([M1, Cp, M2, C], { hole: true, shade: 0 });
+      const flap = [poly([Cp, M1, F]), poly([M1, K, F]), poly([K, M2, F]), poly([M2, Cp, F])];
+      // 外側がこちらを向いていれば、下地 → 口 → 袋の紙 の順に重ねる（向いていなければ逆）
+      const outward = V3.dot(n, camDir) > 0;
+      const list = outward ? base.concat([hole], flap) : flap.concat([hole], base);
+      groups.push({ list, depth: list.reduce((a, x) => a + x.depth, 0) / list.length });
+    }
+    groups.sort((a, c) => a.depth - c.depth);
+    const items = [];
+    for (const g of groups) for (const it of g.list) items.push(it);
+    return items.map((it, i) => ({ pts: it.pts, face: it.face, z: i, shade: it.shade, hole: it.hole }));
   }
 
   O.View3D = { build, frame };
