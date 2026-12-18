@@ -618,7 +618,7 @@ ${others.map((o) => `        <li><a href="${o.id}.html">${o.name}の折り方</a
 });
 
 // ---- 作品の投稿 -----------------------------------------------------------
-const EDITOR_SCRIPTS = APP_SCRIPTS.concat(['editor/editor']);
+const EDITOR_SCRIPTS = APP_SCRIPTS.concat(['editor/suggest', 'editor/editor']);
 page({
   file: 'submit.html',
   title: `作品を投稿する | ${SITE}`,

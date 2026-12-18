@@ -132,6 +132,65 @@
     }
     return false;
   }
+  // 今も辺が重なってつながっている面の組。flat: 折れていない（折りすじだけ、同じ向きの面）
+  function joints(facets) {
+    const out = [];
+    for (let i = 0; i < facets.length; i++) for (let j = i + 1; j < facets.length; j++) {
+      const A = facets[i], B = facets[j];
+      for (const [o1, o2] of sharedSegs(A, B)) {
+        const c1 = aff(A.m || ID, o1), c2 = aff(A.m || ID, o2);
+        if (!near(c1, aff(B.m || ID, o1)) || !near(c2, aff(B.m || ID, o2))) continue;
+        out.push({ i, j, seg: [c1, c2], flat: A.face === B.face });
+      }
+    }
+    return out;
+  }
+  // start（面の番号）から、ok(joint) のつながりをたどって着ける面の集まり
+  function spread(js, start, ok) {
+    const set = new Set(start);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const q of js) {
+        if (set.has(q.i) === set.has(q.j) || !ok(q)) continue;
+        set.add(q.i); set.add(q.j); changed = true;
+      }
+    }
+    return set;
+  }
+  // 花弁折りで層の名前（top）がないとき：左右の「ふち側の点」で手前の1枚を top、
+  // その1枚とふちが折り目でつながっている層を flaps とする
+  function autoPetalLayers(facets, step) {
+    const js = joints(facets);
+    const hits = step.kites.map((k) => facets.map((f, i) => i).filter((i) => contains(facets[i].pts, k.out))
+      .reduce((a, b) => (a < 0 || facets[b].z > facets[a].z ? b : a), -1)).filter((i) => i >= 0);
+    if (!hits.length) throw new Error('花弁折り：ふち側の点が、紙の上にありません');
+    const top = spread(js, hits, (q) => q.flat);
+    const [ha, hb] = step.hinge;
+    const sg = Math.sign(G.side(step.lift, ha, hb));
+    const low = (seg) => seg.some((p) => G.side(p, ha, hb) * sg > 1e-6);
+    const join = js.filter((q) => !q.flat && top.has(q.i) !== top.has(q.j) && low(q.seg)).map((q) => (top.has(q.i) ? q.j : q.i));
+    const flaps = spread(js, join, (q) => q.flat);
+    return { isTop: (f) => top.has(facets.indexOf(f)), isFlap: (f) => flaps.has(facets.indexOf(f)) };
+  }
+  // 中割り折りで部分の名前（only）がないとき：足の側で、いちばん手前の層と、それに背でつながる層
+  // （と、その間にはさまれた層）を選ぶ。見つからなければ null（足の側の層ぜんぶ）
+  function autoReverseLayers(facets, step) {
+    const [ha, hb] = step.hinge;
+    const legSide = Math.sign(G.side(step.side, ha, hb));
+    const onLeg = (i) => Math.sign(G.side(G.centroid(facets[i].pts), ha, hb)) === legSide;
+    const onHinge = (q) => q.seg.every((p) => Math.abs(G.side(p, ha, hb)) < 1e-6);
+    const js = joints(facets).filter((q) => onLeg(q.i) && onLeg(q.j));
+    const hits = facets.map((f, i) => i).filter((i) => onLeg(i) && contains(facets[i].pts, step.side)).sort((a, b) => facets[b].z - facets[a].z);
+    if (!hits.length) return null;
+    const front = spread(js, [hits[0]], (q) => !onHinge(q));
+    const mates = js.filter((q) => onHinge(q) && front.has(q.i) !== front.has(q.j)).map((q) => (front.has(q.i) ? q.j : q.i));
+    if (!mates.length) return null;
+    const pick = new Set([...front, ...spread(js, mates, (q) => !onHinge(q))]);
+    const depth = Math.min(...hits.filter((i) => pick.has(i)).map((i) => facets[i].z));
+    for (const i of hits) if (facets[i].z > depth && !pick.has(i)) for (const k of spread(js, [i], (q) => !onHinge(q))) pick.add(k);
+    return (f) => pick.has(facets.indexOf(f));
+  }
+
   // 点 at に重なっている層（上から 0,1,2…）を、折り線 line の動く側でくっついているものごとにまとめる。
   // くっついている層は、片方だけを折ることができない（もう片方も一緒に動く）
   function pickGroups(facets, line, at) {
@@ -456,9 +515,10 @@
       id: nid++, plate, pts: f.pts, face: f.face, tags: f.tags.slice(), m: f.m || ID, zStart: f.z, zEnd: f.z,
       ops: [], moved: plate !== 'ground', kind: plate === 'ground' ? null : 'valley',
     });
+    const auto = step.top ? null : autoPetalLayers(facets, step);
     for (const f of facets) {
-      const isTop = selects(f, { only: step.top });
-      const isFlap = !isTop && selects(f, { only: step.flaps });
+      const isTop = auto ? auto.isTop(f) : selects(f, { only: step.top });
+      const isFlap = !isTop && (auto ? auto.isFlap(f) : selects(f, { only: step.flaps }));
       if (!isTop && !isFlap) { add(clone(f), 'ground'); continue; }
       const { mv: low, st: high } = halves(f, ha, hb, signH);
       if (high) add(high, 'ground');
@@ -681,6 +741,7 @@
         return mv && st ? [mv, st] : [f];
       });
     }
+    const auto = step.only ? null : autoReverseLayers(facets, step);
     const pieces = [];
     let nid = 0;
     const add = (f, isTip) => pieces.push({
@@ -689,7 +750,7 @@
     });
     for (const f of facets) {
       const onLeg = Math.sign(G.side(G.centroid(f.pts), ha, hb)) === legSide;
-      if (onLeg && selects(f, { only: step.only })) {
+      if (onLeg && (auto ? auto(f) : selects(f, { only: step.only }))) {
         const { mv, st } = halves(f, la, lb, tipSign);
         if (mv) add(mv, true);
         if (st) add(st, false);
@@ -1056,6 +1117,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

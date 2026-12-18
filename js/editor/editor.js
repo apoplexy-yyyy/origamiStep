@@ -58,7 +58,7 @@
       { k: 'line', t: 'line', label: '中割りの折り線', req: true },
       { k: 'tip', t: 'point', label: '折りこむ先の点', req: true },
       { k: 'side', t: 'point', label: '足（折りこむ部分）の側の点', req: true, hint: '背の線から見て、折りこむ部分がある側をクリック' },
-      { k: 'only', t: 'tags', label: '中割りする部分（名前で選ぶ）' },
+      { k: 'only', t: 'tags', label: '中割りする部分（名前で選ぶ・任意）', hint: '選ばなければ、いちばん手前の層と、背でつながる層を折りこみます', adv: true },
       { k: 'splitHinge', t: 'bool', label: '背の線で紙を切り分ける（頭など、背の線が紙の途中を通るとき）' },
       { k: 'tag', t: 'tagname', label: '折りこんだ部分の名前（任意）' },
     ],
@@ -67,8 +67,8 @@
       { k: 'lift', t: 'point', label: '持ち上げる側の点', req: true },
       { k: 'kites', t: 'list', label: '左右の折りすじ（先に付けておいた線）', itemLabel: '折りすじ', min: 2, max: 2,
         item: [{ k: 'line', t: 'line', label: '折りすじ', req: true }, { k: 'out', t: 'point', label: 'ふち側の点', req: true }] },
-      { k: 'top', t: 'tags', label: '持ち上げる層（名前で選ぶ）', req: true },
-      { k: 'flaps', t: 'tags', label: 'その下で、ふちがつながっている層（名前で選ぶ）' },
+      { k: 'top', t: 'tags', label: '持ち上げる層（名前で選ぶ・任意）', hint: '選ばなければ、手前の1枚を持ち上げます', adv: true },
+      { k: 'flaps', t: 'tags', label: 'その下で、ふちがつながっている層（名前で選ぶ・任意）', hint: '「持ち上げる層」を選んだときだけ指定します', adv: true },
       { k: 'tag', t: 'tagname', label: '持ち上げた部分の名前（任意）' },
     ],
     sequence: [FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
@@ -85,6 +85,48 @@
     sequence: () => ({ type: 'sequence', parts: [{ type: 'flip' }, { type: 'fold', folds: [{ kind: 'valley' }] }] }),
     decorate: () => ({ type: 'decorate', marks: [] }),
   };
+
+  // ---- 初期値（今の紙の形から、自然に折れる指定を入れる）----------------------
+  const AUTO = { collapse: true, reverse: true, petal: true };
+  const AUTO_NOTE = {
+    collapse: '1か所で交わる折りすじが見つかりませんでした。先に「折りすじをつける」で線を付けるか、下の項目を図で指定してください。',
+    reverse: '先のとがった、2つ折りの部分が見つかりませんでした。下の項目を図で指定してください。',
+    petal: '花弁折りにできる部分が見つかりませんでした。正方基本形のように、左右のふちの下に紙がつながった形で使います。うら側を折るときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
+  };
+  // path の手順（または「続けて行う」の中の動き）を折る直前の紙
+  function facetsBefore(path) {
+    const i = path[2], step = doc.model.steps[i];
+    let st = res.m.states[i];
+    if (!st) return null;   // 前の手順がまだ折れていない
+    if (step.flipBefore) st = O.Engine.compileStep(st, { type: 'flip', axis: step.flipAxis }).post;
+    if (path[3] === 'parts') for (let j = 0; j < path[4]; j++) st = O.Engine.compileStep(st, clean(step.parts[j])).post;
+    return st;
+  }
+  function suggestions(path) {
+    const step = getAt(doc, path);
+    if (!step || !AUTO[step.type]) return [];
+    try { const st = facetsBefore(path); return st ? O.Suggest.find(st, step.type) : []; } catch (e) { return []; }
+  }
+  const CORE = { collapse: ['creases', 'fixed'], reverse: ['hinge', 'line', 'tip', 'side', 'splitHinge'], petal: ['hinge', 'lift', 'kites'] };
+  const core = (s) => JSON.stringify(CORE[s.type].map((k) => (s[k] === undefined ? null : s[k])));
+  // 候補 n を入れる（名前などほかの項目は残す）。入れられたら true
+  function applySuggestion(path, n) {
+    const list = suggestions(path);
+    if (!list.length) return false;
+    const step = getAt(doc, path), src = list[n % list.length];
+    for (const k of CORE[step.type]) { if (src[k] === undefined) delete step[k]; else step[k] = src[k]; }
+    return true;
+  }
+  function suggestHtml(path) {
+    const step = getAt(doc, path);
+    if (!AUTO[step.type]) return '';
+    const list = suggestions(path);
+    if (!list.length) return `<div class="ef"><small>${AUTO_NOTE[step.type]}</small></div>`;
+    const at = list.findIndex((s) => core(s) === core(step));
+    const label = at < 0 ? '自動で入れる' : list.length > 1 ? `別の折り方にする（${at + 1} / ${list.length}）` : '';
+    return `<div class="ef">${label ? `<span class="ef-btns"><button data-act="suggest" data-path="${esc(JSON.stringify(path))}" data-n="${at + 1}">${label}</button></span>` : ''}
+      <small>${at < 0 ? '今の紙の形から、自然に折れる指定を入れます（今の指定は置きかわります）。' : '今の紙の形から、自然に折れる指定を入れてあります。下の項目で変えられます。'}</small></div>`;
+  }
 
   // ---- 作品データ（下書き）---------------------------------------------------
   function newDoc() {
@@ -503,7 +545,7 @@
         const body = all.length
           ? all.map((t) => `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="tag" data-tag="${esc(t)}" ${cur.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')
           : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>';
-        return `<div class="ef">${lab}<div class="tags">${body}</div></div>`;
+        return `<div class="ef">${lab}<div class="tags">${body}</div>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
       }
       case 'pick': {
         const at = obj.at || obj.move;
@@ -530,7 +572,7 @@
           <div class="ef-item-head">動き ${i + 1}
             <select data-act="parttype" data-path="${P(p.concat(i))}">${Object.keys(TYPES).filter((t) => t !== 'sequence' && t !== 'decorate').map((t) => `<option value="${t}" ${pt.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select>
             ${parts.length > 1 ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
-          ${fieldsHtml(partFields(pt.type), pt, p.concat(i), stepIndex)}</div>`).join('')}
+          ${suggestHtml(p.concat(i))}${fieldsHtml(partFields(pt.type), pt, p.concat(i), stepIndex)}</div>`).join('')}
           <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="part">＋ 動きを追加</button></fieldset>`;
       }
       case 'marks': {
@@ -583,7 +625,7 @@
     const step = doc.model.steps[sel];
     const path = ['model', 'steps', sel];
     box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
-      ${fieldsHtml(SCHEMA[step.type] || [TEXT], step, path, sel)}
+      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
@@ -630,13 +672,24 @@
       const fresh = NEW_STEP[el.value]();
       delete fresh.text;
       setAt(doc, path, fresh);
+      applySuggestion(path, 0);
       active = null;
       return refresh();
     }
     if (!el.dataset.path) return;
     const path = JSON.parse(el.dataset.path);
     const kind = el.dataset.kind;
-    if (kind === 'bool') setAt(doc, path, el.checked || undefined);
+    if (kind === 'bool') {
+      // うら返すと紙の形が変わるので、自動で入れたままの指定なら入れ直す
+      const own = path.slice(0, -1), s = getAt(doc, own);
+      const untouched = path[path.length - 1] === 'flipBefore' && AUTO[s.type] &&
+        (core(s) === core(NEW_STEP[s.type]()) || suggestions(own).some((x) => core(x) === core(s)));
+      setAt(doc, path, el.checked || undefined);
+      if (untouched && !applySuggestion(own, 0)) {
+        for (const k of CORE[s.type]) delete s[k];
+        Object.assign(s, NEW_STEP[s.type]());
+      }
+    }
     else if (kind === 'num') setAt(doc, path, +el.value);
     else if (kind === 'tag' || kind === 'idx') {
       const cur = (getAt(doc, path) || []).slice();
@@ -681,6 +734,7 @@
         if (active) { showAfter = false; $('#ed-after').checked = false; }
         break;
       case 'clear': setAt(doc, path, undefined); break;
+      case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
       case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
       case 'add': {
         const list = getAt(doc, path) || [];
@@ -716,8 +770,9 @@
     sel = at;
     showAfter = false;
     $('#ed-after').checked = false;
-    // 最初に指定する線があれば、すぐ図で指定できるようにする
-    const first = type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
+    // 自然な初期値が見つかれば入れる。なければ、最初に指定する線をすぐ図で指定できるようにする
+    const filled = applySuggestion(['model', 'steps', at], 0);
+    const first = filled ? null : type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
     active = first ? { path: ['model', 'steps', at].concat(first), mode: 'two', pending: [] } : null;
     refresh();
   }
