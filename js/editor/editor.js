@@ -38,14 +38,13 @@
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は除く', adv: true },
   ];
-  const TEXT = { k: 'text', t: 'text', label: '説明文', req: true };
   const FLIP_BEFORE = { k: 'flipBefore', t: 'bool', label: 'この手順の前に、紙をうら返す' };
   const SCHEMA = {
-    fold: [TEXT, FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 }],
-    crease: [TEXT, FLIP_BEFORE, { k: 'folds', t: 'list', label: '折りすじ（順に付ける）', item: CREASE_ITEM, itemLabel: '折りすじ', min: 1 }],
-    flip: [TEXT],
-    rotate: [TEXT, { k: 'angle', t: 'select', label: '回す角度（時計回り）', num: true, opts: [[45, '45°'], [90, '90°'], [180, '180°'], [-45, '-45°（反時計回り）'], [-90, '-90°（反時計回り）']] }],
-    reverse: [TEXT, FLIP_BEFORE,
+    fold: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 }],
+    crease: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折りすじ（順に付ける）', item: CREASE_ITEM, itemLabel: '折りすじ', min: 1 }],
+    flip: [],
+    rotate: [{ k: 'angle', t: 'select', label: '回す角度（時計回り）', num: true, opts: [[45, '45°'], [90, '90°'], [180, '180°'], [-45, '-45°（反時計回り）'], [-90, '-90°（反時計回り）']] }],
+    reverse: [FLIP_BEFORE,
       { k: 'hinge', t: 'line', label: '背の線（2枚がつながっている折り目）', req: true },
       { k: 'line', t: 'line', label: '中割りの折り線', req: true },
       { k: 'tip', t: 'point', label: '折りこむ先の点', req: true },
@@ -54,7 +53,7 @@
       { k: 'splitHinge', t: 'bool', label: '背の線で紙を切り分ける（頭など、背の線が紙の途中を通るとき）' },
       { k: 'tag', t: 'tagname', label: '折りこんだ部分の名前（任意）' },
     ],
-    petal: [TEXT, FLIP_BEFORE,
+    petal: [FLIP_BEFORE,
       { k: 'hinge', t: 'line', label: '持ち上げる付け根の線', req: true },
       { k: 'lift', t: 'point', label: '持ち上げる側の点', req: true },
       { k: 'kites', t: 'list', label: '左右の折りすじ（先に付けておいた線）', itemLabel: '折りすじ', min: 2, max: 2,
@@ -63,26 +62,24 @@
       { k: 'flaps', t: 'tags', label: 'その下で、ふちがつながっている層（名前で選ぶ）' },
       { k: 'tag', t: 'tagname', label: '持ち上げた部分の名前（任意）' },
     ],
-    sequence: [TEXT, FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
-    decorate: [TEXT, { k: 'marks', t: 'marks', label: '描き込み' }],
+    sequence: [FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
+    decorate: [{ k: 'marks', t: 'marks', label: '描き込み' }],
   };
   const NEW_STEP = {
-    fold: () => ({ type: 'fold', text: '', folds: [{ kind: 'valley' }] }),
-    crease: () => ({ type: 'crease', text: '', folds: [{ kind: 'valley' }] }),
-    flip: () => ({ type: 'flip', text: 'うら返します。' }),
-    rotate: () => ({ type: 'rotate', angle: 90, text: '向きを変えます。' }),
-    reverse: () => ({ type: 'reverse', text: '' }),
-    petal: () => ({ type: 'petal', text: '', kites: [{}, {}] }),
-    sequence: () => ({ type: 'sequence', text: '', parts: [{ type: 'flip' }, { type: 'fold', folds: [{ kind: 'valley' }] }] }),
-    decorate: () => ({ type: 'decorate', text: 'できあがり！', marks: [] }),
+    fold: () => ({ type: 'fold', folds: [{ kind: 'valley' }] }),
+    crease: () => ({ type: 'crease', folds: [{ kind: 'valley' }] }),
+    flip: () => ({ type: 'flip' }),
+    rotate: () => ({ type: 'rotate', angle: 90 }),
+    reverse: () => ({ type: 'reverse' }),
+    petal: () => ({ type: 'petal', kites: [{}, {}] }),
+    sequence: () => ({ type: 'sequence', parts: [{ type: 'flip' }, { type: 'fold', folds: [{ kind: 'valley' }] }] }),
+    decorate: () => ({ type: 'decorate', marks: [] }),
   };
 
   // ---- 作品データ（下書き）---------------------------------------------------
   function newDoc() {
     return {
-      model: { name: '', color: '#e05a47', level: 1, paper: 'square', startFace: 'front', finishText: '', steps: [] },
-      page: { desc: '', intro: '', paperText: '', time: '', points: [], faq: [] },
-      nickname: '',
+      model: { name: '', paper: 'square', startFace: 'front', steps: [] },
     };
   }
   function loadDraft() {
@@ -134,10 +131,8 @@
   function toModel(n) {
     const md = doc.model;
     const steps = md.steps.slice(0, n == null ? md.steps.length : n).map(clean);
-    return {
-      id: 'draft', name: md.name || '（無題）', color: md.color, level: +md.level || 1, startFace: md.startFace,
-      paper: paperPts(), finishText: md.finishText || `${md.name || '作品'}のできあがり！`, steps,
-    };
+    // 色・難しさ・説明文などは、掲載するときに管理者が決める（ここではサイトの色で表示）
+    return { id: 'draft', name: md.name || '（無題）', color: '#e05a47', level: 1, startFace: md.startFace, paper: paperPts(), steps };
   }
 
   // 必須の項目が埋まっているか。足りなければ理由を返す
@@ -157,7 +152,7 @@
     }
     return null;
   }
-  const partFields = (type) => (SCHEMA[type] || []).filter((f) => f.k !== 'text' && f.k !== 'flipBefore');
+  const partFields = (type) => (SCHEMA[type] || []).filter((f) => f.k !== 'flipBefore');
 
   // ---- 組み立て（エンジンで折る）---------------------------------------------
   function compileDoc() {
@@ -279,7 +274,7 @@
   function renderCanvas() {
     const st = canvasState();
     $('#ed-canvas-label').textContent = st.label;
-    renderer.setColor(doc.model.color);
+    renderer.setColor('#e05a47');
     let bb = G.bbox(st.facets.map((f) => f.pts));
     for (const g of st.guides) if (g.type === 'line') { bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
     renderer.setTarget(bb, true);
@@ -448,7 +443,7 @@
       const bad = res.errStep >= 0 && i >= res.errStep;
       const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : '';
       return `<li class="${i === sel ? 'on' : ''}${bad ? ' bad' : ''}" data-i="${i}">
-        <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(s.text || '（説明文なし）')}</span>${msg}</button>
+        <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(O.Engine.autoText(s))}</span>${msg}</button>
         <span class="ed-step-tools">
           <button data-act="up" data-i="${i}" title="上へ" ${i === 0 ? 'disabled' : ''}>↑</button>
           <button data-act="down" data-i="${i}" title="下へ" ${i === steps.length - 1 ? 'disabled' : ''}>↓</button>
@@ -573,7 +568,7 @@
   }
 
   function renderMeta() {
-    const md = doc.model, pg = doc.page;
+    const md = doc.model;
     for (const el of document.querySelectorAll('#ed-meta [data-meta]')) {
       const v = getAt(doc, el.dataset.meta.split('.'));
       if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
@@ -581,12 +576,6 @@
     $('#ed-paper').innerHTML = Object.entries(PAPERS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('') +
       (md.paper === 'custom' ? '<option value="custom">見本と同じ形</option>' : '');
     $('#ed-paper').value = md.paper;
-    const rows = (list, a, b, key) => list.map((it, i) => `<div class="ed-row">
-      <input type="text" data-meta="page.${key}.${i}.0" value="${esc(it[0])}" placeholder="${a}" maxlength="40">
-      <textarea data-meta="page.${key}.${i}.1" rows="2" placeholder="${b}" maxlength="400">${esc(it[1])}</textarea>
-      <button data-act="rmrow" data-key="${key}" data-i="${i}">削除</button></div>`).join('');
-    $('#ed-points').innerHTML = rows(pg.points, '見出し（例：角をぴったり合わせる）', '説明', 'points');
-    $('#ed-faq').innerHTML = rows(pg.faq, '質問（例：先がとがりません）', '答え', 'faq');
   }
 
   function refresh() {
@@ -686,7 +675,6 @@
         } catch (err) { $('#ed-json-msg').textContent = 'JSON を読めませんでした：' + err.message; return; }
         break;
       }
-      case 'rmrow': doc.page[b.dataset.key].splice(i, 1); renderMeta(); saveDraft(); return;
       default: return;
     }
     e.preventDefault();
@@ -714,7 +702,7 @@
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.num) v = +v;
     setAt(doc, path, v);
-    if (el.id === 'ed-paper' || el.dataset.meta === 'model.startFace' || el.dataset.meta === 'model.color') refresh();
+    if (el.id === 'ed-paper' || el.dataset.meta === 'model.startFace') refresh();
     else saveDraft();
   }
 
@@ -725,9 +713,10 @@
     if (doc.model.steps.length && !confirm('今の下書きを、見本の作品で置きかえますか？')) return;
     const m = JSON.parse(JSON.stringify(src));
     doc = newDoc();
+    const noText = (o) => { if (Array.isArray(o)) o.forEach(noText); else if (o && typeof o === 'object') { delete o.text; Object.values(o).forEach(noText); } };
+    noText(m.steps);
     Object.assign(doc.model, {
-      name: m.name + '（見本から）', color: m.color || '#e05a47', level: m.level || 1, startFace: m.startFace || 'front',
-      finishText: m.finishText || '', steps: m.steps, paper: 'custom', paperPts: m.paper || PAPERS.square.pts,
+      name: m.name + '（見本から）', startFace: m.startFace || 'front', steps: m.steps, paper: 'custom', paperPts: m.paper || PAPERS.square.pts,
     });
     sel = 0; active = null;
     renderMeta();
@@ -747,8 +736,7 @@
       try {
         const d = JSON.parse(fr.result);
         if (!d.model || !Array.isArray(d.model.steps)) throw new Error('作品データではありません');
-        doc = Object.assign(newDoc(), d);
-        doc.page = Object.assign(newDoc().page, d.page || {});
+        doc = { model: Object.assign(newDoc().model, d.model) };
         sel = doc.model.steps.length ? 0 : -1; active = null;
         renderMeta();
         refresh();
@@ -772,24 +760,14 @@
 
   // 投稿するデータ（管理ページ・取り込みツールもこの形を読む）
   function payload() {
-    const pg = doc.page;
-    return {
-      model: Object.assign(toModel(), { id: undefined }),
-      page: {
-        desc: pg.desc.trim(), intro: pg.intro.split(/\n\s*\n|\n/).map((s) => s.trim()).filter(Boolean),
-        paperText: pg.paperText.trim(), time: pg.time.trim(),
-        points: pg.points.filter((r) => r[0] || r[1]), faq: pg.faq.filter((r) => r[0] || r[1]),
-      },
-      nickname: (doc.nickname || '').trim(),
-    };
+    const md = toModel();
+    return { model: { name: doc.model.name.trim(), startFace: md.startFace, paper: md.paper, steps: md.steps } };
   }
   function checkSubmit() {
     if (!doc.model.name.trim()) return '作品名を入れてください。';
+    if (/[<>&"'`]/.test(doc.model.name)) return '作品名に < > & " \' ` は使えません。';
     if (!doc.model.steps.length) return '手順を1つ以上作ってください。';
     if (res.errStep >= 0) return `手順 ${res.errStep + 1} を直してください：${res.err}`;
-    const noText = doc.model.steps.findIndex((s) => !(s.text || '').trim());
-    if (noText >= 0) return `手順 ${noText + 1} の説明文を入れてください。`;
-    if (!doc.page.desc.trim()) return '作品の紹介（ひとこと）を入れてください。';
     if (!$('#ed-agree').checked) return '投稿の決まりに同意してください。';
     return null;
   }
@@ -848,8 +826,6 @@
     $('#ed-after').addEventListener('change', (e) => { showAfter = e.target.checked; active = null; renderForm(); renderCanvas(); });
     $('#ed-preview').addEventListener('click', preview);
     $('#ed-submit').addEventListener('click', submit);
-    $('#ed-add-point').addEventListener('click', () => { doc.page.points.push(['', '']); renderMeta(); });
-    $('#ed-add-faq').addEventListener('click', () => { doc.page.faq.push(['', '']); renderMeta(); });
     const meta = $('#ed-meta');
     meta.addEventListener('input', onMeta);
     meta.addEventListener('change', onMeta);

@@ -127,7 +127,7 @@
     const done = i >= n;
     const cur = done ? null : m.compiled[i];
     $('#step-count').textContent = done ? '完成！' : `手順 ${i + 1} / ${n}`;
-    $('#step-text').textContent = done ? m.finishText : cur.text;
+    $('#step-text').textContent = done ? (m.finishText || `${m.name}のできあがり！`) : (cur.text || O.Engine.autoText(cur));
     const badge = $('#step-kind');
     const kind = done ? 'done' : stepKind(cur);
     badge.dataset.kind = kind;

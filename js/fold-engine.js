@@ -899,6 +899,25 @@
     return (lo + hi) / 2;
   }
 
-  O.Engine = { compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
+  // 説明文が書かれていない手順に出す、決まった説明文（投稿作品など）
+  function autoText(step) {
+    const pre = step.flipBefore ? '紙をうら返しました。' : '';
+    switch (step.type) {
+      case 'fold': {
+        const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
+        return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
+      }
+      case 'crease': return pre + '図の線で折って戻し、折りすじをつけます。';
+      case 'flip': return 'うら返します。';
+      case 'rotate': return '向きを変えます。';
+      case 'reverse': return pre + '中割り折りにします。';
+      case 'petal': return pre + '花弁折りにします。';
+      case 'sequence': return pre + (step.parts || []).map(autoText).join('');
+      case 'decorate': return '顔などを描きます。';
+      default: return pre;
+    }
+  }
+
+  O.Engine = { autoText, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

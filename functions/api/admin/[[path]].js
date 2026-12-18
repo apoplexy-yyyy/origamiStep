@@ -58,7 +58,7 @@ export async function onRequest({ request, env, params }) {
     if (typeof body.memo === 'string') rec.memo = body.memo.slice(0, 1000);
     rec.reviewedAt = new Date().toISOString();
     await kv.put('sub:' + rec.id, JSON.stringify(rec), {
-      metadata: { status: rec.status, createdAt: rec.createdAt, name: rec.model.name, nickname: rec.nickname, steps: rec.model.steps.length },
+      metadata: { status: rec.status, createdAt: rec.createdAt, name: rec.model.name, steps: rec.model.steps.length },
     });
     return json({ ok: true, item: rec });
   }

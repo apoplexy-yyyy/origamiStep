@@ -332,9 +332,10 @@ const SUBMITTED = fs.existsSync(SUBMITTED_FILE) ? JSON.parse(fs.readFileSync(SUB
 for (const sm of SUBMITTED) {
   ALL_MODELS.push({
     id: sm.id, name: sm.name, level: sm.level, steps: sm.steps, time: sm.time || '—',
-    paper: sm.paperText || '折り紙1枚', desc: sm.desc,
-    intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc],
-    points: sm.points || [], faq: sm.faq || [], author: sm.author || '',
+    paper: sm.paperText || '折り紙1枚',
+    desc: sm.desc || `${sm.name}の折り方を、紙が動くアニメーションで1手ずつ紹介します。`,
+    intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc || `${sm.name}は、利用者から投稿していただいた作品です。`],
+    points: sm.points || [], faq: sm.faq || [], submitted: true,
   });
 }
 const MODELS = ALL_MODELS.filter((m) => !DRAFT.includes(m.id));
@@ -587,8 +588,8 @@ ${VIEWER}
         <tr><th>難しさ</th><td>${stars(m.level)}</td></tr>
         <tr><th>手順の数</th><td>${m.steps} 手順</td></tr>
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
-        <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.author ? `
-        <tr><th>考えた人</th><td>${esc(m.author)}（投稿作品）</td></tr>` : ''}
+        <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.submitted ? `
+        <tr><th>作品</th><td>利用者からの投稿作品</td></tr>` : ''}
       </table>
 
       <h2>${m.name}について</h2>
@@ -625,7 +626,7 @@ page({
   active: 'submit',
   body: `    <nav class="crumbs" aria-label="現在地"><a href="index.html">トップ</a> › 作品を投稿する</nav>
     <h1>作品を投稿する</h1>
-    <p class="lead">折り方を画面で1手ずつ作って投稿できます。図の上をクリックして折り線を決めると、紙が実際に折れるかをその場で確かめられます。投稿された作品は、管理者が確認してから掲載します。</p>
+    <p class="lead">折り方を画面で1手ずつ作って投稿できます。入れるのは、作品名と、紙の形、それぞれの手順の折り線だけ。図の上をクリックして折り線を決めると、紙が実際に折れるかをその場で確かめられます。説明文や紹介文は、掲載するときに管理者が書きます。</p>
 
     <section id="editor" class="editor">
       <div class="ed-bar">
@@ -636,21 +637,11 @@ page({
         <span class="ed-note">下書きは、このブラウザに自動で保存されます。</span>
       </div>
 
-      <h2>1. 作品の情報</h2>
+      <h2>1. 作品名と紙</h2>
       <div id="ed-meta" class="ed-meta">
         <label class="ef">作品名<i>必須</i><input type="text" data-meta="model.name" maxlength="30" placeholder="例：ふうせん"></label>
-        <label class="ef">紙の色<input type="color" data-meta="model.color"></label>
-        <label class="ef">難しさ<select data-meta="model.level" data-num="1"><option value="1">★☆☆ かんたん</option><option value="2">★★☆ ふつう</option><option value="3">★★★ むずかしい</option></select></label>
         <label class="ef">紙の形<select id="ed-paper" data-meta="model.paper"></select></label>
         <label class="ef">はじめに上にする面<select data-meta="model.startFace"><option value="front">色の面</option><option value="back">白い面</option></select></label>
-        <label class="ef">用意するもの<input type="text" data-meta="page.paperText" maxlength="60" placeholder="例：正方形の折り紙1枚"></label>
-        <label class="ef">目安の時間<input type="text" data-meta="page.time" maxlength="20" placeholder="例：約5分"></label>
-        <label class="ef wide">作品の紹介（ひとこと）<i>必須</i><textarea data-meta="page.desc" rows="2" maxlength="120" placeholder="一覧や検索結果に出る短い紹介文"></textarea></label>
-        <label class="ef wide">作品について<textarea data-meta="page.intro" rows="4" maxlength="1200" placeholder="作品の由来や遊び方など。段落は改行で分けます"></textarea></label>
-        <label class="ef wide">できあがりのことば<input type="text" data-meta="model.finishText" maxlength="120" placeholder="例：ふうせんのできあがり！ 息を吹きこんでふくらませましょう。"></label>
-        <div class="ef wide"><span class="ef-label">折り方のポイント</span><div id="ed-points"></div><button id="ed-add-point" class="btn ghost" type="button">＋ ポイントを追加</button></div>
-        <div class="ef wide"><span class="ef-label">うまくいかないときは（よくある質問）</span><div id="ed-faq"></div><button id="ed-add-faq" class="btn ghost" type="button">＋ 質問を追加</button></div>
-        <label class="ef">投稿者名（ニックネーム・任意）<input type="text" data-meta="nickname" maxlength="40" placeholder="掲載するときに表示します"></label>
       </div>
 
       <h2>2. 折り方</h2>
@@ -681,9 +672,9 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
         <h3>投稿の決まり</h3>
         <ul>
           <li>投稿できるのは、ご自身が考えた作品か、昔から伝わる伝承作品の折り方です。ほかの人が考えた作品を、作者の許可なく投稿しないでください。</li>
-          <li>投稿された折り方・文章は、管理者が確認・修正したうえで、このサイトに掲載することがあります。掲載するかどうかは管理者が判断し、掲載しない理由はお知らせしません。</li>
-          <li>掲載した作品の文章・図・アニメーションは、このサイトの一部として公開します。投稿者名を入れた場合は、作品ページに表示します。</li>
-          <li>個人情報（本名・住所・連絡先など）や、人を傷つける内容は書かないでください。</li>
+          <li>投稿された折り方は、管理者が確認・修正し、説明文などを書き加えたうえで、このサイトに掲載することがあります。掲載するかどうかは管理者が判断し、掲載しない理由はお知らせしません。</li>
+          <li>掲載した作品の図・アニメーション・文章は、このサイトの一部として公開します。投稿者の名前は受け取らず、表示もしません。</li>
+          <li>作品名に、個人情報や人を傷つける言葉を入れないでください。</li>
         </ul>
         <p class="note">投稿で受け取る情報については、<a href="privacy.html">プライバシーポリシー</a>をご覧ください。</p>
       </div>
@@ -719,7 +710,7 @@ page({
           <button id="adm-logout" class="btn ghost">閉じる</button>
         </div>
         <table class="adm-list">
-          <thead><tr><th>受付日時</th><th>作品名</th><th>投稿者</th><th>手順</th><th>状態</th><th></th></tr></thead>
+          <thead><tr><th>受付日時</th><th>作品名</th><th>手順</th><th>状態</th><th></th></tr></thead>
           <tbody id="adm-rows"></tbody>
         </table>
 
@@ -739,16 +730,10 @@ page({
           <div class="adm-draft">
             <div class="adm-draft-label">作品ページ案</div>
             <div class="viewer-head"><h1 id="adm-title"></h1></div>
-            <p id="adm-desc" class="lead"></p>
             <p id="adm-fold-msg" class="ed-err"></p>
 ${VIEWER}
             <table id="adm-spec" class="spec"></table>
-            <h2 id="adm-about-h"></h2>
-            <div id="adm-intro"></div>
-            <h2>折り方のポイント</h2>
-            <ol id="adm-points" class="points"></ol>
-            <h2>うまくいかないときは</h2>
-            <dl id="adm-faq" class="faq"></dl>
+            <p class="note">説明文は、手順の種類から自動で出しています。紹介文・説明文・色・難しさは、取り込んだあとに書き加えてください。</p>
           </div>
         </div>
       </div>
@@ -817,11 +802,10 @@ page({
       <h2>作品の投稿でいただく情報</h2>
       <p><a href="submit.html">作品の投稿ページ</a>から投稿された場合、次の情報を受け取り、Cloudflare 社のサーバーに保存します。</p>
       <ul>
-        <li>作品の折り方のデータ、作品名、紹介文などの文章</li>
-        <li>投稿者名（ニックネーム。入力された場合のみ）</li>
+        <li>作品名と、折り方のデータ（紙の形と各手順の折り線など）</li>
         <li>受け付けた日時</li>
       </ul>
-      <p>これらは、投稿の確認と、作品を掲載するために使います。掲載した作品のページには、投稿者名を表示します。掲載しなかった投稿は、確認後に削除することがあります。</p>
+      <p>これらは、投稿の確認と、作品を掲載するために使います。お名前や連絡先は受け取りません。掲載しなかった投稿は、確認後に削除することがあります。</p>
       <p>短い時間に何度も投稿されることを防ぐため、送信元の IP アドレスを元に戻せない形（ハッシュ値）にして、10 分間だけ投稿の回数を数えます。IP アドレスそのものは保存しません。</p>
       <p>投稿がロボットによるものでないことを確かめるため、Cloudflare 社の「Turnstile」を使うことがあります。その際、お使いのブラウザや端末の情報が Cloudflare 社に送られます。詳しくは <a href="https://www.cloudflare.com/ja-jp/privacypolicy/" target="_blank" rel="noopener">Cloudflare のプライバシーポリシー</a>をご覧ください。</p>
 
@@ -833,7 +817,7 @@ page({
       <p>当サイトからリンクしている外部サイトの内容については、責任を負いかねます。</p>
 
       <h2>著作権について</h2>
-      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさんは、昔から伝わる伝承作品です。利用者から投稿された作品は、作品ページに投稿者名を記載しています。</p>
+      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさんは、昔から伝わる伝承作品です。利用者から投稿された作品は、作品ページにその旨を記載しています。</p>
 
       <h2>改定</h2>
       <p>このポリシーは、必要に応じて予告なく改定することがあります。</p>

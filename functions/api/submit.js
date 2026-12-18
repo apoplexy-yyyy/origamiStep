@@ -53,9 +53,9 @@ export async function onRequestPost({ request, env }) {
   const rand = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const id = Date.now().toString(36) + '-' + rand;
   const createdAt = new Date().toISOString();
-  const record = { id, status: 'pending', createdAt, nickname: sub.nickname, model: sub.model, page: sub.page, memo: '' };
+  const record = { id, status: 'pending', createdAt, model: sub.model, memo: '' };
   await env.SUBMISSIONS.put('sub:' + id, JSON.stringify(record), {
-    metadata: { status: 'pending', createdAt, name: sub.model.name, nickname: sub.nickname, steps: sub.model.steps.length },
+    metadata: { status: 'pending', createdAt, name: sub.model.name, steps: sub.model.steps.length },
   });
   return json({ ok: true, id });
 }

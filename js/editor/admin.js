@@ -9,7 +9,6 @@
   let current = null;
 
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const stars = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
   async function api(path, opts) {
@@ -42,13 +41,13 @@
   async function loadList() {
     document.querySelectorAll('.adm-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     const body = $('#adm-rows');
-    body.innerHTML = '<tr><td colspan="6">読み込んでいます…</td></tr>';
+    body.innerHTML = '<tr><td colspan="5">読み込んでいます…</td></tr>';
     try {
       const { items } = await api('list?status=' + tab);
       body.innerHTML = items.length ? items.map((it) => `<tr class="${current && current.id === it.id ? 'on' : ''}">
-        <td>${esc(when(it.createdAt))}</td><td>${esc(it.name)}</td><td>${esc(it.nickname || '（なし）')}</td><td>${esc(it.steps)}</td>
+        <td>${esc(when(it.createdAt))}</td><td>${esc(it.name)}</td><td>${esc(it.steps)}</td>
         <td><span class="adm-status" data-s="${esc(it.status)}">${esc(STATUS_LABEL[it.status] || it.status)}</span></td>
-        <td><button data-open="${esc(it.id)}">開く</button></td></tr>`).join('') : '<tr><td colspan="6">投稿はありません。</td></tr>';
+        <td><button data-open="${esc(it.id)}">開く</button></td></tr>`).join('') : '<tr><td colspan="5">投稿はありません。</td></tr>';
     } catch (e) { body.innerHTML = ''; say(e.message, true); }
   }
 
@@ -62,27 +61,19 @@
   }
 
   function showDetail() {
-    const it = current, m = it.model, pg = it.page || {};
+    const it = current, m = it.model;
     const box = $('#adm-detail');
     box.hidden = false;
     $('#adm-head').innerHTML = `<h2>${esc(m.name)} <span class="adm-status" data-s="${esc(it.status)}">${esc(STATUS_LABEL[it.status])}</span></h2>
-      <p class="note">受付番号 ${esc(it.id)}・${esc(when(it.createdAt))}・投稿者 ${esc(it.nickname || '（なし）')}${it.reviewedAt ? '・最後の審査 ' + esc(when(it.reviewedAt)) : ''}</p>`;
+      <p class="note">受付番号 ${esc(it.id)}・${esc(when(it.createdAt))}${it.reviewedAt ? '・最後の審査 ' + esc(when(it.reviewedAt)) : ''}</p>`;
     $('#adm-memo').value = it.memo || '';
     $('#adm-import').textContent = `node tools/import-submission.js ${it.id} <作品のid（英数字）>`;
     // 作品ページ案（本番の作品ページと同じ並び）
     $('#adm-title').textContent = `${m.name}の折り方`;
-    $('#adm-desc').textContent = pg.desc || '';
-    $('#adm-spec').innerHTML = `<tr><th>難しさ</th><td><span class="stars">${stars(m.level)}</span></td></tr>
-      <tr><th>手順の数</th><td>${m.steps.length} 手順</td></tr>
-      <tr><th>目安の時間</th><td>${esc(pg.time || '（未記入）')}</td></tr>
-      <tr><th>用意するもの</th><td>${esc(pg.paperText || '（未記入）')}</td></tr>
-      ${it.nickname ? `<tr><th>考えた人</th><td>${esc(it.nickname)}</td></tr>` : ''}`;
-    $('#adm-about-h').textContent = `${m.name}について`;
-    $('#adm-intro').innerHTML = (pg.intro || []).map((p) => `<p>${esc(p)}</p>`).join('') || '<p class="note">（未記入）</p>';
-    $('#adm-points').innerHTML = (pg.points || []).map(([h, t]) => `<li><strong>${esc(h)}</strong><p>${esc(t)}</p></li>`).join('') || '<li class="note">（未記入）</li>';
-    $('#adm-faq').innerHTML = (pg.faq || []).map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('') || '<dd class="note">（未記入）</dd>';
+    $('#adm-spec').innerHTML = `<tr><th>手順の数</th><td>${m.steps.length} 手順</td></tr>
+      <tr><th>はじめに上にする面</th><td>${m.startFace === 'back' ? '白い面' : '色の面'}</td></tr>`;
     try {
-      O.Viewer.show(Object.assign({ id: 'sub-' + it.id }, m));
+      O.Viewer.show(Object.assign({ id: 'sub-' + it.id, color: '#e05a47', level: 1 }, m));
       $('#adm-fold-msg').textContent = '';
     } catch (e) {
       $('#adm-fold-msg').textContent = 'この作品は折れませんでした：' + e.message;
