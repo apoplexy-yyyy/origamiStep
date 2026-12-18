@@ -132,6 +132,39 @@
     }
     return false;
   }
+  // 点 at に重なっている層（上から 0,1,2…）を、折り線 line の動く側でくっついているものごとにまとめる。
+  // くっついている層は、片方だけを折ることができない（もう片方も一緒に動く）
+  function pickGroups(facets, line, at) {
+    const [a, b] = line;
+    const sign = Math.sign(G.side(at, a, b));
+    if (!sign) return null;
+    const hit = facets.filter((f) => contains(f.pts, at));
+    const zs = Array.from(new Set(hit.map((f) => f.z))).sort((x, y) => y - x);
+    const mv = facets.map((f) => halves(f, a, b, sign).mv).filter(Boolean);
+    const root = mv.map((_, i) => i);
+    const find = (i) => (root[i] === i ? i : (root[i] = find(root[i])));
+    for (let i = 0; i < mv.length; i++) for (let j = i + 1; j < mv.length; j++) {
+      if (find(i) !== find(j) && linked(mv[i], mv[j], [line])) root[find(i)] = find(j);
+    }
+    const byRoot = new Map();
+    mv.forEach((f, i) => {
+      if (!contains(f.pts, at)) return;
+      const layer = zs.indexOf(f.z);
+      if (layer < 0) return;
+      const r = find(i);
+      if (!byRoot.has(r)) byRoot.set(r, new Set());
+      byRoot.get(r).add(layer);
+    });
+    // 同じ層が2つのまとまりに入ったら（同じ高さの別の面）、ひとつにまとめる
+    let groups = Array.from(byRoot.values()).map((g) => Array.from(g));
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < groups.length && !merged; i++) for (let j = i + 1; j < groups.length && !merged; j++) {
+        if (groups[i].some((x) => groups[j].includes(x))) { groups[i] = Array.from(new Set(groups[i].concat(groups[j]))); groups.splice(j, 1); merged = true; }
+      }
+    }
+    return groups.map((g) => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+  }
   // 動く部分とつながっている自由な層を、折り線の動く側で切って一緒に動かす
   function pullConnected(work, isMover, isFree, a, b, sign, lines, mark) {
     for (let changed = true; changed;) {
@@ -1023,6 +1056,6 @@
     }
   }
 
-  O.Engine = { autoText, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

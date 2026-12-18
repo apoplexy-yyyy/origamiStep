@@ -511,9 +511,11 @@
         const cur = v || [];
         if (!at) return `<div class="ef">${lab}<small>「動かす側の点」を決めると、その点に重なっている紙の枚数が出ます。</small></div>`;
         if (n <= 1) return `<div class="ef">${lab}<small>その点の紙は1枚です。</small></div>`;
-        return `<div class="ef">${lab}<div class="tags">${Array.from({ length: n }, (_, i) =>
-          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idx="${i}" ${cur.includes(i) ? 'checked' : ''}> 上から${i + 1}枚目</label>`).join('')}</div>
-          <small>何も選ばなければ、重なった紙をぜんぶ折ります（「動かす側の点」に重なっている ${n} 枚）。つながっている紙は一緒に動きます。</small></div>`;
+        const groups = layerGroups(obj.line, at, n);
+        if (groups.length <= 1) return `<div class="ef">${lab}<small>その点に重なっている ${n} 枚は、折る側でくっついているので、まとめてしか折れません。</small></div>`;
+        return `<div class="ef">${lab}<div class="tags">${groups.map((g) =>
+          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idxs="${g.join(',')}" ${g.every((i) => cur.includes(i)) ? 'checked' : ''}> 上から${groupName(g)}</label>`).join('')}</div>
+          <small>何も選ばなければ、重なった紙をぜんぶ折ります（「動かす側の点」に重なっている ${n} 枚）。折る側でくっついている紙は、ひとまとめで選びます。</small></div>`;
       }
       case 'list': {
         const items = v || [];
@@ -554,6 +556,18 @@
       (adv.length ? `<details class="ef-adv"${adv.some((f) => obj[f.k] && obj[f.k].length) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
   }
 
+  // 重なった層を、折る側でくっついているまとまりに分ける（折り線がまだなら1枚ずつ）
+  function layerGroups(line, at, n) {
+    let g = null;
+    if (line) { try { g = O.Engine.pickGroups(canvasState().facets, line, at); } catch (e) { g = null; } }
+    return g && g.length ? g : Array.from({ length: n }, (_, i) => [i]);
+  }
+  // [0,1,2] → 「1〜3枚目」、[0,2] → 「1・3枚目」
+  function groupName(g) {
+    const k = g.map((i) => i + 1);
+    const seq = k.every((x, i) => i === 0 || x === k[i - 1] + 1);
+    return (k.length === 1 ? k[0] : seq ? `${k[0]}〜${k[k.length - 1]}` : k.join('・')) + '枚目';
+  }
   // 点 at に重なっている紙の枚数（同じ高さは1枚と数える）
   function layersAt(at) {
     const st = canvasState();
@@ -626,10 +640,12 @@
     else if (kind === 'num') setAt(doc, path, +el.value);
     else if (kind === 'tag' || kind === 'idx') {
       const cur = (getAt(doc, path) || []).slice();
-      const val = kind === 'idx' ? +el.dataset.idx : el.dataset.tag;
-      const i = cur.indexOf(val);
-      if (el.checked && i < 0) cur.push(val);
-      if (!el.checked && i >= 0) cur.splice(i, 1);
+      const vals = kind === 'idx' ? el.dataset.idxs.split(',').map(Number) : [el.dataset.tag];
+      for (const val of vals) {
+        const i = cur.indexOf(val);
+        if (el.checked && i < 0) cur.push(val);
+        if (!el.checked && i >= 0) cur.splice(i, 1);
+      }
       if (kind === 'idx') cur.sort((a, b) => a - b);
       setAt(doc, path, cur.length ? cur : undefined);
     } else setAt(doc, path, el.value.trim() || undefined);
