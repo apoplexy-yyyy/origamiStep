@@ -25,7 +25,7 @@
     { k: 'line', t: 'line', label: '折り線', req: true },
     { k: 'move', t: 'point', label: '動かす側の点', req: true, hint: '折り線のどちら側を動かすか。動かしたい側の紙の上をクリック' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
-    { k: 'pick', t: 'pick', label: '重なった紙のうち、折るもの' },
+    { k: 'pick', t: 'pick', label: '折る紙をしぼる（任意）' },
     { k: 'tag', t: 'tagname', label: 'この部分の名前（任意）', hint: '名前を付けておくと、あとの手順で「この部分だけ」を選べます' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ動かす', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
@@ -34,7 +34,7 @@
     { k: 'line', t: 'line', label: '折りすじの線', req: true },
     { k: 'move', t: 'point', label: '折る側の点（任意）', hint: '指定しなければ、折り線で分けた短い側を折って戻します' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
-    { k: 'pick', t: 'pick', label: '重なった紙のうち、すじをつけるもの' },
+    { k: 'pick', t: 'pick', label: 'すじをつける紙をしぼる（任意）' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は除く', adv: true },
   ];
@@ -510,12 +510,12 @@
         const n = at ? layersAt(at) : 0;
         const cur = v || [];
         if (!at) return `<div class="ef">${lab}<small>「動かす側の点」を決めると、その点に重なっている紙の枚数が出ます。</small></div>`;
-        if (n <= 1) return `<div class="ef">${lab}<small>その点の紙は1枚です。</small></div>`;
+        if (!n) return `<div class="ef">${lab}<small>「動かす側の点」が紙の上にありません。</small></div>`;
         const groups = layerGroups(obj.line, at, n);
-        if (groups.length <= 1) return `<div class="ef">${lab}<small>その点に重なっている ${n} 枚は、折る側でくっついているので、まとめてしか折れません。</small></div>`;
+        const name = (g) => (n === 1 ? 'この点の紙' : g.length === n ? `この点の ${n} 枚ぜんぶ` : '上から' + groupName(g));
         return `<div class="ef">${lab}<div class="tags">${groups.map((g) =>
-          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idxs="${g.join(',')}" ${g.every((i) => cur.includes(i)) ? 'checked' : ''}> 上から${groupName(g)}</label>`).join('')}</div>
-          <small>何も選ばなければ、重なった紙をぜんぶ折ります（「動かす側の点」に重なっている ${n} 枚）。折る側でくっついている紙は、ひとまとめで選びます。</small></div>`;
+          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idxs="${g.join(',')}" ${g.every((i) => cur.includes(i)) ? 'checked' : ''}> ${name(g)}</label>`).join('')}</div>
+          <small>何も選ばなければ、折り線のその側にある紙をぜんぶ折ります。選ぶと、「動かす側の点」で選んだ紙と、それにつながっている部分だけを折り、離れている部分（上にのっている三角など）は折りません。${groups.length > 1 ? '折る側でくっついている紙は、ひとまとめで選びます。' : ''}</small></div>`;
       }
       case 'list': {
         const items = v || [];
