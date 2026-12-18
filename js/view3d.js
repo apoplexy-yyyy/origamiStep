@@ -310,9 +310,11 @@
       return Object.assign({ pts: sc.map((x) => x.s), face: 'front', depth: sc.reduce((a, x) => a + x.d, 0) / sc.length,
         shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) }, extra || {});
     };
-    // 指を入れる袋：外側の四角（2枚の三角）に重なる紙。角 K の両側のふちでは下地とつながり、
-    // まん中の点 C の側に口が開いている。指が入ってふくらんだ形にする
-    const bulge = ease(b);
+    // 指を入れる袋：外側の四角に重なる紙。四角の対角線（C から角 K へ向かう線）で折れた2枚の三角で、
+    // 外の2辺（M-K-M）では下地とつながり、まん中の点 C の側に口が開いている。
+    // 下地の四角は外から見て対角線が谷折り。袋の紙だけ、その折れ目を山折りに反転させて開く：
+    // 袋の口の先 C' は、C を外の3点（M, K, M）を通る面で鏡に映した位置（紙の辺の長さは変わらない）
+    const pop = ease(b);
     const groups = [];
     for (let i = 0; i < 4; i++) {
       const iC = 0, iM1 = 1 + i, iM2 = 1 + ((i + 1) % 4), iK = 5 + i;
@@ -322,14 +324,17 @@
       const mid = V3.mul(V3.add(V3.add(M1, M2), V3.add(C, K)), 0.25);
       if (V3.dot(n, [mid[0], mid[1], -0.25]) < 0) n = V3.mul(n, -1);
       n = V3.mul(n, 1 / (V3.len(n) || 1));
-      const Cp = V3.add(V3.add(C, V3.mul(n, 0.10 * bulge)), V3.mul(V3.sub(K, C), 0.20 * bulge));   // 袋の口の先
-      const F = V3.add(V3.mul(V3.add(C, K), 0.5), V3.mul(n, 0.08 * bulge));                       // 指でふくらんだところ
+      let np = V3.cross(V3.sub(K, M1), V3.sub(M2, M1));
+      np = V3.mul(np, 1 / (V3.len(np) || 1));
+      const mirror = V3.sub(C, V3.mul(np, 2 * V3.dot(V3.sub(C, M1), np)));
+      // 立体になるとき、ぽこっと裏返る（とちゅうは元の位置と反転した位置のあいだ）
+      const Cp = V3.add(C, V3.mul(V3.sub(mirror, C), pop));
       const base = [poly([C, M1, K]), poly([C, K, M2])];
-      const hole = poly([M1, Cp, M2, C], { hole: true, shade: 0 });
-      const flap = [poly([Cp, M1, F]), poly([M1, K, F]), poly([K, M2, F]), poly([M2, Cp, F])];
+      const hole = [poly([M1, C, Cp], { hole: true, shade: 0 }), poly([C, M2, Cp], { hole: true, shade: 0 })];
+      const flap = [poly([Cp, M1, K]), poly([Cp, K, M2])];
       // 外側がこちらを向いていれば、下地 → 口 → 袋の紙 の順に重ねる（向いていなければ逆）
       const outward = V3.dot(n, camDir) > 0;
-      const list = outward ? base.concat([hole], flap) : flap.concat([hole], base);
+      const list = outward ? base.concat(hole, flap) : flap.concat(hole, base);
       groups.push({ list, depth: list.reduce((a, x) => a + x.depth, 0) / list.length });
     }
     groups.sort((a, c) => a.depth - c.depth);
