@@ -15,7 +15,7 @@
     rect: { label: '長方形（A4 などのたて長）', pts: [[0, 0], [0.7071, 0], [0.7071, 1], [0, 1]] },
   };
   const TYPES = {
-    fold: '折る', crease: '折りすじをつける', flip: 'うら返す', rotate: '向きを変える',
+    fold: '折る', crease: '折りすじをつける', collapse: '折りすじに沿って畳む', flip: 'うら返す', rotate: '向きを変える',
     reverse: '中割り折り', petal: '花弁折り', sequence: '続けて行う（まとめて1手）', decorate: '顔などを描く',
   };
   const KIND_OPTS = [['valley', '谷折り（手前に折る）'], ['mountain', '山折り（うしろに折る）']];
@@ -42,6 +42,15 @@
   const SCHEMA = {
     fold: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 }],
     crease: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折りすじ（順に付ける）', item: CREASE_ITEM, itemLabel: '折りすじ', min: 1 }],
+    collapse: [FLIP_BEFORE,
+      { k: 'creases', t: 'list', label: '畳むときに使う折りすじ（線分）', itemLabel: '折りすじ', min: 1,
+        item: [
+          { k: 'line', t: 'line', segment: true, label: '折りすじ', req: true, hint: '折りすじの両はしの点をクリック。線分の外の紙は切りません' },
+          { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
+        ] },
+      { k: 'fixed', t: 'point', label: '動かさない部分の点', req: true, hint: '畳んでも動かない紙の上をクリック' },
+      { k: 'tag', t: 'tagname', label: '畳んだ部分の名前（任意）' },
+    ],
     flip: [],
     rotate: [{ k: 'angle', t: 'select', label: '回す角度（時計回り）', num: true, opts: [[45, '45°'], [90, '90°'], [180, '180°'], [-45, '-45°（反時計回り）'], [-90, '-90°（反時計回り）']] }],
     reverse: [FLIP_BEFORE,
@@ -68,6 +77,7 @@
   const NEW_STEP = {
     fold: () => ({ type: 'fold', folds: [{ kind: 'valley' }] }),
     crease: () => ({ type: 'crease', folds: [{ kind: 'valley' }] }),
+    collapse: () => ({ type: 'collapse', creases: [{ kind: 'valley' }] }),
     flip: () => ({ type: 'flip' }),
     rotate: () => ({ type: 'rotate', angle: 90 }),
     reverse: () => ({ type: 'reverse' }),
@@ -295,11 +305,11 @@
     // 選んでいる手順の点と線
     const step = sel >= 0 ? doc.model.steps[sel] : null;
     if (step && !showAfter) {
-      walkGeom(step, ['model', 'steps', sel], (kind, v, path, label) => {
+      walkGeom(step, ['model', 'steps', sel], (kind, v, path, label, seg) => {
         const on = active && samePath(active.path, path);
         const col = on ? '#7c3aed' : '#0f766e';
         if (kind === 'line') {
-          const [a, b] = v, d = G.norm(G.sub(b, a)), L = vb.w * 2;
+          const [a, b] = v, d = G.norm(G.sub(b, a)), L = seg ? 0 : vb.w * 2;
           out.push(`<line x1="${a[0] - d[0] * L}" y1="${a[1] - d[1] * L}" x2="${b[0] + d[0] * L}" y2="${b[1] + d[1] * L}" stroke="${col}" stroke-width="${on ? 3 : 1.6}" opacity="0.5" vector-effect="non-scaling-stroke"/>`);
         } else {
           out.push(`<circle cx="${v[0]}" cy="${v[1]}" r="${u * 1.4}" fill="#fff" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
@@ -331,7 +341,7 @@
     for (const f of fields) {
       const v = obj[f.k];
       if (v == null) continue;
-      if ((f.t === 'line' || f.t === 'point') && Array.isArray(v)) cb(f.t, v, path.concat(f.k), f.label.replace(/（.*/, ''));
+      if ((f.t === 'line' || f.t === 'point') && Array.isArray(v)) cb(f.t, v, path.concat(f.k), f.label.replace(/（.*/, ''), !!f.segment);
       else if (f.t === 'list') v.forEach((it, i) => walkFields(it, f.item, path.concat(f.k, i), cb));
       else if (f.t === 'parts') v.forEach((p, i) => walkFields(p, partFields(p.type), path.concat(f.k, i), cb));
       else if (f.t === 'marks') v.forEach((mk, i) => { for (const k of ['at', 'from', 'to']) if (mk[k]) cb('point', mk[k], path.concat(f.k, i, k), ''); });
@@ -482,9 +492,9 @@
       case 'line':
         return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) : '未指定'}</span>
           <span class="ef-btns">
-            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">2点を通る線</button>
+            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">${f.segment ? '両はしの点を指定' : '2点を通る線'}</button>${f.segment ? '' : `
             <button data-act="pick" data-mode="p2p" data-path="${P(p)}" class="${on && active.mode === 'p2p' ? 'cur' : ''}">点を点に合わせる</button>
-            <button data-act="pick" data-mode="e2e" data-path="${P(p)}" class="${on && active.mode === 'e2e' ? 'cur' : ''}">辺を辺に合わせる</button>
+            <button data-act="pick" data-mode="e2e" data-path="${P(p)}" class="${on && active.mode === 'e2e' ? 'cur' : ''}">辺を辺に合わせる</button>`}
           </span>${hint}</div>`;
       case 'tags': {
         const tags = knownTags(stepIndex);
@@ -510,7 +520,7 @@
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
           <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
           ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}</div>`).join('')}
-          ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
+          ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' || f.k === 'creases' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
       }
       case 'parts': {
         const parts = v || [];
@@ -664,6 +674,7 @@
         if (kind === 'part') delete item.text;
         list.push(item);
         setAt(doc, path, list);
+        if (path[path.length - 1] === 'creases') active = { path: path.concat(list.length - 1, 'line'), mode: 'two', pending: [] };
         break;
       }
       case 'json': {
@@ -690,7 +701,7 @@
     showAfter = false;
     $('#ed-after').checked = false;
     // 最初に指定する線があれば、すぐ図で指定できるようにする
-    const first = type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
+    const first = type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
     active = first ? { path: ['model', 'steps', at].concat(first), mode: 'two', pending: [] } : null;
     refresh();
   }

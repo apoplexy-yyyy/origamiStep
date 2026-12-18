@@ -10,6 +10,8 @@
 //   crease : 折って戻す（折り筋をつける）。folds を順番に再生し、形は変えずに折り筋だけ残す
 //   flip   : 裏返す（左右に返す）
 //   rotate : 向きを変える（angle: 度、時計回り）
+//   collapse : 付けておいた折りすじ（線分）に沿って、いっぺんに平らに畳む（水風船の基本形など）
+//            creases:[{ line:[p,q], kind }]（line は線分。両はしまでしか紙を切らない）  fixed:[x,y] 動かさない部分の点
 //   petal  : 花弁折り。面を3次元の剛体として、折り線を蝶番にしたリンク機構で動かす（下の「petal」参照）
 //
 // subFold のオプション
@@ -767,6 +769,89 @@
     });
   }
 
+  // ---- collapse（折りすじに沿って畳む）--------------------------------------
+  // 1. 折りすじの線分で面を切る（面を横切る部分が線分の中に収まるときだけ）
+  // 2. 動かさない面から、となりの面へたどる。折りすじをまたぐたびに、その線での鏡映を足す
+  //    （同じ面に別の道で着いて位置が食い違えば、その折りすじでは平らに畳めない）
+  // 3. 重なり順：谷折りをまたぐと上、山折りをまたぐと下（裏返っている面から見ると逆）
+  // 動きは、つながった点が離れないように、各点を始め→終わりへまっすぐ動かす（morph）
+  function compileCollapse(facets, step) {
+    const creases = (step.creases || []).map((c) => {
+      const [a, b] = c.line;
+      const L = G.len(G.sub(b, a));
+      if (L < 1e-9) throw new Error('畳む：折りすじの長さが 0 です');
+      return { a, b, L, d: G.mul(G.sub(b, a), 1 / L), kind: c.kind || 'valley' };
+    });
+    if (!creases.length) throw new Error('畳む：折りすじがありません');
+    const along = (c, p) => G.dot(G.sub(p, c.a), c.d) / c.L;            // 線分の上での位置（0〜1）
+    const onLine = (c, p) => Math.abs(G.cross(c.d, G.sub(p, c.a))) < 1e-6;
+    const onSeg = (c, p) => onLine(c, p) && along(c, p) > -1e-6 && along(c, p) < 1 + 1e-6;
+
+    let work = facets.map(clone);
+    for (const c of creases) {
+      const next = [];
+      for (const f of work) {
+        const { mv, st } = halves(f, c.a, c.b, 1);
+        // 切り口（線の上にある頂点）が、線分の中に収まるか
+        const cut = mv && st ? mv.pts.filter((p) => onLine(c, p)) : [];
+        if (cut.length >= 2 && cut.every((p) => onSeg(c, p))) next.push(mv, st);
+        else next.push(f);
+      }
+      work = next;
+    }
+
+    // となりどうし（元の紙で辺を共有し、今もその辺が重なっている）と、その辺がどの折りすじの上か
+    const n = work.length;
+    const adj = work.map(() => []);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      for (const [o1, o2] of sharedSegs(work[i], work[j])) {
+        const c1 = aff(work[i].m || ID, o1), c2 = aff(work[i].m || ID, o2);
+        if (!near(c1, aff(work[j].m || ID, o1)) || !near(c2, aff(work[j].m || ID, o2))) continue;
+        const ci = creases.findIndex((c) => onSeg(c, c1) && onSeg(c, c2));
+        adj[i].push({ j, ci });
+        adj[j].push({ j: i, ci });
+        break;
+      }
+    }
+
+    const fixed = step.fixed;
+    if (!fixed) throw new Error('畳む：動かさない部分の点がありません');
+    const start = work.map((f, i) => i).filter((i) => contains(work[i].pts, fixed));
+    if (!start.length) throw new Error('畳む：動かさない部分の点が、紙の上にありません');
+    const ops = new Array(n).fill(null), h = new Array(n).fill(0);
+    const queue = [];
+    for (const i of start) { ops[i] = []; queue.push(i); }
+    const endOf = (i, o) => work[i].pts.map((p) => applyOps(p, o, 1));
+    while (queue.length) {
+      const i = queue.shift();
+      const flipped = reflectCount(ops[i]) % 2 === 1;
+      for (const { j, ci } of adj[i]) {
+        const c = ci >= 0 ? creases[ci] : null;
+        const o = c ? [{ type: 'reflect', a: c.a, b: c.b }].concat(ops[i]) : ops[i];
+        if (ops[j]) {
+          const A = endOf(j, ops[j]), B = endOf(j, o);
+          if (A.some((p, k) => !near(p, B[k]) && G.len(G.sub(p, B[k])) > 1e-5)) {
+            throw new Error('この折りすじの組み合わせでは、平らに畳めません（折りすじや山・谷を見直してください）');
+          }
+          continue;
+        }
+        ops[j] = o;
+        h[j] = h[i] + (c ? (c.kind === 'mountain' ? -1 : 1) * (flipped ? -1 : 1) : 0);
+        queue.push(j);
+      }
+    }
+
+    const pieces = work.map((f, i) => ({
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z,
+      // 裏返る面どうしは、重なりが逆になる
+      zEnd: h[i] * (n + 1) + (ops[i] && reflectCount(ops[i]) % 2 ? -f.z : f.z),
+      ops: ops[i] || [], moved: !!(ops[i] && ops[i].length), kind: null,
+    }));
+    if (step.tag) for (const pc of pieces) if (pc.moved) pc.tags = pc.tags.concat([step.tag]);
+    const guides = creases.map((c) => ({ type: 'line', seg: [c.a, c.b], kind: c.kind, mode: 'fold', arrow: null }));
+    return { pieces, post: finish(pieces), guides, morph: true };
+  }
+
   // sequence: いくつかの動き（例：うら返す → 谷折り）を1つの手順として続けて再生する
   function compileSequence(facets, step) {
     let cur = facets;
@@ -792,6 +877,7 @@
     switch (step.type) {
       case 'sequence': return compileSequence(facets, step);
       case 'petal': return compilePetal(facets, step);
+      case 'collapse': return compileCollapse(facets, step);
       case 'reverse': return compileReverse(facets, step);
       case 'decorate': return compileDecorate(facets, step);
       case 'crease': return compileCrease(facets, step);
@@ -930,6 +1016,7 @@
       case 'rotate': return '向きを変えます。';
       case 'reverse': return pre + '中割り折りにします。';
       case 'petal': return pre + '花弁折りにします。';
+      case 'collapse': return pre + '折りすじに沿って、平らに畳みます。';
       case 'sequence': return pre + (step.parts || []).map(autoText).join('');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
