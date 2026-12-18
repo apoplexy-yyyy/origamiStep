@@ -33,6 +33,7 @@
   };
 
   // ---- 作品一覧 -----------------------------------------------------------
+  const THUMB_T = 2.6;   // 立体のサムネイルに使う時刻（完成してからの秒数）
   // トップの作品カード（HTML に書いてある）に、できあがりの図を描く
   function buildList() {
     for (const m of compiled) {
@@ -40,6 +41,13 @@
       if (!card) continue;
       const r = new O.Renderer(card.querySelector('svg'), { pad: 0.12, guides: false });
       r.setColor(m.color);
+      if (m.view3d) {
+        // 立体表示がある作品は、完成後に回っている立体の1コマ（thumbT 秒目）を静止画にする
+        const items = O.View3D.frame(m.view3d, m.finish3d.thumbT || THUMB_T);
+        r.setTarget(G.bbox(items.map((it) => it.pts)), true);
+        r.render(items, [], 0, []);
+        continue;
+      }
       const last = m.states[m.states.length - 1];
       r.setTarget(G.bbox(last.map((f) => f.pts)), true);
       r.render(last.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0 })), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
