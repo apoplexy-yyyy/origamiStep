@@ -198,86 +198,141 @@
   }
 
   // ---- パクパク --------------------------------------------------------------
-  // 完成した平らな正方形（中心 center、半分の大きさ half）を、手順5でつけたたて・横の折りすじ（中央から4方向）で
-  // 4枚の四角い板 Q0..Q3 に分ける。板は曲げず、折りすじを蝶番にして回すだけ。
-  //   内側（上）：2回目のざぶとん折りの角が、ななめの線で区切られた4つの三角に見える
-  //   裏側：板ごとに1回目のざぶとん折りの四角があり、指を入れる袋になっている（袋は板ごとに独立）
-  // 4つの角が90°の頂点なので、板を曲げずに折れるのは「横の折りすじで折る（前後の口）」か
-  // 「たての折りすじで折る（左右の口）」のどちらか一方だけ。平らな状態を通って、交互に開け閉めする。
+  // 完成した平らな正方形（中心 center、半分の大きさ half）を、まん中の点 C・ふちのまん中 M・角 K で
+  // 8つの三角形に分け、紙の板として動かす。C を口の奥（いちばん下）にして、4つの角 K を上へ寄せると口が4つでき、
+  // 角を2つずつ左右（または前後）に離すと口が開く。各時点の形は、辺の長さを保ったまま角を目標へ近づけて求める。
   //   finish3d: { type: 'pakupaku', center: [x, y], half }
-  const P_ELEV = 30;      // 見下ろす角度
-  const P_PERIOD = 4.8;   // 前後の口 → 左右の口 → 前後の口 と1周する秒数
-  const P_FOLD = 78;      // 口を閉じたときの、板の折れ角（度）。90 で口がぴったり閉じる
+  const P_ELEV = 16;      // 見下ろす角度（低めにして、下の方にある袋の口が見えるように）
+  const P_PERIOD = 3.2;   // 開いて閉じて、反対向きに開いて閉じるまでの秒数
 
   function buildPaku(m) {
     const cfg = m.finish3d;
     const h = cfg.half;
-    // 0: C、1..4: M（0°, 90°, 180°, 270°：ふちのまん中）、5..8: K（45°, 135°, 225°, 315°：角）
+    const V = O.Rigid.V;
+    // 0: C、1..4: M（0°, 90°, 180°, 270°）、5..8: K（45°, 135°, 225°, 315°）
     const flat = [[0, 0, 0]];
     for (let i = 0; i < 4; i++) flat.push([h * Math.cos(i * 90 * D), h * Math.sin(i * 90 * D), 0]);
     for (let i = 0; i < 4; i++) flat.push([h * Math.SQRT2 * Math.cos((45 + i * 90) * D), h * Math.SQRT2 * Math.sin((45 + i * 90) * D), 0]);
-    // 板 Q_i：C, M_i, K_i, M_(i+1)。板のまん中の向き（どちら側にあるか）
-    const plates = [0, 1, 2, 3].map((i) => ({ C: 0, M1: 1 + i, K: 5 + i, M2: 1 + ((i + 1) % 4),
-      sx: Math.sign(Math.cos((45 + i * 90) * D)), sy: Math.sign(Math.sin((45 + i * 90) * D)) }));
-    const R = h * Math.SQRT2 * 1.12;
-    const [cx, cy] = cfg.center;
-    return { paku: true, cfg, flat, plates, box: { x0: cx - R, y0: cy - R * 0.95, x1: cx + R, y1: cy + R * 0.85 } };
-  }
+    const tris = [];
+    for (let i = 0; i < 4; i++) {
+      const M1 = 1 + i, M2 = 1 + ((i + 1) % 4), K = 5 + i;
+      tris.push([0, M1, K], [0, K, M2]);
+    }
+    const edges = [];
+    const addE = (a, b) => { if (!edges.some((e) => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a))) edges.push([a, b, V.len(V.sub(flat[a], flat[b]))]); };
+    for (const [a, b, c] of tris) { addE(a, b); addE(b, c); addE(a, c); }
 
-  // 折り方（mode: 'x' 横の折りすじで折る / 'y' たての折りすじで折る）と角度 a で、板ごとの回転を返す
-  function pakuRot(mode, a, pl) {
-    const R3 = O.Rigid;
-    // 横の折りすじ（x 軸）で折る：y > 0 の板は +a、y < 0 の板は -a 回して、外のふちを持ち上げる
-    if (mode === 'x') return R3.axisRot([1, 0, 0], pl.sy * a);
-    // たての折りすじ（y 軸）で折る：x > 0 の板は外のふちを持ち上げる
-    return R3.axisRot([0, 1, 0], -pl.sx * a);
+    // 角 K の目標：s は口の開き（-1: 左右に開く、0: 閉じる、1: 前後に開く）
+    const LK = h * Math.SQRT2;
+    const target = (i, s, lift) => {
+      const ang = (45 + i * 90) * D;
+      let x = Math.cos(ang), y = Math.sin(ang);
+      const r = 0.18 + 0.55 * Math.abs(s);           // 開いた向きには大きく、閉じた向きには小さく離す
+      const xs = s < 0 ? r * 1.6 : 0.18, ys = s > 0 ? r * 1.6 : 0.18;
+      const v = [x * xs, y * ys, 1];
+      const n = V.len(v);
+      const up = [v[0] / n * LK, v[1] / n * LK, v[2] / n * LK];
+      const fl = [x * LK, y * LK, 0];
+      return fl.map((f, k) => f + (up[k] - f) * lift);
+    };
+    const solve = (P, s, lift) => {
+      for (let it = 0; it < 120; it++) {
+        for (let i = 0; i < 4; i++) {
+          const tg = target(i, s, lift);
+          const k = P[5 + i];
+          for (let c = 0; c < 3; c++) k[c] += (tg[c] - k[c]) * 0.3;
+        }
+        // ふちのまん中 M は外側へ押される（指の入ったふくろがふくらむ向き）
+        for (let i = 0; i < 4; i++) {
+          const mm = P[1 + i];
+          const ang = i * 90 * D;
+          mm[0] += Math.cos(ang) * 0.002; mm[1] += Math.sin(ang) * 0.002;
+        }
+        for (let rep = 0; rep < 4; rep++) {
+          for (const [a, b, L] of edges) {
+            const d = V.sub(P[b], P[a]);
+            const len = V.len(d) || 1e-9;
+            const corr = (len - L) / len / 2;
+            const wa = a === 0 ? 0 : 1, wb = b === 0 ? 0 : 1;
+            const tot = wa + wb;
+            for (let c = 0; c < 3; c++) {
+              P[a][c] += d[c] * corr * 2 * wa / tot;
+              P[b][c] -= d[c] * corr * 2 * wb / tot;
+            }
+          }
+        }
+      }
+      return P;
+    };
+    // 1周ぶんの形を前もって求める（前の形から少しずつ動かすので、なめらかにつながる）
+    const N = 64;
+    const loop = [];
+    let P = flat.map((p) => p.slice());
+    for (let k = 0; k <= 12; k++) P = solve(P, 0, k / 12);   // 平ら → 閉じた形
+    const closed = P.map((p) => p.slice());
+    const lift = [];
+    P = flat.map((p) => p.slice());
+    for (let k = 0; k <= 24; k++) { P = solve(P, 0, k / 24); lift.push(P.map((p) => p.slice())); }
+    P = closed.map((p) => p.slice());
+    for (let k = 0; k < N; k++) {
+      const s = Math.sin((k / N) * 2 * Math.PI);           // 前後に開く → 閉じる → 左右に開く → 閉じる
+      P = solve(P, s, 1);
+      loop.push(P.map((p) => p.slice()));
+    }
+    const R = h * Math.SQRT2 * 1.15;
+    const [cx, cy] = cfg.center;
+    return { paku: true, cfg, tris, lift, loop, box: { x0: cx - R, y0: cy - R * 1.05, x1: cx + R, y1: cy + R * 0.75 } };
   }
 
   function framePaku(v, t) {
-    const R3 = O.Rigid, V3 = R3.V;
+    const R3 = O.Rigid;
     const [cx, cy] = v.cfg.center;
     const b = Math.min(1, t / BLEND);
-    const A = P_FOLD * D;
-    const sm = (x) => x * x * (3 - 2 * x);
-    let mode, a;
-    if (b < 1) { mode = 'x'; a = A * ease(b); }
+    let P;
+    if (b < 1) P = v.lift[Math.round(ease(b) * (v.lift.length - 1))];
     else {
-      // 0-1: 前後の口が開く（横の折りすじを開いて平らに） 1-2: 左右の口が閉じる 2-3: 左右の口が開く 3-4: 前後の口が閉じる
-      const u = (((t - BLEND) / P_PERIOD) % 1) * 4;
-      const seg = Math.floor(u), f = sm(u - seg);
-      mode = seg === 1 || seg === 2 ? 'y' : 'x';
-      a = seg === 0 || seg === 2 ? A * (1 - f) : A * f;
+      const u = (((t - BLEND) / P_PERIOD) % 1) * v.loop.length;
+      const i0 = Math.floor(u) % v.loop.length, i1 = (i0 + 1) % v.loop.length, f = u - Math.floor(u);
+      P = v.loop[i0].map((p, k) => p.map((c, j) => c + (v.loop[i1][k][j] - c) * f));
     }
-    const bulge = ease(b);
     const elev = (90 - ease(b) * (90 - P_ELEV)) * D;
-    const yaw = (ease(b) * 30 + Math.max(0, t - BLEND) * SPIN * 0.5) * D;
+    const yaw = (ease(b) * 30 + Math.max(0, t - BLEND) * SPIN * 0.6) * D;
+    // 模型は z が上。カメラ：z 軸まわりに yaw、そのあと見下ろす（elev = 90 で真上）
     const cam = R3.matMul(R3.axisRot([1, 0, 0], -(90 * D - elev)), R3.axisRot([0, 0, 1], yaw));
-    const camDir = cam[2];   // 見ている人の向き（模型の座標）
+    const V3 = R3.V;
     const toScreen = (p) => { const q = R3.matVec(cam, p); return { s: [cx + q[0], cy - q[1]], d: q[2] }; };
-    const poly = (pts3, nrm, extra) => {
+    const camDir = cam[2];   // 見ている人の向き（模型の座標）：画面の奥行き方向の行
+    const poly = (pts3, extra) => {
       const sc = pts3.map(toScreen);
-      const nd = V3.dot(nrm, camDir);
-      return Object.assign({ pts: sc.map((x) => x.s), face: 'front', depth: sc.reduce((s2, x) => s2 + x.d, 0) / sc.length,
+      const n = V3.cross(V3.sub(pts3[1], pts3[0]), V3.sub(pts3[2], pts3[0]));
+      const nl = V3.len(n) || 1;
+      const nd = V3.dot(n, camDir) / nl;   // 1 = こちらを真正面に向いている
+      return Object.assign({ pts: sc.map((x) => x.s), face: 'front', depth: sc.reduce((a, x) => a + x.d, 0) / sc.length,
         shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) }, extra || {});
     };
-    const groups = v.plates.map((pl) => {
-      const Rm = pakuRot(mode, a, pl);
-      const P = (i) => R3.matVec(Rm, v.flat[i]);
-      const C = P(pl.C), M1 = P(pl.M1), K = P(pl.K), M2 = P(pl.M2);
-      const up = R3.matVec(Rm, [0, 0, 1]);          // 内側（2回目のざぶとん折りの三角がある面）の向き
-      const back = V3.mul(up, -1);                   // 裏側（袋のある面）の向き
-      // 内側：ななめの線（角 K へ向かう線）で、となりの三角と分かれて見える
-      const inner = [poly([C, M1, K], up), poly([C, K, M2], up)];
-      // 裏側の袋：外の2辺（M-K-M）で板とつながり、まん中の点 C の側に口が開いている。指が入ってふくらんだ形
-      const Cp = V3.add(V3.add(C, V3.mul(back, 0.04 * bulge)), V3.mul(V3.sub(K, C), 0.16 * bulge));
-      const F = V3.add(V3.mul(V3.add(C, K), 0.5), V3.mul(back, 0.05 * bulge));
-      const hole = poly([M1, Cp, M2, C], back, { hole: true, shade: 0 });
-      const flap = [poly([Cp, M1, F], back), poly([M1, K, F], back), poly([K, M2, F], back), poly([M2, Cp, F], back)];
-      // 裏側がこちらを向いていれば、板 → 口 → 袋 の順に重ねる（向いていなければ逆）
-      const list = V3.dot(back, camDir) > 0 ? inner.concat([hole], flap) : flap.concat([hole], inner);
-      return { list, depth: list.reduce((s2, x) => s2 + x.depth, 0) / list.length };
-    });
-    groups.sort((g1, g2) => g1.depth - g2.depth);
+    // 指を入れる袋：外側の四角（2枚の三角）に重なる紙。角 K の両側のふちでは下地とつながり、
+    // まん中の点 C の側に口が開いている。指が入ってふくらんだ形にする
+    const bulge = ease(b);
+    const groups = [];
+    for (let i = 0; i < 4; i++) {
+      const iC = 0, iM1 = 1 + i, iM2 = 1 + ((i + 1) % 4), iK = 5 + i;
+      const C = P[iC], M1 = P[iM1], M2 = P[iM2], K = P[iK];
+      // 袋の外向き：2枚の三角の法線の平均を、口の中（上）から離れる向きにそろえる
+      let n = V3.add(V3.cross(V3.sub(M1, C), V3.sub(K, C)), V3.cross(V3.sub(K, C), V3.sub(M2, C)));
+      const mid = V3.mul(V3.add(V3.add(M1, M2), V3.add(C, K)), 0.25);
+      if (V3.dot(n, [mid[0], mid[1], -0.25]) < 0) n = V3.mul(n, -1);
+      n = V3.mul(n, 1 / (V3.len(n) || 1));
+      const Cp = V3.add(V3.add(C, V3.mul(n, 0.10 * bulge)), V3.mul(V3.sub(K, C), 0.20 * bulge));   // 袋の口の先
+      const F = V3.add(V3.mul(V3.add(C, K), 0.5), V3.mul(n, 0.08 * bulge));                       // 指でふくらんだところ
+      const base = [poly([C, M1, K]), poly([C, K, M2])];
+      const hole = poly([M1, Cp, M2, C], { hole: true, shade: 0 });
+      const flap = [poly([Cp, M1, F]), poly([M1, K, F]), poly([K, M2, F]), poly([M2, Cp, F])];
+      // 外側がこちらを向いていれば、下地 → 口 → 袋の紙 の順に重ねる（向いていなければ逆）
+      const outward = V3.dot(n, camDir) > 0;
+      const list = outward ? base.concat([hole], flap) : flap.concat([hole], base);
+      groups.push({ list, depth: list.reduce((a, x) => a + x.depth, 0) / list.length });
+    }
+    groups.sort((a, c) => a.depth - c.depth);
     const items = [];
     for (const g of groups) for (const it of g.list) items.push(it);
     return items.map((it, i) => ({ pts: it.pts, face: it.face, z: i, shade: it.shade, hole: it.hole }));
