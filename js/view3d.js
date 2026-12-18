@@ -300,22 +300,20 @@
     // 模型は z が上。カメラ：z 軸まわりに yaw、そのあと見下ろす（elev = 90 で真上）
     const cam = R3.matMul(R3.axisRot([1, 0, 0], -(90 * D - elev)), R3.axisRot([0, 0, 1], yaw));
     const V3 = R3.V;
-    const toScreen = (p) => { const q = R3.matVec(cam, p); return { s: [cx + q[0], cy - q[1]], d: q[2] }; };
     const camDir = cam[2];   // 見ている人の向き（模型の座標）：画面の奥行き方向の行
-    const poly = (pts3, extra) => {
-      const sc = pts3.map(toScreen);
+    // 面を、見ている人の座標（x 右、y 上、z 手前）の3次元の三角にする。前後は O.Rigid.analyze で奥行きから決める
+    const items = [];
+    const tri = (pts3, rank) => {
       const n = V3.cross(V3.sub(pts3[1], pts3[0]), V3.sub(pts3[2], pts3[0]));
-      const nl = V3.len(n) || 1;
-      const nd = V3.dot(n, camDir) / nl;   // 1 = こちらを真正面に向いている
-      return Object.assign({ pts: sc.map((x) => x.s), face: 'front', depth: sc.reduce((a, x) => a + x.d, 0) / sc.length,
-        shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) }, extra || {});
+      const nd = V3.dot(n, camDir) / (V3.len(n) || 1);   // 1 = こちらを真正面に向いている
+      items.push({ id: items.length, p3: pts3.map((p) => R3.matVec(cam, p)), rank,
+        shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) });
     };
     // 指を入れる袋：外側の四角に重なる紙。四角の対角線（C から角 K へ向かう線）で折れた2枚の三角で、
     // 外の2辺（M-K-M）では下地とつながり、まん中の点 C の側に口が開いている。
     // 下地の四角は外から見て対角線が谷折り。袋の紙だけ、その折れ目を山折りに反転させて開く：
     // 袋の口の先 C' は、C を外の3点（M, K, M）を通る面で鏡に映した位置（紙の辺の長さは変わらない）
     const pop = ease(b);
-    const groups = [];
     for (let i = 0; i < 4; i++) {
       const iC = 0, iM1 = 1 + i, iM2 = 1 + ((i + 1) % 4), iK = 5 + i;
       const C = P[iC], M1 = P[iM1], M2 = P[iM2], K = P[iK];
@@ -323,24 +321,21 @@
       let n = V3.add(V3.cross(V3.sub(M1, C), V3.sub(K, C)), V3.cross(V3.sub(K, C), V3.sub(M2, C)));
       const mid = V3.mul(V3.add(V3.add(M1, M2), V3.add(C, K)), 0.25);
       if (V3.dot(n, [mid[0], mid[1], -0.25]) < 0) n = V3.mul(n, -1);
-      n = V3.mul(n, 1 / (V3.len(n) || 1));
       let np = V3.cross(V3.sub(K, M1), V3.sub(M2, M1));
       np = V3.mul(np, 1 / (V3.len(np) || 1));
       const mirror = V3.sub(C, V3.mul(np, 2 * V3.dot(V3.sub(C, M1), np)));
       // 立体になるとき、ぽこっと裏返る（とちゅうは元の位置と反転した位置のあいだ）
       const Cp = V3.add(C, V3.mul(V3.sub(mirror, C), pop));
-      const base = [poly([C, M1, K]), poly([C, K, M2])];
-      const hole = [poly([M1, C, Cp], { hole: true, shade: 0 }), poly([C, M2, Cp], { hole: true, shade: 0 })];
-      const flap = [poly([Cp, M1, K]), poly([Cp, K, M2])];
-      // 外側がこちらを向いていれば、下地 → 口 → 袋の紙 の順に重ねる（向いていなければ逆）
-      const outward = V3.dot(n, camDir) > 0;
-      const list = outward ? base.concat(hole, flap) : flap.concat(hole, base);
-      groups.push({ list, depth: list.reduce((a, x) => a + x.depth, 0) / list.length });
+      // 袋の紙と下地がぴったり重なるとき（立体になる直前）は、外側がこちらを向いていれば袋の紙が手前
+      const out = V3.dot(n, camDir) > 0 ? 1 : -1;
+      tri([C, M1, K], 0); tri([C, K, M2], 0);
+      tri([Cp, M1, K], out); tri([Cp, K, M2], out);
     }
-    groups.sort((a, c) => a.depth - c.depth);
-    const items = [];
-    for (const g of groups) for (const it of g.list) items.push(it);
-    return items.map((it, i) => ({ pts: it.pts, face: it.face, z: i, shade: it.shade, hole: it.hole }));
+    const res = R3.analyze(items, null);
+    return res.order.map((idx, r) => {
+      const it = items[idx];
+      return { pts: it.p3.map((q) => [cx + q[0], cy - q[1]]), face: 'front', z: r, shade: it.shade };
+    });
   }
 
   O.View3D = { build, frame };
