@@ -11,14 +11,12 @@ const YEAR = 2026;
 // 公開先（GitHub Pages）。X の投稿・canonical・og:url に使う
 const BASE_URL = 'https://origamistep.pages.dev/';
 // バージョン（x.x.x）：メジャー.マイナーは VERSION_BASE を手で上げる。パッチはコミットの数 + 1（このあとコミットする版）で自動
-// ヘッダーのタイトルの横に、作った日付と一緒に出す
+// ヘッダーのタイトルの横に出す
 const VERSION_BASE = '1.1';
 const VERSION = (() => {
   let n = 0;
   try { n = +require('child_process').execSync('git rev-list --count HEAD', { cwd: root }).toString().trim(); } catch (e) { /* git なし */ }
-  const d = new Date();
-  const ymd = `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
-  return { label: `v${VERSION_BASE}.${n + 1}`, date: ymd };
+  return { label: `v${VERSION_BASE}.${n + 1}` };
 })();
 // Cloudflare Pages は .html なしのURLが正式（cat.html → /cat に転送される）
 const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file.replace(/\.html$/, ''));
@@ -348,7 +346,7 @@ function header(active) {
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       ${SITE}
     </a>
-    <span class="version" title="更新日 ${VERSION.date}">${VERSION.label}（${VERSION.date}）</span>
+    <span class="version">${VERSION.label}</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <nav class="site-nav" aria-label="サイト内">
 ${nav.map(([href, label, key]) => `      <a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('\n')}
@@ -409,6 +407,7 @@ function page({ file, title, desc, active, body, model, scripts }) {
   <meta property="og:url" content="${pageUrl(file)}">
   <link rel="canonical" href="${pageUrl(file)}">
   <meta name="twitter:card" content="summary">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body${model ? ` data-model="${model}"` : ''}>

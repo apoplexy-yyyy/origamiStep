@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- おりがみステップのアイコン：ひし形に置いた色紙の、下の角を折り上げた形 -->
+  <rect width="64" height="64" rx="14" fill="#f6f1e7"/>
+  <!-- 紙の左半分と右半分（折りすじで濃淡を分ける） -->
+  <path d="M32 6 L58 32 L45 45 L32 45 Z" fill="#b8402f"/>
+  <path d="M32 6 L6 32 L19 45 L32 45 Z" fill="#e05a47"/>
+  <!-- 下の角を、まん中の点まで折り上げた部分（紙の裏の白） -->
+  <path d="M19 45 L45 45 L32 32 Z" fill="#fffdf8"/>
+  <path d="M19 45 L45 45" stroke="#8f2f22" stroke-width="2" stroke-linecap="round"/>
+</svg>
