@@ -1,5 +1,6 @@
 // 公開用ファイルだけを dist/ にまとめる（Cloudflare Pages への直接アップロード用）
 // 使い方: node tools/make-dist.js
+// 生成したページと、ページが読み込むスクリプトだけを入れる（下書きの作品は入らない）
 const fs = require('fs');
 const path = require('path');
 
@@ -7,15 +8,19 @@ const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
 
 // まずページを最新の状態で生成する
-require('./build-pages.js');
+const { pages, scripts } = require('./build-pages.js');
 
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist);
 
-const files = fs.readdirSync(root).filter(f => f.endsWith('.html') || f === 'ads.txt');
-for (const f of files) fs.copyFileSync(path.join(root, f), path.join(dist, f));
-for (const dir of ['css', 'js']) {
-  fs.cpSync(path.join(root, dir), path.join(dist, dir), { recursive: true });
-}
+const copy = (rel) => {
+  const to = path.join(dist, rel);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(path.join(root, rel), to);
+};
+for (const f of pages) copy(f);
+copy('ads.txt');
+fs.cpSync(path.join(root, 'css'), path.join(dist, 'css'), { recursive: true });
+for (const s of scripts) copy(`js/${s}.js`);
 
-console.log(`dist/ に ${files.length} 個のファイルと css/, js/ をまとめました`);
+console.log(`dist/ に ${pages.length} ページ、${scripts.length} 個のスクリプト、css/ と ads.txt をまとめました`);
