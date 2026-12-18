@@ -19,6 +19,7 @@
   function build(m) {
     const cfg = m.finish3d;
     if (cfg.type === 'wings') return buildWings(m);
+    if (cfg.type === 'pakupaku') return buildPaku(m);
     const st = m.states[m.states.length - 1];
     const ys = st.flatMap((f) => f.pts.map((p) => p[1]));
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -46,6 +47,7 @@
   // t: 完成してからの秒数
   function frame(v, t) {
     if (v.wings) return frameWings(v, t);
+    if (v.paku) return framePaku(v, t);
     const cfg = v.cfg;
     const b = ease(Math.min(1, t / BLEND));
     // 胴体は最初から真下にぶら下げておく（真上から見ると線になるので、平らな図と見た目は同じ）
@@ -193,6 +195,125 @@
     return items.map((it) => ({
       pts: it.p3.map((p) => [p[0] + cx, p[1] + cy]), face: it.face, z: it.z, shade: it.shade,
     }));
+  }
+
+  // ---- パクパク --------------------------------------------------------------
+  // 完成した平らな正方形（中心 center、半分の大きさ half）を、まん中の点 C・ふちのまん中 M・角 K で
+  // 8つの三角形に分け、紙の板として動かす。C を口の奥（いちばん下）にして、4つの角 K を上へ寄せると口が4つでき、
+  // 角を2つずつ左右（または前後）に離すと口が開く。各時点の形は、辺の長さを保ったまま角を目標へ近づけて求める。
+  //   finish3d: { type: 'pakupaku', center: [x, y], half }
+  const P_ELEV = 24;      // 見下ろす角度
+  const P_PERIOD = 3.2;   // 開いて閉じて、反対向きに開いて閉じるまでの秒数
+
+  function buildPaku(m) {
+    const cfg = m.finish3d;
+    const h = cfg.half;
+    const V = O.Rigid.V;
+    // 0: C、1..4: M（0°, 90°, 180°, 270°）、5..8: K（45°, 135°, 225°, 315°）
+    const flat = [[0, 0, 0]];
+    for (let i = 0; i < 4; i++) flat.push([h * Math.cos(i * 90 * D), h * Math.sin(i * 90 * D), 0]);
+    for (let i = 0; i < 4; i++) flat.push([h * Math.SQRT2 * Math.cos((45 + i * 90) * D), h * Math.SQRT2 * Math.sin((45 + i * 90) * D), 0]);
+    const tris = [];
+    for (let i = 0; i < 4; i++) {
+      const M1 = 1 + i, M2 = 1 + ((i + 1) % 4), K = 5 + i;
+      tris.push([0, M1, K], [0, K, M2]);
+    }
+    const edges = [];
+    const addE = (a, b) => { if (!edges.some((e) => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a))) edges.push([a, b, V.len(V.sub(flat[a], flat[b]))]); };
+    for (const [a, b, c] of tris) { addE(a, b); addE(b, c); addE(a, c); }
+
+    // 角 K の目標：s は口の開き（-1: 左右に開く、0: 閉じる、1: 前後に開く）
+    const LK = h * Math.SQRT2;
+    const target = (i, s, lift) => {
+      const ang = (45 + i * 90) * D;
+      let x = Math.cos(ang), y = Math.sin(ang);
+      const r = 0.18 + 0.55 * Math.abs(s);           // 開いた向きには大きく、閉じた向きには小さく離す
+      const xs = s < 0 ? r * 1.6 : 0.18, ys = s > 0 ? r * 1.6 : 0.18;
+      const v = [x * xs, y * ys, 1];
+      const n = V.len(v);
+      const up = [v[0] / n * LK, v[1] / n * LK, v[2] / n * LK];
+      const fl = [x * LK, y * LK, 0];
+      return fl.map((f, k) => f + (up[k] - f) * lift);
+    };
+    const solve = (P, s, lift) => {
+      for (let it = 0; it < 120; it++) {
+        for (let i = 0; i < 4; i++) {
+          const tg = target(i, s, lift);
+          const k = P[5 + i];
+          for (let c = 0; c < 3; c++) k[c] += (tg[c] - k[c]) * 0.3;
+        }
+        // ふちのまん中 M は外側へ押される（指の入ったふくろがふくらむ向き）
+        for (let i = 0; i < 4; i++) {
+          const mm = P[1 + i];
+          const ang = i * 90 * D;
+          mm[0] += Math.cos(ang) * 0.002; mm[1] += Math.sin(ang) * 0.002;
+        }
+        for (let rep = 0; rep < 4; rep++) {
+          for (const [a, b, L] of edges) {
+            const d = V.sub(P[b], P[a]);
+            const len = V.len(d) || 1e-9;
+            const corr = (len - L) / len / 2;
+            const wa = a === 0 ? 0 : 1, wb = b === 0 ? 0 : 1;
+            const tot = wa + wb;
+            for (let c = 0; c < 3; c++) {
+              P[a][c] += d[c] * corr * 2 * wa / tot;
+              P[b][c] -= d[c] * corr * 2 * wb / tot;
+            }
+          }
+        }
+      }
+      return P;
+    };
+    // 1周ぶんの形を前もって求める（前の形から少しずつ動かすので、なめらかにつながる）
+    const N = 64;
+    const loop = [];
+    let P = flat.map((p) => p.slice());
+    for (let k = 0; k <= 12; k++) P = solve(P, 0, k / 12);   // 平ら → 閉じた形
+    const closed = P.map((p) => p.slice());
+    const lift = [];
+    P = flat.map((p) => p.slice());
+    for (let k = 0; k <= 24; k++) { P = solve(P, 0, k / 24); lift.push(P.map((p) => p.slice())); }
+    P = closed.map((p) => p.slice());
+    for (let k = 0; k < N; k++) {
+      const s = Math.sin((k / N) * 2 * Math.PI);           // 前後に開く → 閉じる → 左右に開く → 閉じる
+      P = solve(P, s, 1);
+      loop.push(P.map((p) => p.slice()));
+    }
+    const R = h * Math.SQRT2 * 1.15;
+    const [cx, cy] = cfg.center;
+    return { paku: true, cfg, tris, lift, loop, box: { x0: cx - R, y0: cy - R * 1.05, x1: cx + R, y1: cy + R * 0.75 } };
+  }
+
+  function framePaku(v, t) {
+    const R3 = O.Rigid;
+    const [cx, cy] = v.cfg.center;
+    const b = Math.min(1, t / BLEND);
+    let P;
+    if (b < 1) P = v.lift[Math.round(ease(b) * (v.lift.length - 1))];
+    else {
+      const u = (((t - BLEND) / P_PERIOD) % 1) * v.loop.length;
+      const i0 = Math.floor(u) % v.loop.length, i1 = (i0 + 1) % v.loop.length, f = u - Math.floor(u);
+      P = v.loop[i0].map((p, k) => p.map((c, j) => c + (v.loop[i1][k][j] - c) * f));
+    }
+    const elev = (90 - ease(b) * (90 - P_ELEV)) * D;
+    const yaw = (ease(b) * 30 + Math.max(0, t - BLEND) * SPIN * 0.6) * D;
+    // 模型は z が上。カメラ：z 軸まわりに yaw、そのあと見下ろす（elev = 90 で真上）
+    const cam = R3.matMul(R3.axisRot([1, 0, 0], -(90 * D - elev)), R3.axisRot([0, 0, 1], yaw));
+    const Q = P.map((p) => R3.matVec(cam, p));
+    // 画面：x はそのまま、y は下向き。奥行きは z（大きいほど手前）
+    const items = v.tris.map((tr) => {
+      const p3 = tr.map((i) => Q[i]);
+      const n = R3.V.cross(R3.V.sub(p3[1], p3[0]), R3.V.sub(p3[2], p3[0]));
+      const nl = R3.V.len(n) || 1;
+      return {
+        pts: p3.map((q) => [cx + q[0], cy - q[1]]),
+        face: 'front',
+        depth: (p3[0][2] + p3[1][2] + p3[2][2]) / 3,
+        shade: Math.min(0.85, (1 - Math.abs(n[2] / nl)) * 0.75),
+      };
+    });
+    items.sort((a, c) => a.depth - c.depth);
+    return items.map((it, i) => ({ pts: it.pts, face: it.face, z: i, shade: it.shade }));
   }
 
   O.View3D = { build, frame };
