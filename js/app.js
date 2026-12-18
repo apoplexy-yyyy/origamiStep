@@ -17,8 +17,13 @@
   // URL に ?debug を付けると、花弁折りの交差判定（赤く表示・コンソールに記録）と段階ごとの停止ボタンが出る
   const DEBUG = /[?&]debug\b/.test(location.search);
 
-  const compiled = O.models.map((m) => O.Engine.compileModel(m));
-  for (const m of compiled) m.view3d = m.finish3d && O.View3D ? O.View3D.build(m) : null;
+  // 作品データを組み立てる（折った後の状態・アニメーション用データ・立体表示）
+  function compile(model) {
+    const m = O.Engine.compileModel(model);
+    m.view3d = m.finish3d && O.View3D ? O.View3D.build(m) : null;
+    return m;
+  }
+  const compiled = (O.models || []).map(compile);
 
   const app = {
     model: null,
@@ -63,7 +68,9 @@
   // ---- ビューア -----------------------------------------------------------
   function openModel(id) {
     const m = compiled.find((x) => x.id === id);
-    if (!m) return;
+    if (m) openCompiled(m);
+  }
+  function openCompiled(m) {
     app.model = m;
     app.index = 0;
     app.anim = null;
@@ -413,9 +420,17 @@
     const fixed = document.body.dataset.model;
     if (!fixed) {
       const old = location.hash.replace(/^#\/?/, '');
-      if (old && compiled.some((m) => m.id === old)) location.replace(old + '.html' + location.search);
-      return;
+      if (old && compiled.some((m) => m.id === old)) { location.replace(old + '.html' + location.search); return; }
     }
+    if ($('#stage')) setupViewer();
+    if (fixed) openModel(fixed);
+  }
+
+  // 手順ビューア（#stage とボタン類）を使えるようにする。作品ページのほか、投稿エディタのプレビューや管理ページでも使う
+  let viewerReady = false;
+  function setupViewer() {
+    if (viewerReady) return;
+    viewerReady = true;
     app.renderer = new O.Renderer($('#stage'), { pad: 0.22 });
     $('#btn-next').addEventListener('click', () => { setAuto(false); next(); });
     $('#btn-prev').addEventListener('click', () => { setAuto(false); prev(); });
@@ -435,10 +450,19 @@
       else if (e.key === ' ') { e.preventDefault(); setAuto(!app.auto); }
       else if (e.key === 'r' || e.key === 'R') { setAuto(false); replay(); }
     });
-    openModel(fixed);
     requestAnimationFrame(loop);
   }
 
   O.app = app;
+  // 外から作品データを渡して表示する（組み立てに失敗したら例外を投げる）
+  O.Viewer = {
+    compile,
+    show(model) {
+      const m = compile(model);
+      setupViewer();
+      openCompiled(m);
+      return m;
+    },
+  };
   document.addEventListener('DOMContentLoaded', init);
 })(window.Origami = window.Origami || {});

@@ -15,6 +15,7 @@
 // subFold のオプション
 //   line:[p1,p2]  折り線     move:[x,y] 動かす側にある点     kind:'valley'|'mountain'
 //   only:['A&B',...] / except:[...]  タグで動かす層を選ぶ（'&' は AND、配列は OR）
+//   pick:[0,1,...] / at:[x,y]  点 at（省略時は move）に重なっている層を上から数え、その番号の層だけを選ぶ（0 がいちばん上）
 //   clip:[{line:[p1,p2], keep:[x,y]}]  動かす範囲をさらに半平面で制限
 //   chain:[[p1,p2] | {c,deg,shift}, ...]  折った後に続けて行う鏡映（線）や回転（花弁折りの側面、翼を開くなど）
 //   whole:true   折り線で切らず、選んだ部分をまるごと動かす（move は使わない）
@@ -31,15 +32,42 @@
   // m: 元の紙の座標 → 今の座標 の対応（(0,0),(1,0),(0,1) の行き先で表す）
   const ID = [[0, 0], [1, 0], [0, 1]];
   const clone = (f) => ({
-    pts: f.pts.map((p) => [p[0], p[1]]), face: f.face, z: f.z, tags: f.tags.slice(), m: f.m || ID, force: f.force,
+    pts: f.pts.map((p) => [p[0], p[1]]), face: f.face, z: f.z, tags: f.tags.slice(), m: f.m || ID, force: f.force, pk: f.pk,
   });
   const flipFace = (face) => (face === 'front' ? 'back' : 'front');
   const matchExpr = (f, expr) => expr.split('&').every((t) => f.tags.includes(t.trim()));
   const selects = (f, sf) => {
+    if (sf.pick && !(f.pk && f.pk.includes(sf))) return false;
     if (sf.only && !sf.only.some((e) => matchExpr(f, e))) return false;
     if (sf.except && sf.except.some((e) => matchExpr(f, e))) return false;
     return true;
   };
+
+  // 点 p が凸多角形 poly の中（ふちの上を含む）にあるか
+  function contains(poly, p) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const q = poly[i], r = poly[(i + 1) % poly.length];
+      const c = (r[0] - q[0]) * (p[1] - q[1]) - (r[1] - q[1]) * (p[0] - q[0]);
+      if (Math.abs(c) < 1e-9) continue;
+      const sg = c > 0 ? 1 : -1;
+      if (!s) s = sg; else if (sg !== s) return false;
+    }
+    return true;
+  }
+  // pick の指定がある小手順について、選ばれた層に印（pk）を付ける
+  function markPicks(work, subs) {
+    for (const sf of subs) {
+      if (!sf.pick) continue;
+      const at = sf.at || sf.move;
+      if (!at) throw new Error('pick には at か move が必要です');
+      const hit = work.filter((f) => contains(f.pts, at)).sort((a, b) => b.z - a.z);
+      const zs = Array.from(new Set(hit.map((f) => f.z)));  // 同じ高さの面は同じ層として数える
+      const want = new Set(sf.pick.map((i) => zs[i]).filter((z) => z !== undefined));
+      if (!want.size) throw new Error('pick で選んだ層が見つかりません');
+      for (const f of hit) if (want.has(f.z)) f.pk = (f.pk || []).concat([sf]);
+    }
+  }
 
   // f を直線で分け、sign 側（mv）と反対側（st）を返す
   function halves(f, a, b, sign) {
@@ -171,6 +199,7 @@
   function compileFold(facets, step) {
     const subs = step.folds || [step];
     let work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
+    markPicks(work, subs);
 
     subs.forEach((sf, k) => {
       const [a, b] = sf.line;
@@ -276,6 +305,7 @@
   function compileCrease(facets, step) {
     const subs = step.folds || [step];
     let work = facets.map(clone);
+    markPicks(work, subs);
     subs.forEach((sf, k) => {
       const [a, b] = sf.line;
       const next = [];

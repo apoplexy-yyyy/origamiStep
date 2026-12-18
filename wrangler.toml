@@ -1,0 +1,9 @@
+# Cloudflare Pages の設定（直接アップロード：npx wrangler pages deploy dist --project-name origamistep）
+# functions/ の API と、投稿を保存する KV をここで結びつける
+name = "origamistep"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "SUBMISSIONS"
+id = "e18827a075694bbe8e8996fc1a2ada1b"

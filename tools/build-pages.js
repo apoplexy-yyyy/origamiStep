@@ -28,6 +28,9 @@ const CONTACT = {
   formEntry: 'entry.1060293604',
 };
 
+// Cloudflare Turnstile（投稿フォームのロボット対策）のサイトキー。空のあいだは確認の欄を出さない
+const TURNSTILE_SITEKEY = '';
+
 const WRITTEN = [];  // 作ったページ（公開用フォルダ dist/ に入れる）
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -323,6 +326,17 @@ const ALL_MODELS = [
     ],
   },
 ];
+// 投稿から採用した作品（tools/import-submission.js が tools/submitted.json に追加する）
+const SUBMITTED_FILE = path.join(__dirname, 'submitted.json');
+const SUBMITTED = fs.existsSync(SUBMITTED_FILE) ? JSON.parse(fs.readFileSync(SUBMITTED_FILE, 'utf8')) : [];
+for (const sm of SUBMITTED) {
+  ALL_MODELS.push({
+    id: sm.id, name: sm.name, level: sm.level, steps: sm.steps, time: sm.time || '—',
+    paper: sm.paperText || '折り紙1枚', desc: sm.desc,
+    intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc],
+    points: sm.points || [], faq: sm.faq || [], author: sm.author || '',
+  });
+}
 const MODELS = ALL_MODELS.filter((m) => !DRAFT.includes(m.id));
 
 const BASIC = [
@@ -339,6 +353,7 @@ function header(active) {
   const nav = [
     ['index.html', 'トップ', 'top'],
     ...MODELS.map((m) => [`${m.id}.html`, m.name, m.id]),
+    ['submit.html', '作品を投稿', 'submit'],
     ['about.html', 'このサイトについて', 'about'],
   ];
   return `  <header class="site-header">
@@ -376,6 +391,7 @@ function footer(file) {
       <nav class="footer-nav" aria-label="フッター">
         <a href="index.html">トップ</a>
 ${MODELS.map((m) => `        <a href="${m.id}.html">${m.name}の折り方</a>`).join('\n')}
+        <a href="submit.html">作品を投稿する</a>
         <a href="about.html">このサイトについて</a>
         <a href="contact.html">お問い合わせ</a>
         <a href="privacy.html">プライバシーポリシー・免責事項</a>
@@ -391,7 +407,7 @@ function shareButton(text, file) {
   return `<a class="share-x" href="https://x.com/intent/post?${esc(q)}" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a>`;
 }
 
-function page({ file, title, desc, active, body, model, scripts }) {
+function page({ file, title, desc, active, body, model, scripts, noindex }) {
   const html = `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -405,7 +421,7 @@ function page({ file, title, desc, active, body, model, scripts }) {
   <meta property="og:type" content="${file === 'index.html' ? 'website' : 'article'}">
   <meta property="og:site_name" content="${SITE}">
   <meta property="og:url" content="${pageUrl(file)}">
-  <link rel="canonical" href="${pageUrl(file)}">
+  <link rel="canonical" href="${pageUrl(file)}">${noindex ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
@@ -429,7 +445,8 @@ ${(scripts || []).map((s) => `  <script src="js/${s}.js"></script>`).join('\n')}
 }
 
 const APP_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d',
-  'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/heart', 'models/rabbit', 'models/envelope', 'models/butterfly', 'models/lily', 'models/yakko', 'models/fish', 'app']
+  'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/heart', 'models/rabbit', 'models/envelope', 'models/butterfly', 'models/lily', 'models/yakko', 'models/fish',
+  ...SUBMITTED.map((sm) => 'models/' + sm.id), 'app']
   .filter((s) => !DRAFT.some((d) => s === 'models/' + d));
 
 const LEGEND = `      <div class="legend">
@@ -538,6 +555,9 @@ ${LEGEND}
 ${BASIC.map(([k, v]) => `        <dt>${k}</dt><dd>${v}</dd>`).join('\n')}
       </dl>
 
+      <h2>あなたの作品も投稿できます</h2>
+      <p>オリジナルの作品や、ここにない伝承作品の折り方を知っていたら、<a href="submit.html">作品の投稿ページ</a>から送ってください。図の上をクリックして折り線を決めるだけで、紙が動くアニメーションの折り方を作れます。管理者が確認してから掲載します。</p>
+
       <h2>はじめての方へのおすすめ</h2>
       <p>折り紙がはじめての方は、手順の少ない<a href="tulip.html">チューリップ</a>や<a href="dog.html">いぬの顔</a>、<a href="cat.html">ねこの顔</a>、<a href="plane.html">紙飛行機</a>から始めてみましょう。三角に折る・ふちを線に合わせる、という基本になれたら<a href="cup.html">コップ</a>や<a href="kabuto.html">かぶと</a>へ。つぶし折りや花弁折りなどの折り方に挑戦したくなったら、<a href="crane.html">鶴</a>がおすすめです。</p>
     </section>`,
@@ -567,22 +587,23 @@ ${VIEWER}
         <tr><th>難しさ</th><td>${stars(m.level)}</td></tr>
         <tr><th>手順の数</th><td>${m.steps} 手順</td></tr>
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
-        <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>
+        <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.author ? `
+        <tr><th>考えた人</th><td>${esc(m.author)}（投稿作品）</td></tr>` : ''}
       </table>
 
       <h2>${m.name}について</h2>
 ${m.intro.map((p) => `      <p>${esc(p)}</p>`).join('\n')}
 
-      <h2>折り方のポイント</h2>
+${m.points.length ? `      <h2>折り方のポイント</h2>
       <ol class="points">
 ${m.points.map(([h, t]) => `        <li><strong>${esc(h)}</strong><p>${esc(t)}</p></li>`).join('\n')}
       </ol>
-
+` : ''}${m.faq.length ? `
       <h2>うまくいかないときは</h2>
       <dl class="faq">
 ${m.faq.map(([q, a]) => `        <dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('\n')}
       </dl>
-
+` : ''}
 ${LEGEND}
 
       <h2>ほかの作品も折ってみよう</h2>
@@ -593,6 +614,146 @@ ${others.map((o) => `        <li><a href="${o.id}.html">${o.name}の折り方</a
     </section>`,
     scripts: APP_SCRIPTS,
   });
+});
+
+// ---- 作品の投稿 -----------------------------------------------------------
+const EDITOR_SCRIPTS = APP_SCRIPTS.concat(['editor/editor']);
+page({
+  file: 'submit.html',
+  title: `作品を投稿する | ${SITE}`,
+  desc: `あなたの折り紙作品の折り方を、画面で1手ずつ作って${SITE}に投稿できます。紙が動くアニメーションで確かめてから送れます。`,
+  active: 'submit',
+  body: `    <nav class="crumbs" aria-label="現在地"><a href="index.html">トップ</a> › 作品を投稿する</nav>
+    <h1>作品を投稿する</h1>
+    <p class="lead">折り方を画面で1手ずつ作って投稿できます。図の上をクリックして折り線を決めると、紙が実際に折れるかをその場で確かめられます。投稿された作品は、管理者が確認してから掲載します。</p>
+
+    <section id="editor" class="editor">
+      <div class="ed-bar">
+        <select id="ed-sample" aria-label="見本の作品"></select>
+        <button id="ed-new" class="btn ghost">新しく作る</button>
+        <button id="ed-export" class="btn ghost">下書きを書き出す</button>
+        <label class="btn ghost">下書きを読み込む<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
+        <span class="ed-note">下書きは、このブラウザに自動で保存されます。</span>
+      </div>
+
+      <h2>1. 作品の情報</h2>
+      <div id="ed-meta" class="ed-meta">
+        <label class="ef">作品名<i>必須</i><input type="text" data-meta="model.name" maxlength="30" placeholder="例：ふうせん"></label>
+        <label class="ef">紙の色<input type="color" data-meta="model.color"></label>
+        <label class="ef">難しさ<select data-meta="model.level" data-num="1"><option value="1">★☆☆ かんたん</option><option value="2">★★☆ ふつう</option><option value="3">★★★ むずかしい</option></select></label>
+        <label class="ef">紙の形<select id="ed-paper" data-meta="model.paper"></select></label>
+        <label class="ef">はじめに上にする面<select data-meta="model.startFace"><option value="front">色の面</option><option value="back">白い面</option></select></label>
+        <label class="ef">用意するもの<input type="text" data-meta="page.paperText" maxlength="60" placeholder="例：正方形の折り紙1枚"></label>
+        <label class="ef">目安の時間<input type="text" data-meta="page.time" maxlength="20" placeholder="例：約5分"></label>
+        <label class="ef wide">作品の紹介（ひとこと）<i>必須</i><textarea data-meta="page.desc" rows="2" maxlength="120" placeholder="一覧や検索結果に出る短い紹介文"></textarea></label>
+        <label class="ef wide">作品について<textarea data-meta="page.intro" rows="4" maxlength="1200" placeholder="作品の由来や遊び方など。段落は改行で分けます"></textarea></label>
+        <label class="ef wide">できあがりのことば<input type="text" data-meta="model.finishText" maxlength="120" placeholder="例：ふうせんのできあがり！ 息を吹きこんでふくらませましょう。"></label>
+        <div class="ef wide"><span class="ef-label">折り方のポイント</span><div id="ed-points"></div><button id="ed-add-point" class="btn ghost" type="button">＋ ポイントを追加</button></div>
+        <div class="ef wide"><span class="ef-label">うまくいかないときは（よくある質問）</span><div id="ed-faq"></div><button id="ed-add-faq" class="btn ghost" type="button">＋ 質問を追加</button></div>
+        <label class="ef">投稿者名（ニックネーム・任意）<input type="text" data-meta="nickname" maxlength="40" placeholder="掲載するときに表示します"></label>
+      </div>
+
+      <h2>2. 折り方</h2>
+      <div class="ed-main">
+        <div class="ed-canvas-col">
+          <div id="ed-canvas-label" class="ed-canvas-label"></div>
+          <div class="ed-canvas-wrap">
+            <svg id="ed-canvas" aria-hidden="true"></svg>
+            <svg id="ed-over" role="img" aria-label="折り線を指定する図"></svg>
+          </div>
+          <p id="ed-tool-msg" class="ed-tool-msg"></p>
+          <label class="ed-after"><input type="checkbox" id="ed-after"> 選んだ手順を折ったあとの形を見る</label>
+        </div>
+        <div class="ed-side">
+          <ol id="ed-steps" class="ed-steps"></ol>
+          <div class="ed-addbar"><select id="ed-add-type" aria-label="追加する手順の種類"></select><button id="ed-add" class="btn">手順を追加</button></div>
+          <p id="ed-status" class="ed-status"></p>
+          <div id="ed-form" class="ed-form"></div>
+        </div>
+      </div>
+
+      <h2>3. アニメーションで確かめる</h2>
+      <p><button id="ed-preview" class="btn primary">プレビューを再生する</button> <span id="ed-preview-msg" class="ed-err"></span></p>
+${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" class="viewer" hidden>')}
+
+      <h2>4. 投稿する</h2>
+      <div class="article ed-rules">
+        <h3>投稿の決まり</h3>
+        <ul>
+          <li>投稿できるのは、ご自身が考えた作品か、昔から伝わる伝承作品の折り方です。ほかの人が考えた作品を、作者の許可なく投稿しないでください。</li>
+          <li>投稿された折り方・文章は、管理者が確認・修正したうえで、このサイトに掲載することがあります。掲載するかどうかは管理者が判断し、掲載しない理由はお知らせしません。</li>
+          <li>掲載した作品の文章・図・アニメーションは、このサイトの一部として公開します。投稿者名を入れた場合は、作品ページに表示します。</li>
+          <li>個人情報（本名・住所・連絡先など）や、人を傷つける内容は書かないでください。</li>
+        </ul>
+        <p class="note">投稿で受け取る情報については、<a href="privacy.html">プライバシーポリシー</a>をご覧ください。</p>
+      </div>
+      <label class="ed-agree"><input type="checkbox" id="ed-agree"> 投稿の決まりに同意します</label>
+      <div id="ed-turnstile" class="ed-turnstile" data-sitekey="${TURNSTILE_SITEKEY}"></div>
+      <p><button id="ed-submit" class="btn primary">この作品を投稿する</button></p>
+      <p id="ed-submit-msg" role="status"></p>
+    </section>`,
+  scripts: EDITOR_SCRIPTS,
+});
+
+// ---- 管理ページ（検索に出さない。どこからもリンクしない）--------------------
+const ADMIN_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d', 'app', 'editor/admin'];
+page({
+  file: 'admin.html',
+  title: `投稿の管理 | ${SITE}`,
+  desc: '管理者用のページです。',
+  active: 'admin',
+  noindex: true,
+  body: `    <section id="admin" class="article">
+      <h1>投稿の管理</h1>
+      <div id="adm-login" class="adm-login">
+        <label>合言葉 <input type="password" id="adm-token" autocomplete="current-password"></label>
+        <button id="adm-login-btn" class="btn">開く</button>
+      </div>
+      <p id="adm-msg" role="status"></p>
+      <div id="adm-main" hidden>
+        <div class="adm-tabs">
+          <button class="btn ghost" data-tab="pending">審査待ち</button>
+          <button class="btn ghost" data-tab="approved">採用</button>
+          <button class="btn ghost" data-tab="rejected">却下</button>
+          <button class="btn ghost" data-tab="all">すべて</button>
+          <button id="adm-logout" class="btn ghost">閉じる</button>
+        </div>
+        <table class="adm-list">
+          <thead><tr><th>受付日時</th><th>作品名</th><th>投稿者</th><th>手順</th><th>状態</th><th></th></tr></thead>
+          <tbody id="adm-rows"></tbody>
+        </table>
+
+        <div id="adm-detail" hidden>
+          <div id="adm-head"></div>
+          <div class="adm-actions">
+            <button id="adm-approve" class="btn primary">採用する</button>
+            <button id="adm-reject" class="btn">却下する</button>
+            <button id="adm-pending" class="btn ghost">審査待ちに戻す</button>
+            <button id="adm-download" class="btn ghost">データを保存（JSON）</button>
+            <button id="adm-delete" class="btn ghost">削除</button>
+            <textarea id="adm-memo" rows="2" maxlength="1000" placeholder="メモ（投稿者には見えません）"></textarea>
+            <button id="adm-save-memo" class="btn ghost">メモを保存</button>
+          </div>
+          <p class="note">採用した作品をサイトに載せるには、手元で次を実行してから、いつもどおりビルドして公開します：<br><code id="adm-import"></code></p>
+
+          <div class="adm-draft">
+            <div class="adm-draft-label">作品ページ案</div>
+            <div class="viewer-head"><h1 id="adm-title"></h1></div>
+            <p id="adm-desc" class="lead"></p>
+            <p id="adm-fold-msg" class="ed-err"></p>
+${VIEWER}
+            <table id="adm-spec" class="spec"></table>
+            <h2 id="adm-about-h"></h2>
+            <div id="adm-intro"></div>
+            <h2>折り方のポイント</h2>
+            <ol id="adm-points" class="points"></ol>
+            <h2>うまくいかないときは</h2>
+            <dl id="adm-faq" class="faq"></dl>
+          </div>
+        </div>
+      </div>
+    </section>`,
+  scripts: ADMIN_SCRIPTS,
 });
 
 // ---- このサイトについて ---------------------------------------------------
@@ -651,7 +812,18 @@ page({
       <p>当サイトでは、現在アクセス解析ツールは使用していません。導入する場合は、このページでお知らせします。</p>
 
       <h2>ブラウザに保存する情報</h2>
-      <p>アニメーションの「速さ」の設定を、次回も同じ速さで表示するために、お使いのブラウザ（localStorage）に保存しています。この情報は当サイトのサーバーには送信されません。</p>
+      <p>アニメーションの「速さ」の設定を、次回も同じ速さで表示するために、お使いのブラウザ（localStorage）に保存しています。また、<a href="submit.html">作品の投稿ページ</a>で作っている途中の作品（下書き）も、同じくお使いのブラウザに保存します。これらの情報は、投稿ボタンを押すまで当サイトのサーバーには送信されません。</p>
+
+      <h2>作品の投稿でいただく情報</h2>
+      <p><a href="submit.html">作品の投稿ページ</a>から投稿された場合、次の情報を受け取り、Cloudflare 社のサーバーに保存します。</p>
+      <ul>
+        <li>作品の折り方のデータ、作品名、紹介文などの文章</li>
+        <li>投稿者名（ニックネーム。入力された場合のみ）</li>
+        <li>受け付けた日時</li>
+      </ul>
+      <p>これらは、投稿の確認と、作品を掲載するために使います。掲載した作品のページには、投稿者名を表示します。掲載しなかった投稿は、確認後に削除することがあります。</p>
+      <p>短い時間に何度も投稿されることを防ぐため、送信元の IP アドレスを元に戻せない形（ハッシュ値）にして、10 分間だけ投稿の回数を数えます。IP アドレスそのものは保存しません。</p>
+      <p>投稿がロボットによるものでないことを確かめるため、Cloudflare 社の「Turnstile」を使うことがあります。その際、お使いのブラウザや端末の情報が Cloudflare 社に送られます。詳しくは <a href="https://www.cloudflare.com/ja-jp/privacypolicy/" target="_blank" rel="noopener">Cloudflare のプライバシーポリシー</a>をご覧ください。</p>
 
       <h2>お問い合わせでいただいた個人情報</h2>
       <p>メールや X でお問い合わせいただいた際のお名前・メールアドレスなどは、お問い合わせへの回答のためにのみ使用し、ご本人の同意なく第三者に提供することはありません（法令に基づく場合を除きます）。</p>
@@ -661,7 +833,7 @@ page({
       <p>当サイトからリンクしている外部サイトの内容については、責任を負いかねます。</p>
 
       <h2>著作権について</h2>
-      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさんは、昔から伝わる伝承作品です。</p>
+      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさんは、昔から伝わる伝承作品です。利用者から投稿された作品は、作品ページに投稿者名を記載しています。</p>
 
       <h2>改定</h2>
       <p>このポリシーは、必要に応じて予告なく改定することがあります。</p>
@@ -669,4 +841,4 @@ page({
     </section>`,
 });
 
-module.exports = { pages: WRITTEN, scripts: APP_SCRIPTS };
+module.exports = { pages: WRITTEN, scripts: Array.from(new Set(APP_SCRIPTS.concat(EDITOR_SCRIPTS, ADMIN_SCRIPTS))) };

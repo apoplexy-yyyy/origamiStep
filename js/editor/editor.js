@@ -1,0 +1,874 @@
+// 投稿エディタ：画面上で折り方を1手ずつ作り、プレビューして投稿する
+//
+// 作品データは、手書きの作品（js/models/*.js）とまったく同じ形（エンジンの手順データ）で持つ。
+// 画面のフォームは、その項目をそのまま編集する。点や線は、左の図をクリックして指定する。
+(function (O) {
+  'use strict';
+  const G = O.G;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const DRAFT_KEY = 'origami-step.draft';
+
+  // ---- 紙の形・手順の種類 ----------------------------------------------------
+  const PAPERS = {
+    square: { label: '正方形（色の面を上に、辺を水平に）', pts: [[0, 0], [1, 0], [1, 1], [0, 1]] },
+    diamond: { label: '正方形を、角を上にしたひし形に置く', pts: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]] },
+    rect: { label: '長方形（A4 などのたて長）', pts: [[0, 0], [0.7071, 0], [0.7071, 1], [0, 1]] },
+  };
+  const TYPES = {
+    fold: '折る', crease: '折りすじをつける', flip: 'うら返す', rotate: '向きを変える',
+    reverse: '中割り折り', petal: '花弁折り', sequence: '続けて行う（まとめて1手）', decorate: '顔などを描く',
+  };
+  const KIND_OPTS = [['valley', '谷折り（手前に折る）'], ['mountain', '山折り（うしろに折る）']];
+
+  // 各手順の項目。t: 種類、k: データの名前、req: 必須
+  const FOLD_ITEM = [
+    { k: 'line', t: 'line', label: '折り線', req: true },
+    { k: 'move', t: 'point', label: '動かす側の点', req: true, hint: '折り線のどちら側を動かすか。動かしたい側の紙の上をクリック' },
+    { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
+    { k: 'pick', t: 'pick', label: '重なった紙のうち、折るもの' },
+    { k: 'tag', t: 'tagname', label: 'この部分の名前（任意）', hint: '名前を付けておくと、あとの手順で「この部分だけ」を選べます' },
+    { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ動かす', adv: true },
+    { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
+  ];
+  const CREASE_ITEM = [
+    { k: 'line', t: 'line', label: '折りすじの線', req: true },
+    { k: 'move', t: 'point', label: '折って見せる側の点（任意）', hint: '指定すると、いったん折ってから戻す動きになります' },
+    { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
+    { k: 'pick', t: 'pick', label: '重なった紙のうち、すじをつけるもの' },
+    { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ', adv: true },
+    { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は除く', adv: true },
+  ];
+  const TEXT = { k: 'text', t: 'text', label: '説明文', req: true };
+  const FLIP_BEFORE = { k: 'flipBefore', t: 'bool', label: 'この手順の前に、紙をうら返す' };
+  const SCHEMA = {
+    fold: [TEXT, FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 }],
+    crease: [TEXT, FLIP_BEFORE, { k: 'folds', t: 'list', label: '折りすじ（順に付ける）', item: CREASE_ITEM, itemLabel: '折りすじ', min: 1 }],
+    flip: [TEXT],
+    rotate: [TEXT, { k: 'angle', t: 'select', label: '回す角度（時計回り）', num: true, opts: [[45, '45°'], [90, '90°'], [180, '180°'], [-45, '-45°（反時計回り）'], [-90, '-90°（反時計回り）']] }],
+    reverse: [TEXT, FLIP_BEFORE,
+      { k: 'hinge', t: 'line', label: '背の線（2枚がつながっている折り目）', req: true },
+      { k: 'line', t: 'line', label: '中割りの折り線', req: true },
+      { k: 'tip', t: 'point', label: '折りこむ先の点', req: true },
+      { k: 'side', t: 'point', label: '足（折りこむ部分）の側の点', req: true, hint: '背の線から見て、折りこむ部分がある側をクリック' },
+      { k: 'only', t: 'tags', label: '中割りする部分（名前で選ぶ）' },
+      { k: 'splitHinge', t: 'bool', label: '背の線で紙を切り分ける（頭など、背の線が紙の途中を通るとき）' },
+      { k: 'tag', t: 'tagname', label: '折りこんだ部分の名前（任意）' },
+    ],
+    petal: [TEXT, FLIP_BEFORE,
+      { k: 'hinge', t: 'line', label: '持ち上げる付け根の線', req: true },
+      { k: 'lift', t: 'point', label: '持ち上げる側の点', req: true },
+      { k: 'kites', t: 'list', label: '左右の折りすじ（先に付けておいた線）', itemLabel: '折りすじ', min: 2, max: 2,
+        item: [{ k: 'line', t: 'line', label: '折りすじ', req: true }, { k: 'out', t: 'point', label: 'ふち側の点', req: true }] },
+      { k: 'top', t: 'tags', label: '持ち上げる層（名前で選ぶ）', req: true },
+      { k: 'flaps', t: 'tags', label: 'その下で、ふちがつながっている層（名前で選ぶ）' },
+      { k: 'tag', t: 'tagname', label: '持ち上げた部分の名前（任意）' },
+    ],
+    sequence: [TEXT, FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
+    decorate: [TEXT, { k: 'marks', t: 'marks', label: '描き込み' }],
+  };
+  const NEW_STEP = {
+    fold: () => ({ type: 'fold', text: '', folds: [{ kind: 'valley' }] }),
+    crease: () => ({ type: 'crease', text: '', folds: [{ kind: 'valley' }] }),
+    flip: () => ({ type: 'flip', text: 'うら返します。' }),
+    rotate: () => ({ type: 'rotate', angle: 90, text: '向きを変えます。' }),
+    reverse: () => ({ type: 'reverse', text: '' }),
+    petal: () => ({ type: 'petal', text: '', kites: [{}, {}] }),
+    sequence: () => ({ type: 'sequence', text: '', parts: [{ type: 'flip' }, { type: 'fold', folds: [{ kind: 'valley' }] }] }),
+    decorate: () => ({ type: 'decorate', text: 'できあがり！', marks: [] }),
+  };
+
+  // ---- 作品データ（下書き）---------------------------------------------------
+  function newDoc() {
+    return {
+      model: { name: '', color: '#e05a47', level: 1, paper: 'square', startFace: 'front', finishText: '', steps: [] },
+      page: { desc: '', intro: '', paperText: '', time: '', points: [], faq: [] },
+      nickname: '',
+    };
+  }
+  function loadDraft() {
+    try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); return d && d.model && Array.isArray(d.model.steps) ? d : null; } catch (e) { return null; }
+  }
+  let saveTimer = 0;
+  function saveDraft() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(doc)); } catch (e) { /* 保存できない環境 */ } }, 300);
+  }
+
+  let doc = loadDraft() || newDoc();
+  let sel = doc.model.steps.length ? 0 : -1;   // 選んでいる手順（-1 = なし）
+  let active = null;   // 図で指定中の項目 { path, mode, pending: [] }
+  let showAfter = false;
+  let res = null;      // 組み立て結果 { m, err, errStep }
+
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const rp = (p) => [r6(p[0]), r6(p[1])];
+  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const getAt = (obj, path) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
+  function setAt(obj, path, v) {
+    let o = obj;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (o[path[i]] == null) o[path[i]] = typeof path[i + 1] === 'number' ? [] : {};
+      o = o[path[i]];
+    }
+    if (v === undefined) delete o[path[path.length - 1]];
+    else o[path[path.length - 1]] = v;
+  }
+  const samePath = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+
+  // 空の項目を取り除いて、エンジンに渡せる形にする
+  function clean(v) {
+    if (Array.isArray(v)) return v.map(clean);
+    if (v && typeof v === 'object') {
+      const o = {};
+      for (const [k, x] of Object.entries(v)) {
+        if (x === '' || x == null || x === false) continue;
+        if (Array.isArray(x) && !x.length && k !== 'marks') continue;
+        o[k] = clean(x);
+      }
+      return o;
+    }
+    return v;
+  }
+  function paperPts() { return doc.model.paper === 'custom' ? doc.model.paperPts : PAPERS[doc.model.paper].pts; }
+  // エンジンに渡す作品データ（steps は n 手目まで）
+  function toModel(n) {
+    const md = doc.model;
+    const steps = md.steps.slice(0, n == null ? md.steps.length : n).map(clean);
+    return {
+      id: 'draft', name: md.name || '（無題）', color: md.color, level: +md.level || 1, startFace: md.startFace,
+      paper: paperPts(), finishText: md.finishText || `${md.name || '作品'}のできあがり！`, steps,
+    };
+  }
+
+  // 必須の項目が埋まっているか。足りなければ理由を返す
+  function missing(obj, fields) {
+    for (const f of fields) {
+      const v = obj[f.k];
+      if (f.t === 'list') {
+        const items = v || [];
+        if (items.length < (f.min || 0)) return `${f.label}が足りません`;
+        for (const it of items) { const m = missing(it, f.item); if (m) return m; }
+      } else if (f.t === 'parts') {
+        if (!v || !v.length) return '動きを1つ以上入れてください';
+        for (const p of v) { const m = missing(p, partFields(p.type)); if (m) return m; }
+      } else if (f.req && f.k !== 'text' && !(f.k === 'move' && obj.whole) && (v == null || v === '' || (Array.isArray(v) && !v.length))) {
+        return f.t === 'line' ? `「${f.label}」を図で指定してください` : f.t === 'point' ? `「${f.label}」を図でクリックしてください` : `「${f.label}」を入れてください`;
+      }
+    }
+    return null;
+  }
+  const partFields = (type) => (SCHEMA[type] || []).filter((f) => f.k !== 'text' && f.k !== 'flipBefore');
+
+  // ---- 組み立て（エンジンで折る）---------------------------------------------
+  function compileDoc() {
+    const steps = doc.model.steps;
+    let errStep = -1, err = null;
+    for (let i = 0; i < steps.length; i++) {
+      const m = SCHEMA[steps[i].type] ? missing(steps[i], SCHEMA[steps[i].type]) : '種類がわかりません';
+      if (m) { errStep = i; err = m; break; }
+    }
+    const n = errStep >= 0 ? errStep : steps.length;
+    try {
+      res = { m: O.Engine.compileModel(toModel(n)), err, errStep };
+    } catch (e) {
+      const mm = /手順(\d+): (.*)/.exec(e.message);
+      const k = mm ? +mm[1] - 1 : 0;
+      let m = null;
+      try { m = O.Engine.compileModel(toModel(k)); } catch (e2) { m = O.Engine.compileModel(toModel(0)); }
+      res = { m, err: mm ? `折れませんでした：${mm[2]}` : e.message, errStep: k };
+    }
+  }
+
+  // 図に出す状態：選んでいる手順の前（続けて行う動きの途中なら、その前までの動きを足した状態）
+  function canvasState() {
+    const m = res.m;
+    const n = m.compiled.length;
+    if (sel < 0 || sel >= doc.model.steps.length) return { facets: m.shown[n], guides: [], label: '今の形（最後の手順のあと）' };
+    if (sel >= n) return { facets: m.shown[n], guides: [], label: `手順 ${sel + 1} を折る前（前の手順までは折れています）` };
+    if (showAfter) return { facets: m.states[sel + 1], guides: [], label: `手順 ${sel + 1} を折ったあと` };
+    let facets = m.shown[sel];
+    let guides = m.compiled[sel].guides;
+    const part = active && active.path[3] === 'parts' ? active.path[4] : -1;
+    const step = doc.model.steps[sel];
+    if (step.type === 'sequence' && part > 0) {
+      try {
+        for (let j = 0; j < part; j++) facets = O.Engine.compileStep(facets, clean(step.parts[j])).post;
+        guides = [];
+      } catch (e) { /* 前の動きが未完成 */ }
+    }
+    return { facets, guides, label: `手順 ${sel + 1} を折る前` + (part > 0 ? `（${part} 番目の動きのあと）` : '') };
+  }
+  function marksBefore() {
+    const m = res.m, marks = [];
+    const upto = showAfter ? sel + 1 : sel < 0 ? m.compiled.length : Math.min(sel, m.compiled.length);
+    for (let i = 0; i < upto && i < m.compiled.length; i++) if (m.compiled[i].marks) marks.push(...m.compiled[i].marks);
+    return marks;
+  }
+
+  // ---- 図（クリックで点・線を指定）-------------------------------------------
+  let renderer = null;
+  let snaps = [], segs = [], hover = null;
+  function contains(poly, p) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const q = poly[i], r = poly[(i + 1) % poly.length];
+      const c = (r[0] - q[0]) * (p[1] - q[1]) - (r[1] - q[1]) * (p[0] - q[0]);
+      if (Math.abs(c) < 1e-9) continue;
+      const sg = c > 0 ? 1 : -1;
+      if (!s) s = sg; else if (sg !== s) return false;
+    }
+    return true;
+  }
+  // くっつく点：紙の頂点、辺の中点、辺どうしの交点
+  function buildSnaps(facets) {
+    const pts = [];
+    const add = (p) => { if (!pts.some((q) => Math.abs(q[0] - p[0]) < 1e-5 && Math.abs(q[1] - p[1]) < 1e-5)) pts.push(rp(p)); };
+    segs = [];
+    for (const f of facets) {
+      f.pts.forEach((p, i) => {
+        const q = f.pts[(i + 1) % f.pts.length];
+        add(p);
+        add(G.lerp(p, q, 0.5));
+        if (!segs.some(([a, b]) => (G.len(G.sub(a, p)) < 1e-6 && G.len(G.sub(b, q)) < 1e-6) || (G.len(G.sub(a, q)) < 1e-6 && G.len(G.sub(b, p)) < 1e-6))) segs.push([p, q]);
+      });
+    }
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const x = segX(segs[i], segs[j]);
+      if (x) add(x);
+    }
+    snaps = pts;
+  }
+  function segX([a, b], [c, d]) {
+    const r = G.sub(b, a), s = G.sub(d, c);
+    const den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) < 1e-9) return null;
+    const w = G.sub(c, a);
+    const t = (w[0] * s[1] - w[1] * s[0]) / den, u = (w[0] * r[1] - w[1] * r[0]) / den;
+    return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6 ? G.add(a, G.mul(r, t)) : null;
+  }
+  function distSeg(p, [a, b]) {
+    const d = G.sub(b, a), L2 = G.dot(d, d) || 1;
+    const t = Math.max(0, Math.min(1, G.dot(G.sub(p, a), d) / L2));
+    return G.len(G.sub(p, G.add(a, G.mul(d, t))));
+  }
+  const reflectPt = (p, a, b) => {
+    const d = G.norm(G.sub(b, a));
+    const q = G.add(a, G.mul(d, G.dot(G.sub(p, a), d)));
+    return G.sub(G.mul(q, 2), p);
+  };
+
+  function svgPoint(e) {
+    const svg = $('#ed-over');
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return [q.x, q.y];
+  }
+  const tolUnits = (px) => renderer.vb.w * px / ($('#ed-over').getBoundingClientRect().width || 400);
+  function snapPoint(p) {
+    let best = null, bd = tolUnits(14);
+    for (const q of snaps) { const d = G.len(G.sub(p, q)); if (d < bd) { bd = d; best = q; } }
+    return best || rp(p);
+  }
+  function nearestSeg(p) {
+    let best = null, bd = tolUnits(14);
+    for (const s of segs) { const d = distSeg(p, s); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+
+  function renderCanvas() {
+    const st = canvasState();
+    $('#ed-canvas-label').textContent = st.label;
+    renderer.setColor(doc.model.color);
+    let bb = G.bbox(st.facets.map((f) => f.pts));
+    for (const g of st.guides) if (g.type === 'line') { bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
+    renderer.setTarget(bb, true);
+    renderer.render(st.facets.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0 })), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
+    buildSnaps(st.facets);
+    drawOverlay();
+  }
+
+  // 重ねて描くもの：くっつく点、指定中の手順の点・線、ポインターの位置
+  function drawOverlay() {
+    const vb = renderer.vb;
+    const svg = $('#ed-over');
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    const u = vb.w / 100;
+    const out = [];
+    const picking = !!active;
+    for (const q of snaps) out.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${u * (picking ? 0.75 : 0.45)}" fill="${picking ? '#7c3aed' : '#9a8f80'}" opacity="${picking ? 0.55 : 0.35}"/>`);
+    // 選んでいる手順の点と線
+    const step = sel >= 0 ? doc.model.steps[sel] : null;
+    if (step && !showAfter) {
+      walkGeom(step, ['model', 'steps', sel], (kind, v, path, label) => {
+        const on = active && samePath(active.path, path);
+        const col = on ? '#7c3aed' : '#0f766e';
+        if (kind === 'line') {
+          const [a, b] = v, d = G.norm(G.sub(b, a)), L = vb.w * 2;
+          out.push(`<line x1="${a[0] - d[0] * L}" y1="${a[1] - d[1] * L}" x2="${b[0] + d[0] * L}" y2="${b[1] + d[1] * L}" stroke="${col}" stroke-width="${on ? 3 : 1.6}" opacity="0.5" vector-effect="non-scaling-stroke"/>`);
+        } else {
+          out.push(`<circle cx="${v[0]}" cy="${v[1]}" r="${u * 1.4}" fill="#fff" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+          out.push(`<text x="${v[0] + u * 2}" y="${v[1] - u * 1.6}" font-size="${u * 3.2}" fill="${col}" font-weight="700">${esc(label)}</text>`);
+        }
+      });
+    }
+    if (active) {
+      for (const p of active.pending) {
+        if (Array.isArray(p[0])) out.push(`<line x1="${p[0][0]}" y1="${p[0][1]}" x2="${p[1][0]}" y2="${p[1][1]}" stroke="#7c3aed" stroke-width="5" opacity="0.6" vector-effect="non-scaling-stroke"/>`);
+        else out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${u * 1.6}" fill="#7c3aed"/>`);
+      }
+      if (hover) {
+        if (active.mode === 'e2e') out.push(`<line x1="${hover[0][0]}" y1="${hover[0][1]}" x2="${hover[1][0]}" y2="${hover[1][1]}" stroke="#7c3aed" stroke-width="4" opacity="0.4" vector-effect="non-scaling-stroke"/>`);
+        else out.push(`<circle cx="${hover[0]}" cy="${hover[1]}" r="${u * 1.8}" fill="none" stroke="#7c3aed" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+      }
+    }
+    svg.innerHTML = out.join('');
+    svg.classList.toggle('picking', picking);
+    $('#ed-tool-msg').textContent = active ? toolMessage() : '右の手順の「図で指定」を押すと、ここをクリックして点や線を決められます。';
+  }
+
+  // 手順の中の点・線の項目をすべてたどる
+  function walkGeom(obj, path, cb) {
+    const fields = path.length === 3 ? SCHEMA[obj.type] : partFields(obj.type);
+    walkFields(obj, fields || [], path, cb);
+  }
+  function walkFields(obj, fields, path, cb) {
+    for (const f of fields) {
+      const v = obj[f.k];
+      if (v == null) continue;
+      if ((f.t === 'line' || f.t === 'point') && Array.isArray(v)) cb(f.t, v, path.concat(f.k), f.label.replace(/（.*/, ''));
+      else if (f.t === 'list') v.forEach((it, i) => walkFields(it, f.item, path.concat(f.k, i), cb));
+      else if (f.t === 'parts') v.forEach((p, i) => walkFields(p, partFields(p.type), path.concat(f.k, i), cb));
+      else if (f.t === 'marks') v.forEach((mk, i) => { for (const k of ['at', 'from', 'to']) if (mk[k]) cb('point', mk[k], path.concat(f.k, i, k), ''); });
+    }
+  }
+
+  function toolMessage() {
+    const n = active.pending.length;
+    switch (active.mode) {
+      case 'point': return '点をクリックしてください（紫の点にくっつきます）。';
+      case 'two': return n === 0 ? '折り線が通る1つ目の点をクリック' : '2つ目の点をクリック';
+      case 'p2p': return n === 0 ? '動かす点（重ねるもと）をクリック' : '重ねる先の点をクリック。2点のまん中を通る折り線になります';
+      case 'e2e': return n === 0 ? '動かす辺（折りすじ）をクリック' : '重ねる先の辺をクリック。2本の辺が重なる折り線になります';
+      default: return '';
+    }
+  }
+
+  function onCanvasMove(e) {
+    if (!active) return;
+    const p = svgPoint(e);
+    hover = active.mode === 'e2e' ? nearestSeg(p) : snapPoint(p);
+    drawOverlay();
+  }
+  function onCanvasClick(e) {
+    if (!active) return;
+    const raw = svgPoint(e);
+    if (active.mode === 'e2e') {
+      const s = nearestSeg(raw);
+      if (!s) return;
+      active.pending.push([s[0], s[1], raw]);
+    } else active.pending.push(snapPoint(raw));
+    const pend = active.pending;
+    const path = active.path;
+    if (active.mode === 'point') return finishPick(path, pend[0]);
+    if (pend.length < 2) return drawOverlay();
+    let line = null, moveAt = null;
+    if (active.mode === 'two') {
+      if (G.len(G.sub(pend[0], pend[1])) < 1e-6) { pend.pop(); return drawOverlay(); }
+      line = [pend[0], pend[1]];
+    } else if (active.mode === 'p2p') {
+      const [P, Q] = pend;
+      if (G.len(G.sub(P, Q)) < 1e-6) { pend.pop(); return drawOverlay(); }
+      const M = G.lerp(P, Q, 0.5), d = G.norm(G.sub(Q, P)), n = [-d[1], d[0]];
+      line = [G.sub(M, G.mul(n, 0.5)), G.add(M, G.mul(n, 0.5))];
+      moveAt = P;
+    } else if (active.mode === 'e2e') {
+      line = bisector(pend[0], pend[1]);
+      if (!line) { pend.pop(); return drawOverlay(); }
+      moveAt = pend[0][2];
+    }
+    finishPick(path, line.map(rp), moveAt);
+  }
+  // 2本の辺を重ねる折り線（角の二等分線。平行ならまん中の線）
+  function bisector(s1, s2) {
+    const [a, b, c1] = s1, [c, d, c2] = s2;
+    const d1 = G.norm(G.sub(b, a)), d2 = G.norm(G.sub(d, c));
+    const cross = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(cross) < 1e-6) {
+      const n = [-d1[1], d1[0]];
+      const off = G.dot(G.sub(c, a), n);
+      if (Math.abs(off) < 1e-6) return null;
+      const M = G.add(a, G.mul(n, off / 2));
+      return [M, G.add(M, G.mul(d1, 0.5))];
+    }
+    const w = G.sub(c, a);
+    const t = (w[0] * d2[1] - w[1] * d2[0]) / cross;
+    const X = G.add(a, G.mul(d1, t));
+    let best = null, bd = Infinity;
+    for (const u of [G.norm(G.add(d1, d2)), G.norm(G.sub(d1, d2))]) {
+      const line = [G.sub(X, G.mul(u, 0.5)), G.add(X, G.mul(u, 0.5))];
+      const dd = G.len(G.sub(reflectPt(c1, line[0], line[1]), c2));
+      if (dd < bd) { bd = dd; best = line; }
+    }
+    return best;
+  }
+  function finishPick(path, value, moveAt) {
+    setAt(doc, path, value);
+    active = null;
+    hover = null;
+    // 折り線を決めたら、動かす側の点もそのまま決める（点を点に・辺を辺に）か、続けて指定してもらう
+    const parent = getAt(doc, path.slice(0, -1));
+    if (path[path.length - 1] === 'line' && parent && 'kind' in parent && !parent.move) {
+      const owner = getAt(doc, path.slice(0, -3));
+      if (moveAt) parent.move = rp(moveAt);
+      else if (owner && owner.type === 'fold') active = { path: path.slice(0, -1).concat('move'), mode: 'point', pending: [] };
+    }
+    refresh();
+  }
+
+  // ---- 手順の一覧とフォーム ---------------------------------------------------
+  function knownTags(beforeStep) {
+    const tags = new Set();
+    const visit = (o) => {
+      if (Array.isArray(o)) return o.forEach(visit);
+      if (!o || typeof o !== 'object') return;
+      if (typeof o.tag === 'string' && o.tag) tags.add(o.tag);
+      if (o.tagSides) Object.keys(o.tagSides).forEach((t) => tags.add(t));
+      if (o.retag) o.retag.forEach((r) => r.add && tags.add(r.add));
+      for (const v of Object.values(o)) if (v && typeof v === 'object') visit(v);
+    };
+    doc.model.steps.slice(0, beforeStep).forEach(visit);
+    return [...tags];
+  }
+
+  function renderSteps() {
+    const ol = $('#ed-steps');
+    const steps = doc.model.steps;
+    ol.innerHTML = steps.map((s, i) => {
+      const bad = res.errStep >= 0 && i >= res.errStep;
+      const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : '';
+      return `<li class="${i === sel ? 'on' : ''}${bad ? ' bad' : ''}" data-i="${i}">
+        <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(s.text || '（説明文なし）')}</span>${msg}</button>
+        <span class="ed-step-tools">
+          <button data-act="up" data-i="${i}" title="上へ" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button data-act="down" data-i="${i}" title="下へ" ${i === steps.length - 1 ? 'disabled' : ''}>↓</button>
+          <button data-act="dup" data-i="${i}" title="複製">⧉</button>
+          <button data-act="del" data-i="${i}" title="削除">✕</button>
+        </span>
+      </li>`;
+    }).join('') || '<li class="ed-empty">まだ手順がありません。下の「手順を追加」から始めましょう。</li>';
+    $('#ed-status').textContent = res.errStep >= 0
+      ? `手順 ${res.errStep + 1} を直してください：${res.err}`
+      : steps.length ? `${steps.length} 手順、すべて折れます。` : '';
+    $('#ed-status').classList.toggle('bad', res.errStep >= 0);
+  }
+
+  const P = (path) => esc(JSON.stringify(path));
+  const fmtPt = (p) => `(${r6(p[0]).toFixed(3)}, ${r6(p[1]).toFixed(3)})`;
+
+  function fieldHtml(f, obj, path, stepIndex) {
+    const p = path.concat(f.k);
+    const v = obj[f.k];
+    const on = active && samePath(active.path, p);
+    const lab = `<span class="ef-label">${esc(f.label)}${f.req ? '<i>必須</i>' : ''}</span>`;
+    const hint = f.hint ? `<small>${esc(f.hint)}</small>` : '';
+    switch (f.t) {
+      case 'text':
+        return `<label class="ef">${lab}<textarea data-path="${P(p)}" rows="2" maxlength="300">${esc(v)}</textarea>${hint}</label>`;
+      case 'tagname':
+        return `<label class="ef">${lab}<input type="text" data-path="${P(p)}" data-commit="1" value="${esc(v)}" maxlength="20">${hint}</label>`;
+      case 'bool':
+        return `<label class="ef check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
+      case 'select':
+        return `<label class="ef">${lab}<select data-path="${P(p)}" data-kind="${f.num ? 'num' : 'str'}">${f.opts.map(([val, t]) => `<option value="${val}" ${String(v) === String(val) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+      case 'point':
+        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v) : '未指定'}</span>
+          <span class="ef-btns"><button data-act="pick" data-mode="point" data-path="${P(p)}">${on ? '指定中…' : '図で指定'}</button>${v && !f.req ? `<button data-act="clear" data-path="${P(p)}">消す</button>` : ''}</span>${hint}</div>`;
+      case 'line':
+        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) : '未指定'}</span>
+          <span class="ef-btns">
+            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">2点を通る線</button>
+            <button data-act="pick" data-mode="p2p" data-path="${P(p)}" class="${on && active.mode === 'p2p' ? 'cur' : ''}">点を点に合わせる</button>
+            <button data-act="pick" data-mode="e2e" data-path="${P(p)}" class="${on && active.mode === 'e2e' ? 'cur' : ''}">辺を辺に合わせる</button>
+          </span>${hint}</div>`;
+      case 'tags': {
+        const tags = knownTags(stepIndex);
+        const cur = v || [];
+        const all = Array.from(new Set(tags.concat(cur)));
+        const body = all.length
+          ? all.map((t) => `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="tag" data-tag="${esc(t)}" ${cur.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')
+          : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>';
+        return `<div class="ef">${lab}<div class="tags">${body}</div></div>`;
+      }
+      case 'pick': {
+        const at = obj.at || obj.move;
+        const n = at ? layersAt(at) : 0;
+        const cur = v || [];
+        if (!at) return `<div class="ef">${lab}<small>「動かす側の点」を決めると、その点に重なっている紙の枚数が出ます。</small></div>`;
+        if (n <= 1) return `<div class="ef">${lab}<small>その点の紙は1枚です。</small></div>`;
+        return `<div class="ef">${lab}<div class="tags">${Array.from({ length: n }, (_, i) =>
+          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idx="${i}" ${cur.includes(i) ? 'checked' : ''}> 上から${i + 1}枚目</label>`).join('')}</div>
+          <small>何も選ばなければ、重なった紙をぜんぶ折ります（「動かす側の点」に重なっている ${n} 枚）。つながっている紙は一緒に動きます。</small></div>`;
+      }
+      case 'list': {
+        const items = v || [];
+        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
+          <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
+          ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}</div>`).join('')}
+          ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
+      }
+      case 'parts': {
+        const parts = v || [];
+        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${parts.map((pt, i) => `<div class="ef-item">
+          <div class="ef-item-head">動き ${i + 1}
+            <select data-act="parttype" data-path="${P(p.concat(i))}">${Object.keys(TYPES).filter((t) => t !== 'sequence' && t !== 'decorate').map((t) => `<option value="${t}" ${pt.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select>
+            ${parts.length > 1 ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
+          ${fieldsHtml(partFields(pt.type), pt, p.concat(i), stepIndex)}</div>`).join('')}
+          <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="part">＋ 動きを追加</button></fieldset>`;
+      }
+      case 'marks': {
+        const marks = v || [];
+        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${marks.map((mk, i) => {
+          const mp = p.concat(i);
+          const ptF = (k, label) => fieldHtml({ k, t: 'point', label, req: true }, mk, mp, stepIndex);
+          const body = mk.type === 'dot'
+            ? ptF('at', '位置') + fieldHtml({ k: 'r', t: 'select', label: '大きさ', num: true, opts: [[0.012, '小'], [0.02, '中'], [0.03, '大']] }, mk, mp, stepIndex)
+            : ptF('from', 'はじめ') + ptF('to', 'おわり') + fieldHtml({ k: 'width', t: 'select', label: '太さ', num: true, opts: [[1.5, '細い'], [2.5, 'ふつう'], [4, '太い']] }, mk, mp, stepIndex);
+          return `<div class="ef-item"><div class="ef-item-head">${mk.type === 'dot' ? '点（目・鼻など）' : '線（口・ひげなど）'} ${i + 1}<button data-act="rm" data-path="${P(mp)}">削除</button></div>
+            ${body}${fieldHtml({ k: 'color', t: 'select', label: '色', opts: [['#2b2b2b', '黒'], ['#c2410c', '赤茶'], ['#ffffff', '白']] }, mk, mp, stepIndex)}</div>`;
+        }).join('')}
+          <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="dot">＋ 点を追加</button>
+          <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="stroke">＋ 線を追加</button></fieldset>`;
+      }
+      default: return '';
+    }
+  }
+  function fieldsHtml(fields, obj, path, stepIndex) {
+    const basic = fields.filter((f) => !f.adv), adv = fields.filter((f) => f.adv);
+    return basic.map((f) => fieldHtml(f, obj, path, stepIndex)).join('') +
+      (adv.length ? `<details class="ef-adv"${adv.some((f) => obj[f.k] && obj[f.k].length) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
+  }
+
+  // 点 at に重なっている紙の枚数（同じ高さは1枚と数える）
+  function layersAt(at) {
+    const st = canvasState();
+    return new Set(st.facets.filter((f) => contains(f.pts, at)).map((f) => f.z)).size;
+  }
+
+  function renderForm() {
+    const box = $('#ed-form');
+    if (sel < 0 || sel >= doc.model.steps.length) {
+      box.innerHTML = '<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>';
+      return;
+    }
+    const step = doc.model.steps[sel];
+    const path = ['model', 'steps', sel];
+    box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
+      ${fieldsHtml(SCHEMA[step.type] || [TEXT], step, path, sel)}
+      <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
+        <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
+        <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
+        <button data-act="json">この内容にする</button><span id="ed-json-msg" class="ed-err"></span>
+      </details>`;
+  }
+
+  function renderMeta() {
+    const md = doc.model, pg = doc.page;
+    for (const el of document.querySelectorAll('#ed-meta [data-meta]')) {
+      const v = getAt(doc, el.dataset.meta.split('.'));
+      if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
+    }
+    $('#ed-paper').innerHTML = Object.entries(PAPERS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('') +
+      (md.paper === 'custom' ? '<option value="custom">見本と同じ形</option>' : '');
+    $('#ed-paper').value = md.paper;
+    const rows = (list, a, b, key) => list.map((it, i) => `<div class="ed-row">
+      <input type="text" data-meta="page.${key}.${i}.0" value="${esc(it[0])}" placeholder="${a}" maxlength="40">
+      <textarea data-meta="page.${key}.${i}.1" rows="2" placeholder="${b}" maxlength="400">${esc(it[1])}</textarea>
+      <button data-act="rmrow" data-key="${key}" data-i="${i}">削除</button></div>`).join('');
+    $('#ed-points').innerHTML = rows(pg.points, '見出し（例：角をぴったり合わせる）', '説明', 'points');
+    $('#ed-faq').innerHTML = rows(pg.faq, '質問（例：先がとがりません）', '答え', 'faq');
+  }
+
+  function refresh() {
+    syncMarks();
+    compileDoc();
+    renderSteps();
+    renderForm();
+    renderCanvas();
+    saveDraft();
+  }
+
+  // ---- 操作 -------------------------------------------------------------------
+  function onFormInput(e) {
+    const el = e.target;
+    if (!el.dataset.path || el.dataset.kind || el.tagName === 'SELECT' || el.dataset.commit) return;
+    setAt(doc, JSON.parse(el.dataset.path), el.value);
+    compileDoc();
+    renderSteps();
+    saveDraft();
+  }
+  function onFormChange(e) {
+    const el = e.target;
+    if (el.id === 'ed-json') return;
+    // 説明文などの文字は入力のたびに反映済み（ここで作り直すと、次に押したボタンが消えてしまう）
+    if ((el.tagName === 'TEXTAREA' || el.type === 'text') && !el.dataset.commit) return;
+    if (el.dataset.act === 'parttype') {
+      const path = JSON.parse(el.dataset.path);
+      const fresh = NEW_STEP[el.value]();
+      delete fresh.text;
+      setAt(doc, path, fresh);
+      active = null;
+      return refresh();
+    }
+    if (!el.dataset.path) return;
+    const path = JSON.parse(el.dataset.path);
+    const kind = el.dataset.kind;
+    if (kind === 'bool') setAt(doc, path, el.checked || undefined);
+    else if (kind === 'num') setAt(doc, path, +el.value);
+    else if (kind === 'tag' || kind === 'idx') {
+      const cur = (getAt(doc, path) || []).slice();
+      const val = kind === 'idx' ? +el.dataset.idx : el.dataset.tag;
+      const i = cur.indexOf(val);
+      if (el.checked && i < 0) cur.push(val);
+      if (!el.checked && i >= 0) cur.splice(i, 1);
+      if (kind === 'idx') cur.sort((a, b) => a - b);
+      setAt(doc, path, cur.length ? cur : undefined);
+    } else setAt(doc, path, el.value.trim() || undefined);
+    // 線の描き込みは、はじめ・おわりから path を作る
+    syncMarks();
+    refresh();
+  }
+  function syncMarks() {
+    for (const s of doc.model.steps) {
+      if (s.type !== 'decorate') continue;
+      for (const mk of s.marks || []) {
+        if (mk.type === 'path' && mk.from && mk.to) mk.d = `M${r6(mk.from[0])} ${r6(mk.from[1])} L${r6(mk.to[0])} ${r6(mk.to[1])}`;
+      }
+    }
+  }
+  function onClick(e) {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.tagName === 'SELECT') return;
+    const act = b.dataset.act;
+    const steps = doc.model.steps;
+    const i = +b.dataset.i;
+    const path = b.dataset.path ? JSON.parse(b.dataset.path) : null;
+    switch (act) {
+      case 'select': sel = i; active = null; showAfter = false; $('#ed-after').checked = false; break;
+      case 'up': [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; sel = i - 1; break;
+      case 'down': [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; sel = i + 1; break;
+      case 'dup': steps.splice(i + 1, 0, JSON.parse(JSON.stringify(steps[i]))); sel = i + 1; break;
+      case 'del':
+        if (!confirm(`手順 ${i + 1} を削除しますか？`)) return;
+        steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); active = null; break;
+      case 'pick':
+        active = active && samePath(active.path, path) && active.mode === b.dataset.mode ? null : { path, mode: b.dataset.mode, pending: [] };
+        if (active) { showAfter = false; $('#ed-after').checked = false; }
+        break;
+      case 'clear': setAt(doc, path, undefined); break;
+      case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
+      case 'add': {
+        const list = getAt(doc, path) || [];
+        const kind = b.dataset.new;
+        const item = kind === 'fold' ? { kind: 'valley' } : kind === 'part' ? NEW_STEP.fold() : kind === 'dot' ? { type: 'dot', r: 0.02 }
+          : kind === 'stroke' ? { type: 'path', width: 2.5 } : {};
+        if (kind === 'part') delete item.text;
+        list.push(item);
+        setAt(doc, path, list);
+        break;
+      }
+      case 'json': {
+        try {
+          const v = JSON.parse($('#ed-json').value);
+          if (!v || !SCHEMA[v.type]) throw new Error('type が正しくありません');
+          steps[sel] = v;
+          active = null;
+        } catch (err) { $('#ed-json-msg').textContent = 'JSON を読めませんでした：' + err.message; return; }
+        break;
+      }
+      case 'rmrow': doc.page[b.dataset.key].splice(i, 1); renderMeta(); saveDraft(); return;
+      default: return;
+    }
+    e.preventDefault();
+    refresh();
+  }
+
+  function addStep() {
+    const type = $('#ed-add-type').value;
+    const s = NEW_STEP[type]();
+    const at = sel >= 0 ? sel + 1 : doc.model.steps.length;
+    doc.model.steps.splice(at, 0, s);
+    sel = at;
+    showAfter = false;
+    $('#ed-after').checked = false;
+    // 最初に指定する線があれば、すぐ図で指定できるようにする
+    const first = type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
+    active = first ? { path: ['model', 'steps', at].concat(first), mode: 'two', pending: [] } : null;
+    refresh();
+  }
+
+  function onMeta(e) {
+    const el = e.target;
+    if (!el.dataset.meta) return;
+    const path = el.dataset.meta.split('.').map((k) => (/^\d+$/.test(k) ? +k : k));
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.num) v = +v;
+    setAt(doc, path, v);
+    if (el.id === 'ed-paper' || el.dataset.meta === 'model.startFace' || el.dataset.meta === 'model.color') refresh();
+    else saveDraft();
+  }
+
+  // ---- 見本・書き出し・読み込み ----------------------------------------------
+  function loadSample(id) {
+    const src = (O.models || []).find((m) => m.id === id);
+    if (!src) return;
+    if (doc.model.steps.length && !confirm('今の下書きを、見本の作品で置きかえますか？')) return;
+    const m = JSON.parse(JSON.stringify(src));
+    doc = newDoc();
+    Object.assign(doc.model, {
+      name: m.name + '（見本から）', color: m.color || '#e05a47', level: m.level || 1, startFace: m.startFace || 'front',
+      finishText: m.finishText || '', steps: m.steps, paper: 'custom', paperPts: m.paper || PAPERS.square.pts,
+    });
+    sel = 0; active = null;
+    renderMeta();
+    refresh();
+  }
+  function exportJson() {
+    const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (doc.model.name || 'origami') + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function importJson(file) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const d = JSON.parse(fr.result);
+        if (!d.model || !Array.isArray(d.model.steps)) throw new Error('作品データではありません');
+        doc = Object.assign(newDoc(), d);
+        doc.page = Object.assign(newDoc().page, d.page || {});
+        sel = doc.model.steps.length ? 0 : -1; active = null;
+        renderMeta();
+        refresh();
+      } catch (err) { alert('読み込めませんでした：' + err.message); }
+    };
+    fr.readAsText(file);
+  }
+
+  // ---- プレビュー・投稿 ------------------------------------------------------
+  function preview() {
+    const msg = $('#ed-preview-msg');
+    if (res.errStep >= 0) { msg.textContent = `手順 ${res.errStep + 1} がまだ折れません。直してからプレビューしてください。`; return; }
+    if (!doc.model.steps.length) { msg.textContent = '手順を1つ以上作ってください。'; return; }
+    try {
+      O.Viewer.show(toModel());
+      msg.textContent = '';
+      $('#viewer').hidden = false;
+      $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) { msg.textContent = 'プレビューできませんでした：' + err.message; }
+  }
+
+  // 投稿するデータ（管理ページ・取り込みツールもこの形を読む）
+  function payload() {
+    const pg = doc.page;
+    return {
+      model: Object.assign(toModel(), { id: undefined }),
+      page: {
+        desc: pg.desc.trim(), intro: pg.intro.split(/\n\s*\n|\n/).map((s) => s.trim()).filter(Boolean),
+        paperText: pg.paperText.trim(), time: pg.time.trim(),
+        points: pg.points.filter((r) => r[0] || r[1]), faq: pg.faq.filter((r) => r[0] || r[1]),
+      },
+      nickname: (doc.nickname || '').trim(),
+    };
+  }
+  function checkSubmit() {
+    if (!doc.model.name.trim()) return '作品名を入れてください。';
+    if (!doc.model.steps.length) return '手順を1つ以上作ってください。';
+    if (res.errStep >= 0) return `手順 ${res.errStep + 1} を直してください：${res.err}`;
+    const noText = doc.model.steps.findIndex((s) => !(s.text || '').trim());
+    if (noText >= 0) return `手順 ${noText + 1} の説明文を入れてください。`;
+    if (!doc.page.desc.trim()) return '作品の紹介（ひとこと）を入れてください。';
+    if (!$('#ed-agree').checked) return '投稿の決まりに同意してください。';
+    return null;
+  }
+  let turnstileId = null;
+  async function submit() {
+    const msg = $('#ed-submit-msg');
+    const bad = checkSubmit();
+    if (bad) { msg.textContent = bad; msg.className = 'ed-err'; return; }
+    const body = Object.assign(payload(), { agree: true });
+    if (window.turnstile && turnstileId != null) {
+      body.turnstileToken = window.turnstile.getResponse(turnstileId);
+      if (!body.turnstileToken) { msg.textContent = 'ロボットでないことの確認が終わるまでお待ちください。'; msg.className = 'ed-err'; return; }
+    }
+    const btn = $('#ed-submit');
+    btn.disabled = true;
+    msg.textContent = '送信しています…';
+    msg.className = '';
+    try {
+      const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || `送信できませんでした（${r.status}）`);
+      msg.textContent = `投稿を受け付けました（受付番号 ${j.id}）。管理者が確認してから掲載します。ありがとうございました！`;
+      msg.className = 'ed-ok';
+    } catch (err) {
+      msg.textContent = err.message + (location.protocol === 'file:' ? '（ファイルを直接開いているときは送信できません）' : '');
+      msg.className = 'ed-err';
+      btn.disabled = false;
+    }
+    if (window.turnstile && turnstileId != null) window.turnstile.reset(turnstileId);
+  }
+  function setupTurnstile() {
+    const box = $('#ed-turnstile');
+    if (!box || !box.dataset.sitekey) return;
+    window.onTurnstileLoad = () => { turnstileId = window.turnstile.render(box, { sitekey: box.dataset.sitekey }); };
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad&render=explicit';
+    s.async = true;
+    document.head.appendChild(s);
+  }
+
+  // ---- 初期化 -------------------------------------------------------------------
+  function init() {
+    if (!$('#editor')) return;
+    renderer = new O.Renderer($('#ed-canvas'), { pad: 0.12 });
+    $('#ed-add-type').innerHTML = Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    $('#ed-sample').innerHTML = '<option value="">見本の作品から始める…</option>' +
+      (O.models || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+    $('#ed-add').addEventListener('click', addStep);
+    $('#ed-sample').addEventListener('change', (e) => { loadSample(e.target.value); e.target.value = ''; });
+    $('#ed-new').addEventListener('click', () => {
+      if (!confirm('今の下書きを消して、新しく作りはじめますか？')) return;
+      doc = newDoc(); sel = -1; active = null; renderMeta(); refresh();
+    });
+    $('#ed-export').addEventListener('click', exportJson);
+    $('#ed-import').addEventListener('change', (e) => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
+    $('#ed-after').addEventListener('change', (e) => { showAfter = e.target.checked; active = null; renderForm(); renderCanvas(); });
+    $('#ed-preview').addEventListener('click', preview);
+    $('#ed-submit').addEventListener('click', submit);
+    $('#ed-add-point').addEventListener('click', () => { doc.page.points.push(['', '']); renderMeta(); });
+    $('#ed-add-faq').addEventListener('click', () => { doc.page.faq.push(['', '']); renderMeta(); });
+    const meta = $('#ed-meta');
+    meta.addEventListener('input', onMeta);
+    meta.addEventListener('change', onMeta);
+    meta.addEventListener('click', onClick);
+    const form = $('#ed-form');
+    form.addEventListener('input', onFormInput);
+    form.addEventListener('change', onFormChange);
+    form.addEventListener('click', onClick);
+    $('#ed-steps').addEventListener('click', onClick);
+    const over = $('#ed-over');
+    over.addEventListener('pointermove', onCanvasMove);
+    over.addEventListener('pointerleave', () => { hover = null; if (active) drawOverlay(); });
+    over.addEventListener('click', onCanvasClick);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active) { active = null; hover = null; renderForm(); drawOverlay(); } });
+    setupTurnstile();
+    renderMeta();
+    refresh();
+  }
+
+  O.Editor = { PAPERS, SCHEMA, clean, missing, toModelFrom: (d, n) => { const keep = doc; doc = d; try { return toModel(n); } finally { doc = keep; } } };
+  document.addEventListener('DOMContentLoaded', init);
+})(window.Origami = window.Origami || {});

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
+  <title>投稿の管理 | おりがみステップ</title>
+  <meta name="description" content="管理者用のページです。">
+  <meta property="og:title" content="投稿の管理 | おりがみステップ">
+  <meta property="og:description" content="管理者用のページです。">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="おりがみステップ">
+  <meta property="og:url" content="https://origamistep.pages.dev/admin">
+  <link rel="canonical" href="https://origamistep.pages.dev/admin">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      おりがみステップ
+    </a>
+    <span class="version">v1.1.26</span>
+    <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
+    <nav class="site-nav" aria-label="サイト内">
+      <a href="index.html">トップ</a>
+      <a href="plane.html">紙飛行機</a>
+      <a href="kabuto.html">かぶと</a>
+      <a href="dog.html">いぬの顔</a>
+      <a href="cat.html">ねこの顔</a>
+      <a href="tulip.html">チューリップ</a>
+      <a href="cup.html">コップ</a>
+      <a href="pakupaku.html">パクパク</a>
+      <a href="crane.html">鶴</a>
+      <a href="yakko.html">やっこさん</a>
+      <a href="submit.html">作品を投稿</a>
+      <a href="about.html">このサイトについて</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="admin" class="article">
+      <h1>投稿の管理</h1>
+      <div id="adm-login" class="adm-login">
+        <label>合言葉 <input type="password" id="adm-token" autocomplete="current-password"></label>
+        <button id="adm-login-btn" class="btn">開く</button>
+      </div>
+      <p id="adm-msg" role="status"></p>
+      <div id="adm-main" hidden>
+        <div class="adm-tabs">
+          <button class="btn ghost" data-tab="pending">審査待ち</button>
+          <button class="btn ghost" data-tab="approved">採用</button>
+          <button class="btn ghost" data-tab="rejected">却下</button>
+          <button class="btn ghost" data-tab="all">すべて</button>
+          <button id="adm-logout" class="btn ghost">閉じる</button>
+        </div>
+        <table class="adm-list">
+          <thead><tr><th>受付日時</th><th>作品名</th><th>投稿者</th><th>手順</th><th>状態</th><th></th></tr></thead>
+          <tbody id="adm-rows"></tbody>
+        </table>
+
+        <div id="adm-detail" hidden>
+          <div id="adm-head"></div>
+          <div class="adm-actions">
+            <button id="adm-approve" class="btn primary">採用する</button>
+            <button id="adm-reject" class="btn">却下する</button>
+            <button id="adm-pending" class="btn ghost">審査待ちに戻す</button>
+            <button id="adm-download" class="btn ghost">データを保存（JSON）</button>
+            <button id="adm-delete" class="btn ghost">削除</button>
+            <textarea id="adm-memo" rows="2" maxlength="1000" placeholder="メモ（投稿者には見えません）"></textarea>
+            <button id="adm-save-memo" class="btn ghost">メモを保存</button>
+          </div>
+          <p class="note">採用した作品をサイトに載せるには、手元で次を実行してから、いつもどおりビルドして公開します：<br><code id="adm-import"></code></p>
+
+          <div class="adm-draft">
+            <div class="adm-draft-label">作品ページ案</div>
+            <div class="viewer-head"><h1 id="adm-title"></h1></div>
+            <p id="adm-desc" class="lead"></p>
+            <p id="adm-fold-msg" class="ed-err"></p>
+    <section id="viewer" class="viewer">
+      <div class="viewer-body">
+        <div class="stage-wrap">
+          <svg id="stage" role="img" aria-label="折り紙の図"></svg>
+          <div id="complete" class="complete" hidden>
+            <div class="complete-text">できあがり！</div>
+            <button id="btn-again" class="btn">もう一度はじめから再生</button>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="step-head">
+            <span id="step-count" class="step-count"></span>
+            <span id="step-kind" class="chip"></span>
+          </div>
+          <p id="step-text" class="step-text"></p>
+          <div class="controls">
+            <button id="btn-prev" class="btn" title="前の手順（←）">◀ 戻る</button>
+            <button id="btn-next" class="btn primary" title="次の手順を折る（→）">折る ▶</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-replay" class="btn ghost" title="今の手順をもう一度（R）">↺ もう一度</button>
+            <button id="btn-auto" class="btn ghost" title="自動再生（スペース）">▶▶ 自動再生</button>
+            <button id="btn-restart" class="btn ghost" title="最初の状態へ">⏮ 最初から</button>
+          </div>
+          <div class="speed">
+            <span>速さ</span>
+            <label><input type="radio" name="speed" value="slowest"> とてもゆっくり</label>
+            <label><input type="radio" name="speed" value="slow"> ゆっくり</label>
+            <label><input type="radio" name="speed" value="normal" checked> ふつう</label>
+            <label><input type="radio" name="speed" value="fast"> はやい</label>
+            <label><input type="radio" name="speed" value="fastest"> とてもはやい</label>
+          </div>
+          <div id="progress" class="progress" aria-label="手順の進み具合"></div>
+          <div id="debug" class="debug" hidden></div>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度</p>
+        </aside>
+      </div>
+    </section>
+            <table id="adm-spec" class="spec"></table>
+            <h2 id="adm-about-h"></h2>
+            <div id="adm-intro"></div>
+            <h2>折り方のポイント</h2>
+            <ol id="adm-points" class="points"></ol>
+            <h2>うまくいかないときは</h2>
+            <dl id="adm-faq" class="faq"></dl>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>ご感想・お問い合わせ</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform?usp=pp_url&amp;entry.1060293604=https%3A%2F%2Forigamistep.pages.dev%2Fadmin" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>匿名フォーム</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="フッター">
+        <a href="index.html">トップ</a>
+        <a href="plane.html">紙飛行機の折り方</a>
+        <a href="kabuto.html">かぶとの折り方</a>
+        <a href="dog.html">いぬの顔の折り方</a>
+        <a href="cat.html">ねこの顔の折り方</a>
+        <a href="tulip.html">チューリップの折り方</a>
+        <a href="cup.html">コップの折り方</a>
+        <a href="pakupaku.html">パクパクの折り方</a>
+        <a href="crane.html">鶴の折り方</a>
+        <a href="yakko.html">やっこさんの折り方</a>
+        <a href="submit.html">作品を投稿する</a>
+        <a href="about.html">このサイトについて</a>
+        <a href="contact.html">お問い合わせ</a>
+        <a href="privacy.html">プライバシーポリシー・免責事項</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 おりがみステップ</p>
+  </footer>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/rigid.js"></script>
+  <script src="js/fold-engine.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/view3d.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/editor/admin.js"></script>
+</body>
+</html>

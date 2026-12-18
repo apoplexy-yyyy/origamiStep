@@ -21,7 +21,8 @@ const copy = (rel) => {
 for (const f of pages) copy(f);
 copy('ads.txt');
 copy('icon.svg');
+copy('_headers');
 fs.cpSync(path.join(root, 'css'), path.join(dist, 'css'), { recursive: true });
 for (const s of scripts) copy(`js/${s}.js`);
 
-console.log(`dist/ に ${pages.length} ページ、${scripts.length} 個のスクリプト、css/、ads.txt、icon.svg をまとめました`);
+console.log(`dist/ に ${pages.length} ページ、${scripts.length} 個のスクリプト、css/、ads.txt、icon.svg、_headers をまとめました`);
