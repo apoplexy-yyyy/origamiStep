@@ -144,7 +144,7 @@
   }
 
   let doc = loadDraft() || newDoc();
-  let sel = doc.model.steps.length ? 0 : -1;   // 選んでいる手順（-1 = なし）
+  let sel = doc.model.steps.length - 1;   // 選んでいる手順（-1 = なし）。開き直したら、最後の手順から続ける
   let active = null;   // 図で指定中の項目 { path, mode, pending: [] }
   let showAfter = false;
   let res = null;      // 組み立て結果 { m, err, errStep }
@@ -488,6 +488,17 @@
     return [...tags];
   }
 
+  // 選んでいる手順が変わったら、一覧の中で見える位置までスクロールする（ページは動かさない）
+  let shownSel = -1;
+  function revealStep(ol) {
+    if (sel === shownSel) return;
+    shownSel = sel;
+    const li = ol.children[sel];
+    if (!li || sel < 0) return;
+    const o = ol.getBoundingClientRect(), r = li.getBoundingClientRect();
+    if (r.top < o.top) ol.scrollTop -= o.top - r.top;
+    else if (r.bottom > o.bottom) ol.scrollTop += r.bottom - o.bottom;
+  }
   function renderSteps() {
     const ol = $('#ed-steps');
     const steps = doc.model.steps;
@@ -504,6 +515,7 @@
         </span>
       </li>`;
     }).join('') || '<li class="ed-empty">まだ手順がありません。下の「手順を追加」から始めましょう。</li>';
+    revealStep(ol);
     $('#ed-status').textContent = res.errStep >= 0
       ? `手順 ${res.errStep + 1} を直してください：${res.err}`
       : steps.length ? `${steps.length} 手順、すべて折れます。` : '';
@@ -819,7 +831,7 @@
         const d = JSON.parse(fr.result);
         if (!d.model || !Array.isArray(d.model.steps)) throw new Error('作品データではありません');
         doc = { model: Object.assign(newDoc().model, d.model) };
-        sel = doc.model.steps.length ? 0 : -1; active = null;
+        sel = doc.model.steps.length - 1; active = null;
         renderMeta();
         refresh();
       } catch (err) { alert('読み込めませんでした：' + err.message); }
