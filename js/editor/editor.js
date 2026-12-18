@@ -32,7 +32,7 @@
   ];
   const CREASE_ITEM = [
     { k: 'line', t: 'line', label: '折りすじの線', req: true },
-    { k: 'move', t: 'point', label: '折って見せる側の点（任意）', hint: '指定すると、いったん折ってから戻す動きになります' },
+    { k: 'move', t: 'point', label: '折る側の点（任意）', hint: '指定しなければ、折り線で分けた短い側を折って戻します' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
     { k: 'pick', t: 'pick', label: '重なった紙のうち、すじをつけるもの' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ', adv: true },

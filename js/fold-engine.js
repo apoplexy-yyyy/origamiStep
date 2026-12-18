@@ -302,8 +302,26 @@
   }
 
   // ---- crease（折って戻す）--------------------------------------------------
+  // 折りすじで move がないとき：折り線から遠いほうの角までの距離が短い側を、折って戻す側にする
+  // （線が紙のふちにあって片側に紙がなければ、線だけを付ける）
+  function autoCreaseMove(facets, sf) {
+    const [a, b] = sf.line;
+    let pos = null, neg = null;
+    for (const f of facets) for (const p of f.pts) {
+      const d = G.side(p, a, b);
+      if (d > 1e-6 && (!pos || d > pos.d)) pos = { d, p };
+      if (d < -1e-6 && (!neg || -d > neg.d)) neg = { d: -d, p };
+    }
+    if (!pos || !neg) return null;
+    return (pos.d <= neg.d + 1e-9 ? pos : neg).p;
+  }
+
   function compileCrease(facets, step) {
-    const subs = step.folds || [step];
+    const subs = (step.folds || [step]).map((sf) => {
+      if (sf.move) return sf;
+      const move = autoCreaseMove(facets, sf);
+      return move ? Object.assign({}, sf, { move }) : sf;
+    });
     let work = facets.map(clone);
     markPicks(work, subs);
     subs.forEach((sf, k) => {
