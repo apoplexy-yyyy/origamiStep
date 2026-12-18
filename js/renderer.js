@@ -32,7 +32,6 @@
       this.color = '#e05a47';
       this.vb = null;
       this.vbTarget = null;
-      this.fid = 'pshadow' + (++Renderer.count);
       svg.setAttribute('xmlns', NS);
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     }
@@ -64,13 +63,16 @@
       this.svg.setAttribute('viewBox', `${fmt(vb.x)} ${fmt(vb.y)} ${fmt(vb.w)} ${fmt(vb.h)}`);
       const u = vb.w / 100; // 画面幅の1%
       const out = [];
-      if (this.opts.shadow) {
-        out.push(`<defs><filter id="${this.fid}" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="${fmt(u * 0.6)}" stdDeviation="${fmt(u * 0.9)}" flood-color="#5a4630" flood-opacity="0.22"/>
-        </filter></defs>`);
-      }
       const sorted = items.map((it, i) => [it, i]).sort((a, b) => a[0].z - b[0].z || a[1] - b[1]).map((x) => x[0]);
-      out.push(`<g ${this.opts.shadow ? `filter="url(#${this.fid})"` : ''}>`);
+      // 影：紙の形を少し下にずらして薄く塗る（SVG のフィルターは使わない。iPhone の Safari では、
+      // この図のように小さな座標を大きく拡大した SVG にフィルターをかけると、紙が消えてしまうため）
+      if (this.opts.shadow) {
+        const shape = sorted.map((it) => `<path d="${pathOf(it.pts)}"/>`).join('');
+        for (const [dy, op] of [[u * 1.1, 0.07], [u * 0.55, 0.12]]) {
+          out.push(`<g fill="#5a4630" opacity="${op}" transform="translate(0 ${fmt(dy)})">${shape}</g>`);
+        }
+      }
+      out.push('<g>');
       for (const it of sorted) {
         const base = it.face === 'front' ? this.color : BACK;
         // hole: 袋の口などのすき間（紙の色をぐっと暗くして、奥が見えないように描く）
@@ -163,6 +165,5 @@
     }
   }
 
-  Renderer.count = 0;
   O.Renderer = Renderer;
 })(window.Origami = window.Origami || {});
