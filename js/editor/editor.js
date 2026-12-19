@@ -470,6 +470,7 @@
       if (moveAt) parent.move = rp(moveAt);
       else if (owner && owner.type === 'fold') active = { path: path.slice(0, -1).concat('move'), mode: 'point', pending: [] };
     }
+    matchPick(path.slice(0, -1));
     refresh();
   }
 
@@ -567,14 +568,16 @@
         if (!n) return `<div class="ef">${lab}<small>「動かす側の点」が紙の上にありません。</small></div>`;
         const groups = layerGroups(obj.line, at, n);
         const name = (g) => (n === 1 ? 'この点の紙' : g.length === n ? `この点の ${n} 枚ぜんぶ` : '上から' + groupName(g));
-        return `<div class="ef">${lab}<div class="tags">${groups.map((g) =>
+        // 分けて選べるときも、「ぜんぶ」を先頭に出す（左右で同じように選べるように）
+        const choices = groups.length > 1 ? [Array.from({ length: n }, (_, i) => i)].concat(groups) : groups;
+        return `<div class="ef">${lab}<div class="tags">${choices.map((g) =>
           `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idxs="${g.join(',')}" ${g.every((i) => cur.includes(i)) ? 'checked' : ''}> ${name(g)}</label>`).join('')}</div>
           <small>何も選ばなければ、折り線のその側にある紙をぜんぶ折ります。選ぶと、「動かす側の点」で選んだ紙と、それにつながっている部分だけを折り、離れている部分（上にのっている三角など）は折りません。${groups.length > 1 ? '折る側でくっついている紙は、ひとまとめで選びます。' : ''}</small></div>`;
       }
       case 'list': {
         const items = v || [];
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
-          <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
+          <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${f.k === 'folds' && mirrorFold(p.concat(i)) ? `<button data-act="mirror" data-path="${P(p.concat(i))}">左右反対側にも追加</button>` : ''}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
           ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}</div>`).join('')}
           ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' || f.k === 'creases' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
       }
@@ -621,6 +624,43 @@
     const k = g.map((i) => i + 1);
     const seq = k.every((x, i) => i === 0 || x === k[i - 1] + 1);
     return (k.length === 1 ? k[0] : seq ? `${k[0]}〜${k[k.length - 1]}` : k.join('・')) + '枚目';
+  }
+  const layerCount = (facets, at) => new Set(facets.filter((f) => contains(f.pts, at)).map((f) => f.z)).size;
+  // 折り path を、紙のまん中の縦線で左右反対にしたもの。線が未指定・左右対称・もう追加ずみなら null
+  function mirrorFold(path) {
+    const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
+    if (!it || !it.line || it.chain || it.clip || it.whole) return null;
+    let facets = null;
+    try { facets = facetsBefore(path); } catch (e) { return null; }
+    if (!facets) return null;
+    const bb = G.bbox(facets.map((f) => f.pts)), w = bb.x0 + bb.x1;
+    const mir = (p) => [Math.round((w - p[0]) * 1e12) / 1e12, p[1]];
+    const line = it.line.map(mir);
+    const same = (a, b) => [0, 1].every((k) => Math.abs(G.side(a[k], b[0], b[1])) < 1e-3);
+    if (list.some((x) => x.line && same(line, x.line))) return null;
+    const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
+    if (it.at) out.at = mir(it.at);
+    if (it.move) out.move = mir(it.move);
+    const at = out.at || out.move;
+    if (it.pick && at) {
+      const n = layerCount(facets, at), all = Array.from({ length: n }, (_, i) => i);
+      if (!n) delete out.pick;
+      else if (n !== layerCount(facets, it.at || it.move)) out.pick = all;
+      else {
+        // くっついている紙の分かれ方は左右で違うことがあるので、まとまりごとに選び直す
+        const g = O.Engine.pickGroups(facets, line, at) || [all];
+        out.pick = [].concat(...g.filter((x) => x.some((i) => it.pick.includes(i)))).sort((a, b) => a - b);
+      }
+    }
+    return out;
+  }
+  // 同時に折るほかの折りで紙をしぼっているのに、こちらが未指定だと、こちらだけ上の紙まで折れてしまう。
+  // 折り線と点が決まったら、その点の紙ぜんぶを選んでおく
+  function matchPick(path) {
+    const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
+    if (!it || !Array.isArray(list) || path[path.length - 2] !== 'folds' || it.pick || it.only || !it.line || !it.move) return;
+    if (!list.some((x) => x !== it && x.pick && x.pick.length)) return;
+    try { const n = layerCount(facetsBefore(path), it.at || it.move); if (n) it.pick = Array.from({ length: n }, (_, i) => i); } catch (e) { /* 前の手順が未完成 */ }
   }
   // 点 at に重なっている紙の枚数（同じ高さは1枚と数える）
   function layersAt(at) {
@@ -713,6 +753,11 @@
       }
       if (kind === 'idx') cur.sort((a, b) => a - b);
       setAt(doc, path, cur.length ? cur : undefined);
+      // 同時に折るほかの折りが未指定なら、そちらも「点の紙だけ」にそろえる
+      if (kind === 'idx' && el.checked) {
+        const folds = path.slice(0, -2);
+        (getAt(doc, folds) || []).forEach((_, i) => matchPick(folds.concat(i)));
+      }
     } else setAt(doc, path, el.value.trim() || undefined);
     // 線の描き込みは、はじめ・おわりから path を作る
     syncMarks();
@@ -746,6 +791,7 @@
         if (active) { showAfter = false; $('#ed-after').checked = false; }
         break;
       case 'clear': setAt(doc, path, undefined); break;
+      case 'mirror': { const m = mirrorFold(path); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
       case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
       case 'add': {

@@ -318,7 +318,15 @@
       work = next;
       if (!sf.whole) {
         const lines = [sf.line].concat((sf.clip || []).map((c) => c.line));
-        work = pullConnected(work, (f) => f.claim === k, (f) => f.claim < 0 && !subs.some((s2) => selects(f, s2)),
+        // ほかの小手順が動かす部分は引っぱらない。ただし、選ばれていても、その小手順の動く側と
+        // こちらの動く側が重ならなければ引っぱる（左右を同時に折るときに、左右が別々に決まるように）
+        const takes = (f, s2) => {
+          if (!selects(f, s2)) return false;
+          if (s2 === sf || s2.whole) return true;
+          const { mv } = halves(f, a, b, sign);
+          return !mv || !!halves(mv, s2.line[0], s2.line[1], Math.sign(G.side(s2.move, s2.line[0], s2.line[1]))).mv;
+        };
+        work = pullConnected(work, (f) => f.claim === k, (f) => f.claim < 0 && !subs.some((s2) => takes(f, s2)),
           a, b, sign, lines, (f) => { f.claim = k; });
       }
     });
@@ -363,8 +371,76 @@
       }
     });
 
+    if (subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
+
     const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
+  }
+
+  // 2つの凸多角形が、面積をもって重なっているか
+  function overlaps(P, Q) {
+    let out = P;
+    const c = G.centroid(Q);
+    for (let i = 0; i < Q.length && out.length >= 3; i++) {
+      const a = Q[i], b = Q[(i + 1) % Q.length];
+      if (G.len(G.sub(b, a)) < 1e-9) continue;
+      out = G.clip(out, a, b, Math.sign(G.side(c, a, b)) || 1);
+    }
+    return out.length >= 3 && Math.abs(G.area(out)) > 1e-6;
+  }
+  // pick で一部の層だけを折るとき、折らない層が上（山折りなら下）にのっていたら、それをめくって
+  // 折ってから戻したことになる。折った部分は、その層の下へ入れる。
+  //   cover: 折る部分の上にのっていて、動かない層
+  // 重なり順は面ごとの前後の条件（重なる組だけ）から決め直す。条件が食い違えば、元の決め方のまま
+  function tuckUnder(pieces, subs) {
+    const n = pieces.length;
+    const cover = new Map();   // 小手順の番号 → その上にのっている面
+    const js = joints(pieces).filter((q) => q.flat && !pieces[q.i].moved && !pieces[q.j].moved);
+    subs.forEach((sf, k) => {
+      if (!sf.pick || sf.zBelow || sf.zAbove || typeof sf.z === 'number' || sf.chain) return;
+      const dir = (sf.kind || 'valley') === 'mountain' ? -1 : 1;
+      const mine = pieces.filter((p) => p.moved && p.sub === k);
+      const hit = [];
+      pieces.forEach((u, i) => {
+        if (u.moved) return;
+        const rel = mine.filter((p) => overlaps(p.pts, u.pts)).map((p) => Math.sign(u.zStart - p.zStart) * dir);
+        if (rel.length && rel.every((r) => r > 0)) hit.push(i);
+      });
+      if (hit.length) cover.set(k, spread(js, hit, () => true));
+    });
+    if (!cover.size) return;
+    const end = pieces.map((p) => p.pts.map((q) => applyOps(q, p.ops, 1)));
+    const dirOf = (p) => (p.kind === 'mountain' ? -1 : 1);
+    // i が j より上なら正。late: 折り終わりの順（動く面どうしは逆順になっている）
+    const above = (i, j, late) => {
+      const A = pieces[i], B = pieces[j];
+      if (A.moved === B.moved) return A.moved && (late || A.sub !== B.sub) ? A.zEnd - B.zEnd : A.zStart - B.zStart;
+      const [m, u, sg] = A.moved ? [A, j, 1] : [B, i, -1];
+      const c = cover.get(m.sub);
+      return sg * dirOf(m) * (c && c.has(u) ? -1 : 1);
+    };
+    const order = (late) => {
+      const up = pieces.map(() => []), deg = new Array(n).fill(0);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        if (!overlaps(end[i], end[j]) && (late || !overlaps(pieces[i].pts, pieces[j].pts))) continue;
+        const r = above(i, j, late);
+        if (!r) continue;
+        const [lo, hi] = r > 0 ? [j, i] : [i, j];
+        up[lo].push(hi); deg[hi]++;
+      }
+      const rank = new Array(n), left = new Set(pieces.map((_, i) => i));
+      for (let r = 0; r < n; r++) {
+        let best = -1;
+        for (const i of left) if (!deg[i] && (best < 0 || pieces[i].zEnd < pieces[best].zEnd)) best = i;
+        if (best < 0) return null;
+        rank[best] = r; left.delete(best);
+        for (const j of up[best]) deg[j]--;
+      }
+      return rank;
+    };
+    const A = order(false), B = order(true);
+    if (!A || !B) return;
+    pieces.forEach((p, i) => { p.zHold = A[i]; p.zEnd = B[i]; });
   }
 
   // 折り線（実際に折れる範囲）と矢印を求める
@@ -1263,7 +1339,9 @@
     }
     const e = ease(t);
     return cstep.pieces.map((pc) => {
-      if (!pc.moved) return { pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 };
+      // zHold: 折る部分が、動かない層の下をくぐるとき（tuckUnder）の、折っている前半の重なり順
+      const hold = pc.zHold != null ? (e <= 0.5 ? pc.zHold : pc.zEnd) : null;
+      if (!pc.moved) return { pts: pc.pts, face: pc.face, z: hold != null ? hold : pc.zStart, shade: 0 };
       const flips = reflectCount(pc.ops) % 2 === 1 && e > 0.5;
       let pts;
       if (cstep.via) {
@@ -1287,6 +1365,7 @@
       // 谷折りは前半から手前（zLift）、山折り・裏返しは前半は元の高さ
       let z = pc.zEnd;
       if (e <= 0.5) z = cstep.via ? 1000 + pc.zStart : pc.kind === 'valley' && pc.zLift != null ? pc.zLift : pc.zStart;
+      if (hold != null) z = hold;
       return {
         pts,
         face: flips ? flipFace(pc.face) : pc.face,
