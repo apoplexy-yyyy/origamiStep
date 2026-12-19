@@ -414,7 +414,10 @@
     requestAnimationFrame(tick);
   }
 
+  let started = false;
   function init() {
+    if (started) return;
+    started = true;
     if ($('#model-list')) buildList();
     if ($('#hero-anim')) startHeroAnim($('#hero-anim'));
     const fixed = document.body.dataset.model;
@@ -464,5 +467,7 @@
       return m;
     },
   };
+  // 広告の読み込みが遅くても待たずに動かせるよう、広告のあるページではビューアのすぐあとで呼ぶ
+  O.start = init;
   document.addEventListener('DOMContentLoaded', init);
 })(window.Origami = window.Origami || {});

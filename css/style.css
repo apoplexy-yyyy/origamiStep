@@ -224,6 +224,14 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
   .article { padding: 4px 16px 20px; }
   .footer-nav { grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 }
+/* ---- 広告 ---- 高さを先に取って、あとから出ても本文が動かないようにする */
+.ad { margin: 36px auto; text-align: center; overflow: hidden; }
+.ad-label { display: block; font-size: 11px; line-height: 18px; color: var(--muted); }
+.ad-top { min-height: 108px; }
+.ad-bottom { min-height: 268px; }
+.ad-phone .ad-top { min-height: 68px; }
+.ad-phone .site-footer { padding-bottom: 76px; }   /* 下に固定する広告のぶん */
+@media (max-width: 799.98px) { html:not(.ad-phone) .ad-top { display: none; } }
 .version { font-size: 12px; color: var(--muted); background: #eee6d8; border-radius: 999px; padding: 1px 9px; margin-left: -8px; white-space: nowrap; }
 
 /* ---- 投稿エディタ ---- */

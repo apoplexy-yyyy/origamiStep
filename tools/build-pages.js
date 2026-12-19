@@ -408,7 +408,38 @@ function shareButton(text, file) {
   return `<a class="share-x" href="https://x.com/intent/post?${esc(q)}" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> でシェア</a>`;
 }
 
-function page({ file, title, desc, active, body, model, scripts, noindex }) {
+// ---- 広告（忍者AdMax）-----------------------------------------------------
+// タグは document.write で書かれるので、ページの読み込み中にその場で出す。スマホ用のタグは、
+// 忍者AdMax側がスマホのブラウザにだけ返すので、こちらも同じ見分け方（UA）でどちらを出すか決める
+const AD_TAGS = {
+  pcTop: '865b76d52f78063127dd8d155e38385e',      // PC インライン 728x90
+  pcBottom: 'bd3b7e25e98db542474f3c696ab81ca7',   // PC インライン 300x250
+  spTop: '206712531a09879f26ad5c4ca3b0cd42',      // スマホ インライン 320x50
+  spBottom: 'd2a808da2367a996cd8bb7e404be35c6',   // スマホ インライン 300x250
+  spOverlay: 'c3dc803bf1bb041bd649a179b5acfaa0',  // スマホ 固定 オーバーレイ 320x50
+};
+// 728px の枠が入らない幅の PC では、上の枠を出さない（css の .ad-top も同じ幅で切りかえる）
+const AD_HEAD = `
+  <script>
+    var adPhone = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
+    if (adPhone) document.documentElement.className = 'ad-phone';
+    function adTag(pc, sp, minWidth) {
+      var id = adPhone ? sp : innerWidth >= (minWidth || 0) ? pc : '';
+      if (id) document.write('<script src="https://adm.shinobi.jp/s/' + id + '"><\\/script>');
+    }
+  </script>`;
+const adSlot = (name, args) => `    <div class="ad ${name}"><span class="ad-label">広告</span><script>adTag(${args})</script></div>`;
+const AD_TOP = adSlot('ad-top', `'${AD_TAGS.pcTop}', '${AD_TAGS.spTop}', 800`);
+const AD_BOTTOM = adSlot('ad-bottom', `'${AD_TAGS.pcBottom}', '${AD_TAGS.spBottom}'`);
+const AD_OVERLAY = `<script>adTag('', '${AD_TAGS.spOverlay}')</script>`;
+const scriptTags = (list) => list.map((s) => `  <script src="js/${s}.js"></script>`).join('\n');
+// 上の枠：先に折り図のスクリプトを動かしてから広告を読む（広告が遅くても折り図は使える）
+const adTopAfterApp = (list) => `${scriptTags(list)}
+  <script>Origami.start();</script>
+
+${AD_TOP}`;
+
+function page({ file, title, desc, active, body, model, scripts, noindex, ads }) {
   const html = `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -425,18 +456,18 @@ function page({ file, title, desc, active, body, model, scripts, noindex }) {
   <link rel="canonical" href="${pageUrl(file)}">${noindex ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css">${ads ? AD_HEAD : ''}
 </head>
 <body${model ? ` data-model="${model}"` : ''}>
 ${header(active)}
 
   <main>
-${body}
+${body}${ads ? '\n\n' + AD_BOTTOM : ''}
   </main>
 
 ${footer(file)}
 
-${(scripts || []).map((s) => `  <script src="js/${s}.js"></script>`).join('\n')}
+${ads ? AD_OVERLAY : scriptTags(scripts || [])}
 </body>
 </html>
 `;
@@ -534,6 +565,8 @@ ${MODELS.map((m) => `        <a class="card" href="${m.id}.html" data-model="${m
 ${LEGEND}
     </section>
 
+${adTopAfterApp(APP_SCRIPTS)}
+
     <section class="article">
       <h2>このサイトの使い方</h2>
       <ol class="howto">
@@ -562,7 +595,7 @@ ${BASIC.map(([k, v]) => `        <dt>${k}</dt><dd>${v}</dd>`).join('\n')}
       <h2>はじめての方へのおすすめ</h2>
       <p>折り紙がはじめての方は、手順の少ない<a href="tulip.html">チューリップ</a>や<a href="dog.html">いぬの顔</a>、<a href="cat.html">ねこの顔</a>、<a href="plane.html">紙飛行機</a>から始めてみましょう。三角に折る・ふちを線に合わせる、という基本になれたら<a href="cup.html">コップ</a>や<a href="kabuto.html">かぶと</a>へ。つぶし折りや花弁折りなどの折り方に挑戦したくなったら、<a href="crane.html">鶴</a>がおすすめです。</p>
     </section>`,
-  scripts: APP_SCRIPTS,
+  ads: true,
 });
 
 // ---- 作品ページ -----------------------------------------------------------
@@ -582,6 +615,8 @@ MODELS.forEach((m, i) => {
     <p class="lead">${esc(m.desc)}</p>
 
 ${VIEWER}
+
+${adTopAfterApp(APP_SCRIPTS)}
 
     <section class="article">
       <table class="spec">
@@ -613,7 +648,7 @@ ${others.map((o) => `        <li><a href="${o.id}.html">${o.name}の折り方</a
       </ul>
       <p class="share-row">${shareButton(`${m.name}の折り方を、紙が動くアニメーションで1手ずつ｜${SITE}`, `${m.id}.html`)}</p>
     </section>`,
-    scripts: APP_SCRIPTS,
+    ads: true,
   });
 });
 
@@ -789,7 +824,8 @@ page({
       <h1>プライバシーポリシー・免責事項</h1>
 
       <h2>広告の配信について</h2>
-      <p>当サイトでは、第三者配信の広告サービス「Google アドセンス」を利用しています（利用を予定している場合を含みます）。広告配信事業者は、ユーザーの興味に応じた広告を表示するために Cookie（クッキー）を使用することがあります。Cookie を使用することで、当サイトや他のサイトへの過去のアクセス情報に基づいて広告を配信できます。</p>
+      <p>当サイトでは、第三者配信の広告サービス「忍者AdMax」（忍者ツールズ株式会社）と「Google アドセンス」を利用しています（利用を予定している場合を含みます）。広告配信事業者は、ユーザーの興味に応じた広告を表示するために Cookie（クッキー）を使用することがあります。Cookie を使用することで、当サイトや他のサイトへの過去のアクセス情報に基づいて広告を配信できます。</p>
+      <p>「忍者AdMax」では、広告を配信するために、Cookie やブラウザの保存領域（localStorage）に識別用の番号を保存し、ご覧のページの URL などの情報とあわせて、忍者ツールズ株式会社と、その提携する広告配信事業者へ送ることがあります。情報の使い方と、Cookie などを止める方法は、<a href="https://corp.ninja.co.jp/isplaw/privacy/cookie/" target="_blank" rel="noopener">忍者ツールズ株式会社の案内（Cookie その他の技術の利用について）</a>をご覧ください。</p>
       <p>Google が Cookie を使用することにより、当サイトや他のサイトへのアクセス情報に基づいて、ユーザーに広告を配信することがあります。パーソナライズ広告は、<a href="https://adssettings.google.com/" target="_blank" rel="noopener">Google の広告設定</a>で無効にできます。また、<a href="https://www.aboutads.info/" target="_blank" rel="noopener">www.aboutads.info</a> にアクセスすれば、第三者配信事業者による Cookie の使用を無効にできます。</p>
       <p>Google による広告での Cookie の使用については、<a href="https://policies.google.com/technologies/ads?hl=ja" target="_blank" rel="noopener">Google のポリシーと規約（広告）</a>をご覧ください。</p>
 
