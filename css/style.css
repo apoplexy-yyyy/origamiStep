@@ -232,6 +232,12 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ad-phone .ad-top { min-height: 68px; }
 .ad-phone .site-footer { padding-bottom: 76px; }   /* 下に固定する広告のぶん */
 @media (max-width: 799.98px) { html:not(.ad-phone) .ad-top { display: none; } }
+/* トップ：一覧のあとに書いた広告を、一覧の上に出す。1段目の高さは先に取っておく */
+.ad-lead { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(156px, auto) auto; }
+.ad-lead > #list-view { grid-row: 2; }
+.ad-lead > .ad { grid-row: 1; width: 100%; margin: 24px 0; }
+.ad-phone .ad-lead { grid-template-rows: minmax(116px, auto) auto; }
+@media (max-width: 799.98px) { html:not(.ad-phone) .ad-lead { grid-template-rows: 0 auto; } }
 .version { font-size: 12px; color: var(--muted); background: #eee6d8; border-radius: 999px; padding: 1px 9px; margin-left: -8px; white-space: nowrap; }
 
 /* ---- 投稿エディタ ---- */

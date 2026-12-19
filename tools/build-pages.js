@@ -549,6 +549,8 @@ page({
       </a>
     </section>
 
+    <!-- 広告は一覧の上に見せるが、読み込みが遅くても一覧が先に出るよう、一覧のあとに書く（位置は css の .ad-lead） -->
+    <div class="ad-lead">
     <section id="list-view">
       <h2 class="sec-title">何を折りますか？</h2>
       <p class="lead">作品を選ぶと、その作品の折り方のページが開きます。</p>
@@ -566,6 +568,7 @@ ${LEGEND}
     </section>
 
 ${adTopAfterApp(APP_SCRIPTS)}
+    </div>
 
     <section class="article">
       <h2>このサイトの使い方</h2>
