@@ -266,7 +266,34 @@
     }
     return true;
   }
-  // くっつく点：紙の頂点、辺の中点、辺どうしの交点
+  // 折りすじで分かれた辺を、元の1本の辺にまとめる。同じ平らな紙（m が同じ）の、一直線につながるものだけ
+  function wholeEdges(facets) {
+    const lines = new Map();
+    for (const f of facets) {
+      const sheet = [].concat(...f.m).map((v) => Math.round(v * 1e3)).join();
+      f.pts.forEach((p, i) => {
+        const q = f.pts[(i + 1) % f.pts.length];
+        if (G.len(G.sub(q, p)) < 1e-6) return;
+        if (!lines.has(sheet)) lines.set(sheet, []);
+        const L = lines.get(sheet);
+        let l = L.find((x) => Math.abs(G.side(p, x.a, x.b)) < 1e-5 && Math.abs(G.side(q, x.a, x.b)) < 1e-5);
+        if (!l) L.push(l = { a: p, b: q, d: G.norm(G.sub(q, p)), spans: [] });
+        const t = [p, q].map((v) => G.dot(G.sub(v, l.a), l.d));
+        l.spans.push([Math.min(...t), Math.max(...t)]);
+      });
+    }
+    const out = [];
+    for (const L of lines.values()) for (const l of L) {
+      const runs = [];
+      for (const [lo, hi] of l.spans.sort((x, y) => x[0] - y[0])) {
+        const last = runs[runs.length - 1];
+        if (last && lo < last[1] + 1e-5) last[1] = Math.max(last[1], hi); else runs.push([lo, hi]);
+      }
+      for (const r of runs) out.push(r.map((t) => G.add(l.a, G.mul(l.d, t))));
+    }
+    return out;
+  }
+  // くっつく点：紙の頂点、辺の中点と4等分の点、辺どうしの交点
   function buildSnaps(facets) {
     const pts = [];
     const add = (p) => { if (!pts.some((q) => Math.abs(q[0] - p[0]) < 1e-5 && Math.abs(q[1] - p[1]) < 1e-5)) pts.push(rp(p)); };
@@ -283,6 +310,8 @@
       const x = segX(segs[i], segs[j]);
       if (x) add(x);
     }
+    // 短い辺は、目印がこみ合うので分けない
+    for (const [p, q] of wholeEdges(facets)) if (G.len(G.sub(q, p)) > 0.2) for (const t of [0.5, 0.25, 0.75]) add(G.lerp(p, q, t));
     snaps = pts;
   }
   function segX([a, b], [c, d]) {
