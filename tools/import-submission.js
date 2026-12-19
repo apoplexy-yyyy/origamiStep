@@ -16,7 +16,7 @@ const { execFileSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const SUBMITTED_FILE = path.join(__dirname, 'submitted.json');
-const BUILTIN = ['plane', 'kabuto', 'dog', 'cat', 'tulip', 'cup', 'pakupaku', 'crane', 'yakko', 'heart', 'rabbit', 'envelope', 'butterfly', 'lily', 'fish',
+const BUILTIN = ['plane', 'kabuto', 'dog', 'cat', 'tulip', 'cup', 'pakupaku', 'crane', 'yakko', 'frog', 'heart', 'rabbit', 'envelope', 'butterfly', 'lily', 'fish',
   'index', 'about', 'contact', 'privacy', 'submit', 'admin'];
 
 function usage(msg) {

@@ -1375,6 +1375,76 @@
     });
   }
 
+  // ---- squash（袋を開いてつぶす）------------------------------------------
+  // やっこさんのそでのように、四角い袋の切れ目を開き、長方形につぶす。step = { corners: [袋の両わきの角], to: 外側の角 }
+  // 両わきの角 P のまわりの重なりは pull と同じ a・b・c・d。うらへ回った c・d は動かない。
+  //   b（袋の底）は、両わきの角を結ぶ線 m で、内側の半分を外へ折り重ねる
+  //   a（袋の表）は、m より H 側が H を軸に外へ開き、V 側は b の内側の半分とつながったまま外へ出る
+  function compileSquash(facets, step) {
+    const all = pullSpots(facets);
+    const spots = step.corners.map((p) => {
+      const dir = G.norm(G.sub(step.to, p));
+      const sp = all.filter((x) => G.len(G.sub(x.P, p)) < 0.01 && G.dot(x.H, dir) > 0.99)[0];
+      if (!sp) throw new Error('開いてつぶす：その場所に、開ける袋がありません');
+      return sp;
+    });
+    const js = joints(facets), info = facets.map(() => null), top = Math.max(...facets.map((f) => f.z)) + 1;
+    spots.forEach((sp, i) => {
+      const r = sp.rings.slice().sort((x, y) => y.z[0] - x.z[0])[0];
+      for (const part of ['a', 'b']) for (const k of spread(js.filter((q) => q.flat), r[part], () => true)) info[k] = { i, part };
+    });
+    const pieces = [], ref = (P, d) => ({ type: 'reflect', a: P, b: G.add(P, d) });
+    const add = (f, plate, ops, zEnd) => pieces.push({
+      id: pieces.length, plate, pts: f.pts, face: f.face, m: f.m || ID, zStart: f.z, zEnd, ops, moved: ops.length > 0, kind: null,
+      tags: ops.length && step.tag ? f.tags.concat([step.tag]) : f.tags.slice(),
+    });
+    facets.forEach((f, k) => {
+      const w = info[k];
+      if (!w) return add(clone(f), 'D', [], f.z);
+      const { P, V, H, m } = spots[w.i];
+      const { mv, st } = halves(f, P, G.add(P, m), Math.sign(G.cross(m, V)));   // mv: 内側（V の側）
+      if (w.part === 'b') {
+        if (st) add(st, 'D', [], f.z);
+        if (mv) add(mv, 'in', [ref(P, m)], top + 1);
+      } else {
+        if (st) add(st, 'out' + w.i, [ref(P, H)], top);
+        if (mv) add(mv, 'mid' + w.i, [ref(P, V), ref(P, m)], top + 1);
+      }
+    });
+    const post = finish(pieces);
+    const size = (fs) => joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
+    if (size(pieces) !== size(post)) throw new Error('開いてつぶす：この袋は、ほかの部分とつながっているので開けません');
+    const p3 = (q) => [q[0], q[1], 0];
+    const inner = [].concat(...pieces.filter((pc) => pc.plate === 'in').map((pc) => pc.pts));
+    const { P, m, V } = spots[0];
+    const tip = inner.reduce((x, p) => (Math.abs(G.cross(m, G.sub(p, P))) > Math.abs(G.cross(m, G.sub(x, P))) ? p : x));
+    const links = joints(pieces);
+    return {
+      type: 'squash', pieces, post, morph: true, endRanked: true,
+      guides: [{ type: 'line', seg: [spots[0].P, spots[spots.length - 1].P], kind: 'valley', mode: 'fold', arrow: [tip, applyOps(tip, [ref(P, m)], 1)] }],
+      adjSet: new Set(links.map((q) => q.i + '|' + q.j)),
+      kin: { spots: spots.map((sp) => ({ P: p3(sp.P), V: p3(sp.V), H: p3(sp.H), m: p3(sp.m) })), P: p3(P), m: p3(m), side: p3(V), links },
+    };
+  }
+  // 開き具合 phi（0〜π）。角 P のまわりの折りは1つの自由度で動くので、外へ開く角度から、残りの面の向きがすべて決まる
+  function squashPose(cstep, phi) {
+    const R3 = O.Rigid, V3 = R3.V, kin = cstep.kin, T = { D: { R: R3.IDENT, c: kin.P } };
+    const a = Math.max(1e-4, Math.min(Math.PI - 1e-6, phi));
+    for (const [i, sp] of kin.spots.entries()) {
+      const up = Math.sign(R3.matVec(R3.axisRot(sp.H, 0.1), sp.V)[2]) || 1;
+      const R = R3.axisRot(sp.H, up * a), D = R3.matVec(R, sp.m);
+      // V の折り目の向き u：D と m の両方から同じ角度にある、H でないほうの解
+      const n = V3.norm(V3.cross(D, sp.m)), u = V3.sub(sp.H, V3.mul(n, 2 * V3.dot(sp.H, n)));
+      T['out' + i] = { R, c: sp.P };
+      T['mid' + i] = { R: R3.frameRot(sp.m, sp.V, D, u), c: sp.P };
+      if (!i) T.in = { R: R3.frameRot(sp.m, sp.V, sp.m, u), c: sp.P };
+    }
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.plate];
+      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+    });
+  }
+
   // sequence: いくつかの動き（例：うら返す → 谷折り）を1つの手順として続けて再生する
   function compileSequence(facets, step) {
     let cur = facets;
@@ -1402,6 +1472,7 @@
       case 'petal': return compilePetal(facets, step);
       case 'collapse': return compileCollapse(facets, step);
       case 'pull': return compilePull(facets, step);
+      case 'squash': return compileSquash(facets, step);
       case 'reverse': return compileReverse(facets, step);
       case 'decorate': return compileDecorate(facets, step);
       case 'crease': return compileCrease(facets, step);
@@ -1499,6 +1570,13 @@
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
+    }
+    if (cstep.type === 'squash' && t > 0 && t < 1) {
+      // 開く袋の中が見えるように、少し傾けて見る
+      const R3 = O.Rigid, kin = cstep.kin, phi = Math.PI * (0.35 * t + 0.65 * ease(t));
+      const dir = Math.sign(R3.matVec(R3.axisRot(kin.m, 0.1), kin.side)[2]) || 1;
+      const cam = { R: R3.axisRot(kin.m, -dir * 24 * Math.PI / 180 * Math.sin(Math.PI * t)), c: kin.P };
+      return frameFromPose(cstep, squashPose(cstep, phi), cam, phi > Math.PI / 2, opts);
     }
     if (cstep.type === 'pull' && cstep.kin && t > 0 && t < 1) {
       // 起きた帯と、その間から出てくる角が見えるように、帯の開く向きへ少し傾けて見る
@@ -1607,6 +1685,7 @@
       case 'reverse': return pre + '中割り折りにします。';
       case 'petal': return pre + '花弁折りにします。';
       case 'collapse': return pre + '折りすじに沿って、平らに畳みます。';
+      case 'squash': return pre + '袋を開いて、平らにつぶします。';
       case 'pull': return pre + '間にはさまれた角をつまんで外へ引き出し、平らにします。';
       case 'sequence': return pre + (step.parts || []).map(autoText).join('');
       case 'decorate': return '顔などを描きます。';
@@ -1614,6 +1693,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, pullPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, pullPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

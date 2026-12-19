@@ -133,7 +133,7 @@
     badge.dataset.kind = kind;
     badge.textContent = {
       valley: '谷折り', mountain: '山折り', crease: '折りすじ', flip: 'うら返す', rotate: '向きを変える',
-      mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', done: 'できあがり',
+      mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', squash: '開いてつぶす', done: 'できあがり',
     }[kind];
     $('#btn-prev').disabled = i === 0;
     $('#btn-next').disabled = done;
@@ -148,7 +148,7 @@
   }
 
   function stepKind(cs) {
-    if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull') return cs.type;
+    if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull' || cs.type === 'squash') return cs.type;
     if (cs.type === 'sequence') return cs.parts.some((p) => p.type === 'flip') ? 'flipfold' : stepKind(cs.parts[cs.parts.length - 1]);
     const kinds = new Set((cs.folds || [cs]).map((f) => f.kind || 'valley'));
     return kinds.size > 1 ? 'mix' : [...kinds][0];
@@ -158,7 +158,7 @@
   // 手順の長さ（ふつうの折りを 1 とした倍率）
   function durFactor(cs) {
     if (cs.type === 'sequence') return cs.parts.reduce((s, p) => s + Math.max(0.8, durFactor(p) * 0.8), 0);
-    return cs.type === 'crease' ? 1.4 : cs.type === 'flip' ? 0.8 : cs.type === 'petal' ? 1.6 : cs.type === 'reverse' ? 2.2 : cs.type === 'collapse' ? 1.8 : cs.type === 'pull' ? 2.2 : 1;
+    return cs.type === 'crease' ? 1.4 : cs.type === 'flip' ? 0.8 : cs.type === 'petal' ? 1.6 : cs.type === 'reverse' ? 2.2 : cs.type === 'collapse' ? 1.8 : cs.type === 'pull' || cs.type === 'squash' ? 2.2 : 1;
   }
   function segDur(cs) {
     return SPEEDS[app.speed] * durFactor(cs);
