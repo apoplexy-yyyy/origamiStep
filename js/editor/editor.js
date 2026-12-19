@@ -16,7 +16,7 @@
   };
   const TYPES = {
     fold: '折る', crease: '折りすじをつける', collapse: '折りすじに沿って畳む', flip: 'うら返す', rotate: '向きを変える',
-    reverse: '中割り折り', petal: '花弁折り', pull: '角を引き出す', sequence: '続けて行う（まとめて1手）', decorate: '顔などを描く',
+    reverse: '中割り折り', petal: '花弁折り', pull: '角を引き出す', squash: '袋を開いてつぶす', sequence: '続けて行う（まとめて1手）', decorate: '顔などを描く',
   };
   const KIND_OPTS = [['valley', '谷折り（手前に折る）'], ['mountain', '山折り（うしろに折る）']];
 
@@ -76,6 +76,10 @@
         item: [{ k: 'at', t: 'point', label: '引き出す角（外側の点）', req: true, hint: 'わきの折り目と、二つ折りの折り目が交わる角をクリック。そこから、間にはさまれた角が外へ出ます' }] },
       { k: 'tag', t: 'tagname', label: '引き出した部分の名前（任意）' },
     ],
+    squash: [FLIP_BEFORE,
+      { k: 'to', t: 'point', label: '袋の外側の角', req: true, hint: '切れ目のある四角い袋の、外側の角をクリック。切れ目が開いて、その角の側へ長方形につぶれます' },
+      { k: 'tag', t: 'tagname', label: 'つぶした部分の名前（任意）' },
+    ],
     sequence: [FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
     decorate: [{ k: 'marks', t: 'marks', label: '描き込み' }],
   };
@@ -88,15 +92,17 @@
     reverse: () => ({ type: 'reverse' }),
     petal: () => ({ type: 'petal', kites: [{}, {}] }),
     pull: () => ({ type: 'pull', pulls: [{}] }),
+    squash: () => ({ type: 'squash' }),
     sequence: () => ({ type: 'sequence', parts: [{ type: 'flip' }, { type: 'fold', folds: [{ kind: 'valley' }] }] }),
     decorate: () => ({ type: 'decorate', marks: [] }),
   };
 
   // ---- 初期値（今の紙の形から、自然に折れる指定を入れる）----------------------
-  const AUTO = { collapse: true, reverse: true, petal: true, pull: true };
+  const AUTO = { collapse: true, reverse: true, petal: true, pull: true, squash: true };
   const AUTO_NOTE = {
     collapse: '1か所で交わる折りすじが見つかりませんでした。先に「折りすじをつける」で線を付けるか、下の項目を図で指定してください。',
     reverse: '先のとがった、2つ折りの部分が見つかりませんでした。下の項目を図で指定してください。',
+    squash: '開ける袋が見つかりませんでした。やっこさんのそでのように、切れ目のある四角い袋が上に出ている形で使います。うら側の袋を開くときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
     pull: '引き出せる角が見つかりませんでした。両わきを内側へ折ってから、さらに二つ折りにした形で使います。うら側の角を引き出すときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
     petal: '花弁折りにできる部分が見つかりませんでした。正方基本形のように、左右のふちの下に紙がつながった形で使います。うら側を折るときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
   };
@@ -114,7 +120,7 @@
     if (!step || !AUTO[step.type]) return [];
     try { const st = facetsBefore(path); return st ? O.Suggest.find(st, step.type) : []; } catch (e) { return []; }
   }
-  const CORE = { collapse: ['creases', 'fixed'], reverse: ['hinge', 'line', 'tip', 'side', 'splitHinge'], petal: ['hinge', 'lift', 'kites'], pull: ['pulls'] };
+  const CORE = { collapse: ['creases', 'fixed'], reverse: ['hinge', 'line', 'tip', 'side', 'splitHinge'], petal: ['hinge', 'lift', 'kites'], pull: ['pulls'], squash: ['to'] };
   const core = (s) => JSON.stringify(CORE[s.type].map((k) => (s[k] === undefined ? null : s[k])));
   // 候補 n を入れる（名前などほかの項目は残す）。入れられたら true
   function applySuggestion(path, n) {
@@ -933,7 +939,7 @@
     $('#ed-after').checked = false;
     // 自然な初期値が見つかれば入れる。なければ、最初に指定する線をすぐ図で指定できるようにする
     const filled = applySuggestion(['model', 'steps', at], 0);
-    const first = filled ? null : type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'pull' ? ['pulls', 0, 'at'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
+    const first = filled ? null : type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'pull' ? ['pulls', 0, 'at'] : type === 'squash' ? ['to'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
     active = first ? { path: ['model', 'steps', at].concat(first), mode: 'two', pending: [] } : null;
     refresh();
   }

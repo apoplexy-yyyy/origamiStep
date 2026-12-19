@@ -327,6 +327,13 @@
     return out;
   }
 
+  // 開いてつぶす：切れ目のある四角い袋。上に出ている袋から、右・左・下・上の順にすすめる
+  function squash(facets) {
+    const side = (q) => { const d = G.norm(q.spots[0].m); return Math.abs(d[1]) > 0.7 ? 0 : 1; };   // 0：横へ開く袋
+    return O.Engine.pockets(facets).sort((x, y) => side(x) - side(y) || (side(x) ? y.to[1] - x.to[1] : y.to[0] - x.to[0]) || y.z - x.z)
+      .map((q) => ({ step: { type: 'squash', to: rp(q.to) } }));
+  }
+
   // 折れるか：動く面があり、途中の形もこわれない。花弁折りは、左右のふちの下の層も一緒に動くこと
   function works(facets, step) {
     try {
@@ -337,6 +344,8 @@
       //（折りすじの交点の近くにできる、ごく短い辺は数えない）
       const count = (fs) => O.Engine.joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
       if (count(c.pieces) !== count(c.post)) return false;
+      // 袋の上にほかの紙がかぶさっていて、開くとぶつかるものは除く
+      if (step.type === 'squash' && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
       return [0.2, 0.5, 0.8, 1].every((t) => O.Engine.frame(c, t).every((f) => f.pts.every((p) => isFinite(p[0]) && isFinite(p[1]))));
     } catch (e) { return false; }
   }
@@ -349,7 +358,7 @@
   }
 
   function find(facets, type) {
-    const make = { collapse, reverse, petal, pull }[type];
+    const make = { collapse, reverse, petal, pull, squash }[type];
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {

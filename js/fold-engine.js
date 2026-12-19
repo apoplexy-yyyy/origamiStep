@@ -1376,18 +1376,28 @@
   }
 
   // ---- squash（袋を開いてつぶす）------------------------------------------
-  // やっこさんのそでのように、四角い袋の切れ目を開き、長方形につぶす。step = { corners: [袋の両わきの角], to: 外側の角 }
+  // やっこさんのそでのように、四角い袋の切れ目を開き、長方形につぶす。step = { to: 袋の外側の角 }（両わきの角は、形から見つける）
   // 両わきの角 P のまわりの重なりは pull と同じ a・b・c・d。うらへ回った c・d は動かない。
   //   b（袋の底）は、両わきの角を結ぶ線 m で、内側の半分を外へ折り重ねる
   //   a（袋の表）は、m より H 側が H を軸に外へ開き、V 側は b の内側の半分とつながったまま外へ出る
+  // 開ける袋：向かい合う2つの角（spots）と、外側の角 to
+  function pockets(facets) {
+    const all = pullSpots(facets), out = [];
+    all.forEach((x, i) => all.slice(i + 1).forEach((y) => {
+      const d = G.sub(y.P, x.P), l = G.len(d);
+      if (l < 1e-3 || G.dot(x.m, d) < 0.998 * l || G.dot(y.m, d) > -0.998 * l) return;
+      const c = G.cross(x.H, y.H);
+      if (Math.abs(c) < 1e-3) return;
+      const t = G.cross(d, y.H) / c, u = G.cross(d, x.H) / c;
+      if (t > 1e-3 && u > 1e-3) out.push({ spots: [x, y], to: G.add(x.P, G.mul(x.H, t)), z: Math.min(x.z, y.z) });
+    }));
+    return out;
+  }
   function compileSquash(facets, step) {
-    const all = pullSpots(facets);
-    const spots = step.corners.map((p) => {
-      const dir = G.norm(G.sub(step.to, p));
-      const sp = all.filter((x) => G.len(G.sub(x.P, p)) < 0.01 && G.dot(x.H, dir) > 0.99)[0];
-      if (!sp) throw new Error('開いてつぶす：その場所に、開ける袋がありません');
-      return sp;
-    });
+    if (!step.to) throw new Error('開いてつぶす：袋の外側の角の点がありません');
+    const hit = pockets(facets).filter((q) => G.len(G.sub(q.to, step.to)) < 0.02).sort((x, y) => y.z - x.z)[0];
+    if (!hit) throw new Error('開いてつぶす：その点には、開ける袋がありません（切れ目のある四角い袋の、外側の角を選んでください）');
+    const spots = hit.spots;
     const js = joints(facets), info = facets.map(() => null), top = Math.max(...facets.map((f) => f.z)) + 1;
     spots.forEach((sp, i) => {
       const r = sp.rings.slice().sort((x, y) => y.z[0] - x.z[0])[0];
@@ -1693,6 +1703,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, pullPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, pockets, pullPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});
