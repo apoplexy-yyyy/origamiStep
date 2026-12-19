@@ -18,6 +18,7 @@
   <script>
     var adPhone = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
     if (adPhone) document.documentElement.className = 'ad-phone';
+    var adSide = !adPhone && innerWidth >= 1200 && innerHeight >= 640;
     function adTag(pc, sp, minWidth) {
       var id = adPhone ? sp : innerWidth >= (minWidth || 0) ? pc : '';
       if (id) document.write('<script src="https://adm.shinobi.jp/s/' + id + '"><\/script>');
@@ -25,12 +26,14 @@
   </script>
 </head>
 <body data-model="cat">
+<div data-admax-sticky-wrapper><div>
+<script>if (adSide) document.currentScript.parentNode.style.marginRight = '160px';</script>
   <header class="site-header">
     <a class="logo" href="index.html">
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.40</span>
+    <span class="version">v1.1.41</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <nav class="site-nav" aria-label="サイト内">
       <a href="index.html">トップ</a>
@@ -196,6 +199,8 @@
     <p class="copy">© 2026 おりがみステップ</p>
   </footer>
 
-<script>adTag('', 'c3dc803bf1bb041bd649a179b5acfaa0')</script>
+</div></div>
+
+<script>adTag(adSide ? '98d61afc8f918a65aadbe6a1ebc15eef' : '', 'c3dc803bf1bb041bd649a179b5acfaa0')</script>
 </body>
 </html>

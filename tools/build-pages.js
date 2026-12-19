@@ -414,6 +414,7 @@ function shareButton(text, file) {
 const AD_TAGS = {
   pcTop: '865b76d52f78063127dd8d155e38385e',      // PC インライン 728x90
   pcBottom: 'bd3b7e25e98db542474f3c696ab81ca7',   // PC インライン 300x250
+  pcSide: '98d61afc8f918a65aadbe6a1ebc15eef',     // PC 固定 右サイド 160x600
   spTop: '206712531a09879f26ad5c4ca3b0cd42',      // スマホ インライン 320x50
   spBottom: 'd2a808da2367a996cd8bb7e404be35c6',   // スマホ インライン 300x250
   spOverlay: 'c3dc803bf1bb041bd649a179b5acfaa0',  // スマホ 固定 オーバーレイ 320x50
@@ -423,6 +424,7 @@ const AD_HEAD = `
   <script>
     var adPhone = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
     if (adPhone) document.documentElement.className = 'ad-phone';
+    var adSide = !adPhone && innerWidth >= 1200 && innerHeight >= 640;
     function adTag(pc, sp, minWidth) {
       var id = adPhone ? sp : innerWidth >= (minWidth || 0) ? pc : '';
       if (id) document.write('<script src="https://adm.shinobi.jp/s/' + id + '"><\\/script>');
@@ -431,7 +433,12 @@ const AD_HEAD = `
 const adSlot = (name, args) => `    <div class="ad ${name}"><span class="ad-label">広告</span><script>adTag(${args})</script></div>`;
 const AD_TOP = adSlot('ad-top', `'${AD_TAGS.pcTop}', '${AD_TAGS.spTop}', 800`);
 const AD_BOTTOM = adSlot('ad-bottom', `'${AD_TAGS.pcBottom}', '${AD_TAGS.spBottom}'`);
-const AD_OVERLAY = `<script>adTag('', '${AD_TAGS.spOverlay}')</script>`;
+// 画面に固定する広告：PC は右サイド（幅と高さが足りるときだけ）、スマホは下
+const AD_FIXED = `<script>adTag(adSide ? '${AD_TAGS.pcSide}' : '', '${AD_TAGS.spOverlay}')</script>`;
+// 右サイドのタグは、ページ全体を data-admax-sticky-wrapper の箱に入れ直し、右に 160px あけて広告を出す。
+// あとから入れ直すと、出ている広告が消え、ページも横に動くので、同じ箱と余白を先に作っておく
+const AD_WRAP = [`<div data-admax-sticky-wrapper><div>
+<script>if (adSide) document.currentScript.parentNode.style.marginRight = '160px';</script>\n`, '\n</div></div>\n'];
 const scriptTags = (list) => list.map((s) => `  <script src="js/${s}.js"></script>`).join('\n');
 // 上の枠：先に折り図のスクリプトを動かしてから広告を読む（広告が遅くても折り図は使える）
 const adTopAfterApp = (list) => `${scriptTags(list)}
@@ -459,15 +466,15 @@ function page({ file, title, desc, active, body, model, scripts, noindex, ads })
   <link rel="stylesheet" href="css/style.css">${ads ? AD_HEAD : ''}
 </head>
 <body${model ? ` data-model="${model}"` : ''}>
-${header(active)}
+${ads ? AD_WRAP[0] : ''}${header(active)}
 
   <main>
 ${body}${ads ? '\n\n' + AD_BOTTOM : ''}
   </main>
 
 ${footer(file)}
-
-${ads ? AD_OVERLAY : scriptTags(scripts || [])}
+${ads ? AD_WRAP[1] : ''}
+${ads ? AD_FIXED : scriptTags(scripts || [])}
 </body>
 </html>
 `;

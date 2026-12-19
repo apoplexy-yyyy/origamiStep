@@ -232,6 +232,11 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ad-phone .ad-top { min-height: 68px; }
 .ad-phone .site-footer { padding-bottom: 76px; }   /* 下に固定する広告のぶん */
 @media (max-width: 799.98px) { html:not(.ad-phone) .ad-top { display: none; } }
+/* 右サイドの広告：開いたあとで窓をせまくしたら、広告と余白をなくす（出す条件は build-pages.js の adSide） */
+@media (max-width: 1199.98px) {
+  [data-admax-sticky-wrapper] > div:first-child { margin-right: 0 !important; }
+  [data-admax-sticky-wrapper] > div:nth-child(2) { display: none !important; }
+}
 /* トップ：一覧のあとに書いた広告を、一覧の上に出す。1段目の高さは先に取っておく */
 .ad-lead { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(156px, auto) auto; }
 .ad-lead > #list-view { grid-row: 2; }
