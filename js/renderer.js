@@ -67,13 +67,15 @@
       // 影：紙の形を少し下にずらして薄く塗る（SVG のフィルターは使わない。iPhone の Safari では、
       // この図のように小さな座標を大きく拡大した SVG にフィルターをかけると、紙が消えてしまうため）
       if (this.opts.shadow) {
-        const shape = sorted.map((it) => `<path d="${pathOf(it.pts)}"/>`).join('');
+        const shape = sorted.filter((it) => !it.cast).map((it) => `<path d="${pathOf(it.pts)}"/>`).join('');
         for (const [dy, op] of [[u * 1.1, 0.07], [u * 0.55, 0.12]]) {
           out.push(`<g fill="#5a4630" opacity="${op}" transform="translate(0 ${fmt(dy)})">${shape}</g>`);
         }
       }
       out.push('<g>');
       for (const it of sorted) {
+        // cast: 起き上がった紙が、下の紙に落とす影
+        if (it.cast) { out.push(`<path d="${pathOf(it.pts)}" fill="#3a2410" opacity="0.26"/>`); continue; }
         const base = it.face === 'front' ? this.color : BACK;
         // hole: 袋の口などのすき間（紙の色をぐっと暗くして、奥が見えないように描く）
         const fill = it.hole ? shadeColor(this.color, 0.62) : it.shade ? shadeColor(base, it.shade * 0.28) : base;

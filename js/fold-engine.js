@@ -868,7 +868,8 @@
   // 2. 動かさない面から、となりの面へたどる。折りすじをまたぐたびに、その線での鏡映を足す
   //    （同じ面に別の道で着いて位置が食い違えば、その折りすじでは平らに畳めない）
   // 3. 重なり順：谷折りをまたぐと上、山折りをまたぐと下（裏返っている面から見ると逆）
-  // 動きは、つながった点が離れないように、各点を始め→終わりへまっすぐ動かす（morph）
+  // 動きは、左右対称な形（水風船の基本形・正方基本形）なら剛体として立体で動かす（collapseKin）。
+  // それ以外は、つながった点が離れないように、各点を始め→終わりへまっすぐ動かす（morph）
   // 手で付けた折りすじが、畳む線とほんの少しずれていると、細い切れ端ができて畳めない。
   // ずれた折りすじのある1枚を、いったん切れ目のない形に戻し、ずれた折りすじ以外で切り直す
   function tidyCreases(facets, creases) {
@@ -999,7 +1000,111 @@
     }));
     if (step.tag) for (const pc of pieces) if (pc.moved) pc.tags = pc.tags.concat([step.tag]);
     const guides = creases.map((c) => ({ type: 'line', seg: [c.a, c.b], kind: c.kind, mode: 'fold', arrow: null }));
-    return { pieces, post: finish(pieces), guides, morph: true };
+    const cstep = { type: 'collapse', pieces, post: finish(pieces), guides, morph: true };
+    const rise = (i) => Math.sign(h[i] - h[start[0]]);
+    const kin = collapseKin(creases, work, fixed, rise);
+    if (kin) {
+      pieces.forEach((pc, i) => { pc.id = i; pc.plate = 'S' + kin.sectorOf(G.centroid(pc.pts)); });
+      cstep.kin = kin;
+      // 畳み終わりが、平らに畳んだ形と合うことを確かめてから使う
+      const end = collapsePose(cstep, Math.PI * (1 - 1e-5));
+      const fits = end.every((it, i) => it.p3.every((p, k) => {
+        const q = applyOps(pieces[i].pts[k], pieces[i].ops, 1);
+        return Math.hypot(p[0] - q[0], p[1] - q[1], p[2]) < 1e-3;
+      }));
+      if (fits) {
+        cstep.endRanked = true;
+        cstep.adjSet = new Set();
+        adj.forEach((list, i) => list.forEach(({ j }) => { if (i < j) cstep.adjSet.add(i + '|' + j); }));
+      } else delete cstep.kin;
+    }
+    return cstep;
+  }
+
+  // 1点 V で交わる3本の直線のうち、1本（m）だけ折り方が逆で、残りの2本が m について鏡写しのとき、
+  // 動かない面の向かい側の面を、m を軸に手前へ起こして倒す。左右の面は、その間へ折りこまれる。
+  // 6本の折りすじにはさまれた面（sector）は、重なった層ごと、それぞれ1つの剛体として動く
+  function collapseKin(creases, work, fixed, rise) {
+    const meet = (c, e) => { const den = G.cross(c.d, e.d); return Math.abs(den) < 1e-6 ? null : G.add(c.a, G.mul(c.d, G.cross(G.sub(e.a, c.a), e.d) / den)); };
+    let P = null;
+    for (const e of creases) if (!P) P = meet(creases[0], e);
+    if (!P || creases.some((c) => Math.abs(G.cross(c.d, G.sub(P, c.a))) > 1e-5)) return null;
+    const rays = [];
+    for (const c of creases) for (const e of [c.a, c.b]) {
+      const v = G.sub(e, P);
+      if (G.len(v) < 1e-5) continue;
+      const a = Math.atan2(v[1], v[0]);
+      if (!rays.some((r) => Math.abs(r.a - a) < 1e-5)) rays.push({ a, d: G.norm(v), kind: c.kind });
+    }
+    if (rays.length !== 6) return null;
+    rays.sort((x, y) => x.a - y.a);
+    if ([0, 1, 2].some((i) => G.len(G.add(rays[i].d, rays[i + 3].d)) > 1e-4 || rays[i].kind !== rays[i + 3].kind)) return null;
+    const k = [0, 1, 2].find((i) => rays[i].kind !== rays[(i + 1) % 3].kind && rays[i].kind !== rays[(i + 2) % 3].kind);
+    if (k == null) return null;
+    // r[0], r[3] が m。面 i は r[i] と r[i+1] の間：1 と 4 が広い面、0・5 と 2・3 が左右の面
+    const r = rays.map((_, i) => rays[(k + i) % 6].d);
+    const c0 = G.dot(r[0], r[1]);
+    if (Math.abs(c0 - G.dot(r[0], r[5])) > 1e-4 || c0 < Math.cos(Math.PI / 4) - 1e-4) return null;
+    const a0 = Math.atan2(r[0][1], r[0][0]);
+    const angs = r.map((d) => { const x = Math.atan2(d[1], d[0]) - a0; return x < -1e-9 ? x + 2 * Math.PI : Math.max(0, x); });
+    const sectorOf = (p) => {
+      let x = Math.atan2(p[1] - P[1], p[0] - P[0]) - a0;
+      while (x < 0) x += 2 * Math.PI;
+      while (x >= 2 * Math.PI) x -= 2 * Math.PI;
+      for (let i = 5; i >= 0; i--) if (x >= angs[i]) return i;
+      return 0;
+    };
+    const base = sectorOf(fixed);
+    if (base !== 1 && base !== 4) return null;
+    const top = base === 1 ? 4 : 1;
+    const ti = work.findIndex((f) => sectorOf(G.centroid(f.pts)) === top);
+    if (ti < 0) return null;
+    const up = rise(ti) || 1;
+    const R3 = O.Rigid, p3 = (v) => [v[0], v[1], 0];
+    const axis = p3(r[0]);
+    const away = G.norm(G.add(r[top], r[(top + 1) % 6]));   // 起き上がる面の、もとの向き
+    const dir = Math.sign(R3.matVec(R3.axisRot(axis, 0.1), p3(away))[2]) * up;
+    // 起き上がる高さ
+    const reach = Math.max(...work.filter((f) => sectorOf(G.centroid(f.pts)) === top).map((f) => Math.max(...f.pts.map((p) => G.dot(G.sub(p, P), away)))));
+    // 見る向き：起き上がった面が、早めに動かない面の手前へ重なって見える側へ傾ける。
+    // 重なりが見えないうちは、手前に起きているのか奥へ倒れているのか、見分けがつかないため
+    const cam = -Math.sign(G.dot(R3.matVec(R3.axisRot(axis, 0.1), [0, 0, up]), away));
+    // 左右それぞれ：m（共通の折りすじ）、動かない面のふち b、起き上がる面のふち t
+    const sides = [0, 3].map((mi) => {
+      const x = r[(mi + 1) % 6], y = r[(mi + 5) % 6];
+      const xBase = base === (mi === 0 ? 1 : 4);
+      return { m: p3(r[mi]), b: p3(xBase ? x : y), t: p3(xBase ? y : x), sb: xBase ? mi : (mi + 5) % 6, st: xBase ? (mi + 5) % 6 : mi, sigma: 1 };
+    });
+    const kin = { P: [P[0], P[1], 0], axis, dir, cam, up, reach, away, sides, base, top, cos: c0, sectorOf };
+    // 左右の面が内側へ入る方の解を選ぶ（畳み終わりは、m をふち b で折り返した向き）
+    for (const sd of sides) {
+      const want = R3.V.sub(R3.V.mul(sd.b, 2 * R3.V.dot(sd.m, sd.b)), sd.m);
+      const gap = (sg) => { sd.sigma = sg; return R3.V.len(R3.V.sub(collapseEdge(kin, sd, Math.PI - 0.05).u, want)); };
+      sd.sigma = gap(1) <= gap(-1) ? 1 : -1;
+    }
+    return kin;
+  }
+  // 起き上がる面が θ 回ったときの、m の折りすじの向き u（b と t の両方と同じ角度をなす）
+  function collapseEdge(kin, sd, theta) {
+    const R3 = O.Rigid, V = R3.V;
+    const t = R3.matVec(R3.axisRot(kin.axis, kin.dir * theta), sd.t);
+    const c = V.dot(sd.b, t), a = kin.cos / (1 + c), w = V.cross(sd.b, t), ww = V.dot(w, w);
+    const q = ww < 1e-18 ? 0 : Math.sqrt(Math.max(0, (1 - 2 * a * a * (1 + c)) / ww));
+    return { t, u: V.norm(V.add(V.mul(V.add(sd.b, t), a), V.mul(w, sd.sigma * q))) };
+  }
+  function collapsePose(cstep, theta) {
+    const R3 = O.Rigid, kin = cstep.kin, T = {};
+    T['S' + kin.base] = R3.IDENT;
+    T['S' + kin.top] = R3.axisRot(kin.axis, kin.dir * theta);
+    for (const sd of kin.sides) {
+      const { t, u } = collapseEdge(kin, sd, theta);
+      T['S' + sd.sb] = R3.frameRot(sd.b, sd.m, sd.b, u);
+      T['S' + sd.st] = R3.frameRot(sd.t, sd.m, t, u);
+    }
+    return cstep.pieces.map((pc) => {
+      const tr = { R: T[pc.plate], c: kin.P };
+      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+    });
   }
 
   // sequence: いくつかの動き（例：うら返す → 谷折り）を1つの手順として続けて再生する
@@ -1073,6 +1178,39 @@
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
   // 返り値: [{ pts, face, z, shade }]（shade: 0〜1 の陰り）
+  const kinTilt = 30 * Math.PI / 180;   // 畳む途中で、見る向きを傾ける大きさ
+  // 畳むときの視点の近さ：起き上がる高さの約5倍（小さいほど遠近が強い。近すぎると表示の枠からはみ出す）
+  const kinView = (cstep) => Object.assign(viewOf(cstep), { f: 5.2 * cstep.kin.reach });
+  // 手前へ起き上がった面が、動かない面に落とす影（見る向きを傾けたあとの図の上の多角形。なければ null）
+  function castShadow(cstep, pose, cam) {
+    const kin = cstep.kin;
+    if (kin.up < 0) return null;
+    const on = (k) => pose.filter((it) => it.pc.plate === 'S' + k);
+    const hull = (pts) => {
+      const P = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const half = (list) => {
+        const h = [];
+        for (const p of list) {
+          while (h.length > 1 && G.cross(G.sub(h[h.length - 1], h[h.length - 2]), G.sub(p, h[h.length - 1])) <= 1e-9) h.pop();
+          h.push(p);
+        }
+        h.pop();
+        return h;
+      };
+      return half(P).concat(half(P.slice().reverse()));
+    };
+    // 光は、起き上がる面のもとの側の斜め上から当てる
+    let sh = hull([].concat(...on(kin.top).map((it) => it.p3.map((p) => G.sub([p[0], p[1]], G.mul(kin.away, 0.9 * p[2]))))));
+    const ground = hull([].concat(...on(kin.base).map((it) => it.pc.pts)));
+    const c = G.centroid(ground);
+    for (let i = 0; i < ground.length && sh.length >= 3; i++) {
+      const a = ground[i], b = ground[(i + 1) % ground.length];
+      sh = G.clip(sh, a, b, Math.sign(G.side(c, a, b)));
+    }
+    if (!G.isValid(sh)) return null;
+    const view = kinView(cstep);
+    return sh.map((p) => { const q = O.Rigid.applyT(cam, [p[0], p[1], 0]); return project([q[0], q[1]], q[2], view); });
+  }
   function frame(cstep, t, opts) {
     if (cstep.type === 'petal') {
       // 折る前・折った後は、平らな状態をそのまま返す（逆再生でも同じ状態に戻る）
@@ -1084,6 +1222,21 @@
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
+    }
+    if (cstep.type === 'collapse' && cstep.kin) {
+      if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      const theta = Math.PI * ease(t), tilt = kinTilt * Math.sin(Math.PI * t);
+      const cam = { R: O.Rigid.axisRot(cstep.kin.axis, cstep.kin.cam * tilt), c: cstep.kin.P };
+      const pose = collapsePose(cstep, theta);
+      const cast = castShadow(cstep, pose, cam);
+      kinView(cstep);
+      const items = frameFromPose(cstep, pose, cam, theta > Math.PI / 2, opts);
+      if (cast) {
+        const z = Math.max(...items.filter((it, i) => cstep.pieces[i].plate === 'S' + cstep.kin.base).map((it) => it.z)) + 0.5;
+        items.push({ id: -1, pts: cast, z, shade: 0, cast: true });
+      }
+      return items;
     }
     if (cstep.type === 'sequence') {
       const n = cstep.parts.length;
@@ -1173,6 +1326,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});
