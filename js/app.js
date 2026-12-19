@@ -55,7 +55,7 @@
       }
       const last = m.states[m.states.length - 1];
       r.setTarget(G.bbox(last.map((f) => f.pts)), true);
-      r.render(last.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0 })), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
+      r.render(O.Engine.still(last), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
     }
   }
 
@@ -285,7 +285,7 @@
         const i = app.index;
         const st = m.shown[i];
         const guides = i < m.steps.length ? m.compiled[i].guides : [];
-        app.renderer.render(st.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0 })), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }]);
+        app.renderer.render(O.Engine.still(st), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }]);
         app.dirty = false;
       }
     }

@@ -18,6 +18,34 @@
   const fmt = (v) => (Math.round(v * 10000) / 10000).toString();
   const pathOf = (pts) => 'M' + pts.map((p) => fmt(p[0]) + ' ' + fmt(p[1])).join('L') + 'Z';
 
+  // 線：紙の端（折って できたふちも）は実線、平らにつながっているところの折りすじは点線
+  const EDGE = 'stroke="rgba(70,50,30,0.5)" stroke-width="1"';
+  const CREASE = 'stroke="rgba(70,50,30,0.62)" stroke-width="1" stroke-dasharray="2 3"';
+
+  // 元の紙で辺を共有している面の組。a・b は { 辺の番号, その辺の上の区間 [t0, t1] }（t は向かい合う順）
+  function paperLinks(srcs) {
+    const out = [], box = srcs.map((p) => p && G.bbox([p]));
+    for (let i = 0; i < srcs.length; i++) for (let j = i + 1; j < srcs.length; j++) {
+      const A = srcs[i], B = srcs[j], p = box[i], q = box[j];
+      if (!A || !B || p.x0 > q.x1 + 1e-5 || q.x0 > p.x1 + 1e-5 || p.y0 > q.y1 + 1e-5 || q.y0 > p.y1 + 1e-5) continue;
+      for (let k = 0; k < A.length; k++) {
+        const a = A[k], d = G.sub(A[(k + 1) % A.length], a), L = G.len(d);
+        if (L < 1e-9) continue;
+        const u = G.mul(d, 1 / L);
+        for (let l = 0; l < B.length; l++) {
+          const c = B[l], e = B[(l + 1) % B.length];
+          if (Math.abs(G.cross(u, G.sub(c, a))) > 1e-5 || Math.abs(G.cross(u, G.sub(e, a))) > 1e-5) continue;
+          const tc = G.dot(G.sub(c, a), u), te = G.dot(G.sub(e, a), u);
+          const lo = Math.max(0, Math.min(tc, te)), hi = Math.min(L, Math.max(tc, te));
+          if (hi - lo < 1e-5) continue;
+          out.push({ i, j, a: { k, t: [lo / L, hi / L] }, b: { k: l, t: [(lo - tc) / (te - tc), (hi - tc) / (te - tc)] } });
+        }
+      }
+    }
+    return out;
+  }
+  const onEdge = (pts, e, n) => G.lerp(pts[e.k], pts[(e.k + 1) % pts.length], e.t[n]);
+
   function fitBox(bb, pad) {
     const w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
     const size = Math.max(w, h, 0.35) * (1 + pad) + 0.08;
@@ -57,7 +85,56 @@
       return moving;
     }
 
-    // items: [{pts, face, z, shade}], guides: エンジンの guides、markGroups: [{marks, alpha}] 描き込み
+    // 折りすじになっている辺の区間を、面ごとに集める。線は手前の面のほうにだけ引く（draw）
+    creases(sorted) {
+      const srcs = sorted.map((it) => (it.cast ? null : it.src || null));
+      // 動いている間に重なり順が変わっても使い回せるよう、面の並びは src の組で覚えておく
+      let c = this.linkCache;
+      if (!c || c.size !== srcs.length || !srcs.every((s) => !s || c.at.has(s))) {
+        c = this.linkCache = { size: srcs.length, srcs, at: new Map(srcs.map((s, i) => [s, i])), links: paperLinks(srcs) };
+      }
+      const now = new Map(srcs.map((s, i) => [s, i]));
+      const res = sorted.map(() => []);
+      for (const q of c.links) {
+        const i = now.get(c.srcs[q.i]), j = now.get(c.srcs[q.j]);
+        if (i == null || j == null) continue;
+        const A = sorted[i], B = sorted[j];
+        // rig: 立体の表示で、いっしょに動く部分の名前。ちがう部分との境は、折れているので実線
+        if (A.face !== B.face || A.rig !== B.rig) continue;
+        if ([0, 1].some((n) => G.len(G.sub(onEdge(A.pts, q.a, n), onEdge(B.pts, q.b, n))) > 0.01)) continue;
+        res[i].push({ k: q.a.k, t: q.a.t, draw: i > j });
+        res[j].push({ k: q.b.k, t: q.b.t.slice().sort((x, y) => x - y), draw: j > i });
+      }
+      return res;
+    }
+    // 1枚の面を、塗りと線で描く
+    paperSvg(pts, fill, cr) {
+      const d = pathOf(pts);
+      if (!cr.length) return `<path d="${d}" fill="${fill}" ${EDGE} stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+      let solid = '', dash = '', pen = null;
+      const seg = (p, q) => `M${fmt(p[0])} ${fmt(p[1])}L${fmt(q[0])} ${fmt(q[1])}`;
+      const line = (p, q) => {
+        solid += pen && G.len(G.sub(pen, p)) < 1e-6 ? `L${fmt(q[0])} ${fmt(q[1])}` : seg(p, q);
+        pen = q;
+      };
+      pts.forEach((p, k) => {
+        const q = pts[(k + 1) % pts.length];
+        let t = 0;
+        for (const c of cr.filter((x) => x.k === k).sort((x, y) => x.t[0] - y.t[0])) {
+          if (c.t[0] > t + 1e-4) line(G.lerp(p, q, t), G.lerp(p, q, c.t[0]));
+          if (c.draw) dash += seg(G.lerp(p, q, c.t[0]), G.lerp(p, q, c.t[1]));
+          t = Math.max(t, c.t[1]);
+        }
+        if (t < 1 - 1e-4) line(G.lerp(p, q, t), q);
+      });
+      const at = 'fill="none" vector-effect="non-scaling-stroke"';
+      return `<path d="${d}" fill="${fill}"/>` +
+        // 折りすじの両側の面の間に、下の色が細く見えないように、同じ色の線でつなぐ
+        (dash ? `<path d="${dash}" ${at} stroke="${fill}" stroke-width="1.4"/><path d="${dash}" ${at} ${CREASE}/>` : '') +
+        (solid ? `<path d="${solid}" ${at} ${EDGE} stroke-linecap="round" stroke-linejoin="round"/>` : '');
+    }
+
+    // items: [{pts, face, z, shade, src}]（src: 元の紙での形。なければ、まわりをぜんぶ実線で描く）, guides: エンジンの guides、markGroups: [{marks, alpha}] 描き込み
     render(items, guides, guideAlpha, markGroups) {
       const vb = this.vb;
       this.svg.setAttribute('viewBox', `${fmt(vb.x)} ${fmt(vb.y)} ${fmt(vb.w)} ${fmt(vb.h)}`);
@@ -73,7 +150,8 @@
         }
       }
       out.push('<g>');
-      for (const it of sorted) {
+      const creases = this.creases(sorted);
+      for (const [n, it] of sorted.entries()) {
         // cast: 起き上がった紙が、下の紙に落とす影
         if (it.cast) { out.push(`<path d="${pathOf(it.pts)}" fill="#3a2410" opacity="0.26"/>`); continue; }
         const base = it.face === 'front' ? this.color : BACK;
@@ -84,7 +162,7 @@
           out.push(`<path d="${pathOf(it.pts)}" fill="#ff1a1a" fill-opacity="0.85" stroke="#5c0000" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
           continue;
         }
-        out.push(`<path d="${pathOf(it.pts)}" fill="${fill}" stroke="rgba(70,50,30,0.38)" stroke-width="1" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
+        out.push(this.paperSvg(it.pts, fill, creases[n]));
       }
       out.push('</g>');
 

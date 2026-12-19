@@ -359,7 +359,7 @@
     let bb = G.bbox(st.facets.map((f) => f.pts));
     for (const g of st.guides) if (g.type === 'line') { bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
     renderer.setTarget(bb, true);
-    renderer.render(st.facets.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0 })), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
+    renderer.render(O.Engine.still(st.facets), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
     buildSnaps(st.facets);
     drawOverlay();
   }
@@ -716,7 +716,7 @@
       const d = pickDraws[+svg.dataset.draw];
       const r = new O.Renderer(svg, { pad: 0.06, guides: false });
       r.setTarget(d.box, true);
-      r.render(d.facets.map((q) => ({ pts: q.pts, face: q.face, z: q.z, shade: 0 })), [], 0, []);
+      r.render(O.Engine.still(d.facets), [], 0, []);
     });
   }
 

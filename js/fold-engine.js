@@ -103,6 +103,16 @@
   }
   const origPoly = (f) => f.pts.map((p) => affInv(f.m || ID, p));
 
+  // 面 f の、元の紙での形。描くときに、どの辺が折りすじか（となりの面とつながっているか）を見分けるのに使う。
+  // 同じ面には同じ配列を返す（描く側が、前と同じ面の並びかどうかを配列で見分けられるように）
+  const paperOf = new WeakMap();
+  function paperPts(f) {
+    if (!paperOf.has(f)) paperOf.set(f, origPoly(f));
+    return paperOf.get(f);
+  }
+  // 面の一覧を、止まっている図として描くときの形にする
+  const still = (facets) => facets.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0, src: paperPts(f) }));
+
   // A と B が元の紙で共有している辺（元の座標の区間）の一覧
   function sharedSegs(A, B) {
     const pa = origPoly(A), pb = origPoly(B), segs = [];
@@ -1288,6 +1298,14 @@
     return sh.map((p) => { const q = O.Rigid.applyT(cam, [p[0], p[1], 0]); return project([q[0], q[1]], q[2], view); });
   }
   function frame(cstep, t, opts) {
+    const items = rawFrame(cstep, t, opts);
+    if (cstep.type === 'sequence') return items;   // 中の動きの frame で付けてある
+    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin));
+    const from = ended ? cstep.post : cstep.pieces;
+    items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
+    return items;
+  }
+  function rawFrame(cstep, t, opts) {
     if (cstep.type === 'petal') {
       // 折る前・折った後は、平らな状態をそのまま返す（逆再生でも同じ状態に戻る）
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
@@ -1405,6 +1423,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

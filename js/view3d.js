@@ -35,6 +35,7 @@
         hang,
         group: (cx < cfg.axis ? 'L' : 'R') + (hang ? 'h' : 'w'),
         pts: f.pts.map((p) => [p[0] - cfg.axis, p[1] - cy]),
+        src: O.Engine.paperPts(f),
       };
     });
     R *= 1.04;
@@ -78,7 +79,7 @@
       const nd = view(-s, 0, c)[2];
       const facing = nd >= 0;
       return {
-        pts,
+        pts, src: pl.src, rig: pl.group,
         face: facing ? pl.face : pl.face === 'front' ? 'back' : 'front',
         g: out,
         // 同じ面にある2つのページ（胴体の左右）は、こちらを向いている方を必ず手前に描く
@@ -126,7 +127,7 @@
     const polys = parts.map((f, i) => {
       for (const p of f.pts) R = Math.max(R, Math.hypot(p[0] - c[0], p[1] - c[1]));
       return {
-        id: i, face: f.face, z: f.z, pts: f.pts, tags: f.tags,
+        id: i, face: f.face, z: f.z, pts: f.pts, tags: f.tags, src: O.Engine.paperPts(f),
         plate: isWing(f) ? (f.tags.includes(frontTag) ? 1 : -1) : 0,
         above: above(f),
       };
@@ -184,6 +185,7 @@
       return {
         id: pl.id,
         p3: pl.pts.map((p) => toView(Rw, p)),
+        src: pl.src, rig: pl.plate,
         // 同じ平面に重なるときだけ使う順位：見ている側から数えた重なり順
         rank: facing ? pl.z : -pl.z,
         face: facing ? pl.face : pl.face === 'front' ? 'back' : 'front',
@@ -193,7 +195,7 @@
     const res = R3.analyze(items, null);
     res.order.forEach((idx, r) => { items[idx].z = r; });
     return items.map((it) => ({
-      pts: it.p3.map((p) => [p[0] + cx, p[1] + cy]), face: it.face, z: it.z, shade: it.shade,
+      pts: it.p3.map((p) => [p[0] + cx, p[1] + cy]), face: it.face, z: it.z, shade: it.shade, src: it.src, rig: it.rig,
     }));
   }
 
