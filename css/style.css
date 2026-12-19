@@ -272,6 +272,11 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ed-tool-msg { margin: 8px 0 4px; font-size: 14px; color: #5b21b6; font-weight: 600; min-height: 1.5em; }
 .ed-after { font-size: 14px; }
 .ed-side { min-width: 0; }
+.pick-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 4px 0; }
+.pick-card { font: inherit; font-size: 13px; line-height: 1.35; padding: 4px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); cursor: pointer; text-align: center; }
+.pick-card svg { display: block; width: 100%; height: 96px; margin-bottom: 4px; border-radius: 7px; background: #efe6d8; }
+.pick-card small { display: block; line-height: 1.3; font-size: 11px; }
+.pick-card.on { outline: 2px solid var(--accent); outline-offset: -1px; background: #fff6f3; font-weight: 700; }
 .ed-steps { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow: auto; }
 .ed-steps li { display: flex; gap: 6px; align-items: stretch; }
 .ed-steps li.ed-empty { color: var(--muted); font-size: 14px; }

@@ -25,7 +25,7 @@
     { k: 'line', t: 'line', label: '折り線', req: true },
     { k: 'move', t: 'point', label: '動かす側の点', req: true, hint: '折り線のどちら側を動かすか。動かしたい側の紙の上をクリック' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
-    { k: 'pick', t: 'pick', label: '折る紙をしぼる（任意）' },
+    { k: 'pick', t: 'pick', label: 'どの紙を折るか', hint: '折ったあとの絵です。折りたい形を選んでください。折る側でつながっている紙は、一緒に折れます。' },
     { k: 'tag', t: 'tagname', label: 'この部分の名前（任意）', hint: '名前を付けておくと、あとの手順で「この部分だけ」を選べます' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ動かす', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
@@ -34,7 +34,7 @@
     { k: 'line', t: 'line', label: '折りすじの線', req: true },
     { k: 'move', t: 'point', label: '折る側の点（任意）', hint: '指定しなければ、折り線で分けた短い側を折って戻します' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
-    { k: 'pick', t: 'pick', label: 'すじをつける紙をしぼる（任意）' },
+    { k: 'pick', t: 'pick', label: 'どの紙にすじをつけるか', hint: '折りすじをつけるために折ったところの絵です。このあと開いて戻します。' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は除く', adv: true },
   ];
@@ -560,20 +560,7 @@
           : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>';
         return `<div class="ef">${lab}<div class="tags">${body}</div>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
       }
-      case 'pick': {
-        const at = obj.at || obj.move;
-        const n = at ? layersAt(at) : 0;
-        const cur = v || [];
-        if (!at) return `<div class="ef">${lab}<small>「動かす側の点」を決めると、その点に重なっている紙の枚数が出ます。</small></div>`;
-        if (!n) return `<div class="ef">${lab}<small>「動かす側の点」が紙の上にありません。</small></div>`;
-        const groups = layerGroups(obj.line, at, n);
-        const name = (g) => (n === 1 ? 'この点の紙' : g.length === n ? `この点の ${n} 枚ぜんぶ` : '上から' + groupName(g));
-        // 分けて選べるときも、「ぜんぶ」を先頭に出す（左右で同じように選べるように）
-        const choices = groups.length > 1 ? [Array.from({ length: n }, (_, i) => i)].concat(groups) : groups;
-        return `<div class="ef">${lab}<div class="tags">${choices.map((g) =>
-          `<label class="tag"><input type="checkbox" data-path="${P(p)}" data-kind="idx" data-idxs="${g.join(',')}" ${g.every((i) => cur.includes(i)) ? 'checked' : ''}> ${name(g)}</label>`).join('')}</div>
-          <small>何も選ばなければ、折り線のその側にある紙をぜんぶ折ります。選ぶと、「動かす側の点」で選んだ紙と、それにつながっている部分だけを折り、離れている部分（上にのっている三角など）は折りません。${groups.length > 1 ? '折る側でくっついている紙は、ひとまとめで選びます。' : ''}</small></div>`;
-      }
+      case 'pick': return pickHtml(f, obj, p, lab);
       case 'list': {
         const items = v || [];
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
@@ -614,11 +601,96 @@
   }
 
   // 重なった層を、折る側でくっついているまとまりに分ける（折り線がまだなら1枚ずつ）
-  function layerGroups(line, at, n) {
+  function layerGroups(facets, line, at, n) {
     let g = null;
-    if (line) { try { g = O.Engine.pickGroups(canvasState().facets, line, at); } catch (e) { g = null; } }
+    if (line) { try { g = O.Engine.pickGroups(facets, line, at); } catch (e) { g = null; } }
     return g && g.length ? g : Array.from({ length: n }, (_, i) => [i]);
   }
+  // ---- 折る紙のえらび方：折ったあとの絵を並べて、選んでもらう ------------------
+  let pickDraws = [];   // renderForm のあとで描く絵 { facets, box }
+  // 折り path の紙の選び方 pick（null = その側ぜんぶ）で折ったあとの紙。折れなければ null
+  function foldedWith(facets, path, pick) {
+    const own = getAt(doc, path), step = getAt(doc, path.slice(0, -2));
+    const me = clean(Object.assign({}, own, { pick: pick || undefined }));
+    let folds = [me];
+    if (step.type === 'fold') {
+      // 同時に折るほかの折りも、決まっているものは折った絵にする
+      folds = step.folds.map((x) => (x === own ? me : clean(x))).filter((x) => x === me || (x.line && (x.move || x.whole)));
+    }
+    try { return O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { return null; }
+  }
+  const stateKey = (st) => st.map((q) => q.pts.map((p) => p.map((v) => (Math.round(v * 1e4) / 1e4 + 0).toFixed(4)).join()).join(' ') + q.face + q.z).sort().join('|');
+  // 表から見える絵が同じか（格子の点ごとに、一番上の紙とその向きをくらべる）
+  function looksSame(A, B, box) {
+    const N = 30, near = (a, b) => [].concat(...a.m).every((v, i) => Math.abs(v - [].concat(...b.m)[i]) < 1e-4);
+    const top = (st, p) => st.reduce((t, q) => (contains(q.pts, p) && (!t || q.z > t.z) ? q : t), null);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const p = [box.x0 + (box.x1 - box.x0) * (i + 0.47) / N, box.y0 + (box.y1 - box.y0) * (j + 0.53) / N];
+      const a = top(A, p), b = top(B, p);
+      if (!a !== !b || (a && (a.face !== b.face || !near(a, b)))) return false;
+    }
+    return true;
+  }
+  // 選べるまとまりの組み合わせ（上から・下からまとめて、1組ずつ。3組までは全部の組み合わせ）
+  function pickChoices(groups, n) {
+    const out = [];
+    const add = (gs) => {
+      const v = [].concat(...gs).sort((a, b) => a - b);
+      if (v.length && !out.some((x) => String(x) === String(v))) out.push(v);
+    };
+    add(groups);
+    const k = groups.length;
+    if (k <= 3) for (let m = 1; m < 1 << k; m++) add(groups.filter((_, i) => m & (1 << i)));
+    else {
+      for (let i = 1; i < k; i++) { add(groups.slice(0, i)); add(groups.slice(i)); }
+      for (const g of groups) add([g]);
+    }
+    const [all, ...rest] = out;
+    return [all].concat(rest.sort((a, b) => a[0] - b[0] || b.length - a.length)).slice(0, 12).map((v) => ({
+      pick: v, name: v.length === n ? (n === 1 ? 'この点の紙だけ' : `この点の ${n} 枚だけ`) : '上から' + groupName(v),
+    }));
+  }
+  function pickHtml(f, obj, p, lab) {
+    const note = (t) => `<div class="ef">${lab}<small>${t}</small></div>`;
+    const at = obj.at || obj.move, path = p.slice(0, -1);
+    if (!obj.line || !at) return note('折り線と「動かす側の点」を決めると、折ったあとの絵が並び、どの紙を折るかを選べます。');
+    let facets = null;
+    try { facets = facetsBefore(path); } catch (e) { facets = null; }
+    if (!facets) return note('前の手順を直すと選べます。');
+    const n = layerCount(facets, at);
+    if (!n) return note('「動かす側の点」が紙の上にありません。');
+    const seen = new Set(), cards = [];
+    const put = (c) => {
+      const st = foldedWith(facets, path, c.pick);
+      if (!st) return;
+      const key = stateKey(st);
+      if (seen.has(key)) return;
+      seen.add(key);
+      cards.push(Object.assign({ st, key }, c));
+    };
+    put({ pick: null, name: 'この側をぜんぶ' });
+    for (const c of pickChoices(layerGroups(facets, obj.line, at, n), n)) put(c);
+    const now = foldedWith(facets, path, obj.pick && obj.pick.length ? obj.pick : null);
+    const nowKey = now && stateKey(now);
+    if (now && !seen.has(nowKey)) put({ pick: obj.pick, name: '今の指定' });
+    if (cards.length < 2) return note('折る側の紙はぜんぶつながっているので、まとめて折ります。');
+    // 絵の大きさと位置をそろえて、くらべやすくする
+    const box = G.bbox([].concat(facets, ...cards.map((c) => c.st)).map((q) => q.pts));
+    return `<div class="ef">${lab}<div class="pick-cards">${cards.map((c) => {
+      const on = c.key === nowKey;
+      pickDraws.push({ facets: c.st, box });
+      return `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${c.pick ? c.pick.join(',') : ''}" aria-pressed="${on}"><svg data-draw="${pickDraws.length - 1}" aria-hidden="true"></svg><span>${c.name}</span>${looksSame(facets, c.st, box) ? '<small>中や裏で折れるので、表の見た目は同じ</small>' : ''}</button>`;
+    }).join('')}</div><small>${f.hint}</small></div>`;
+  }
+  function drawPicks(box) {
+    box.querySelectorAll('svg[data-draw]').forEach((svg) => {
+      const d = pickDraws[+svg.dataset.draw];
+      const r = new O.Renderer(svg, { pad: 0.06, guides: false });
+      r.setTarget(d.box, true);
+      r.render(d.facets.map((q) => ({ pts: q.pts, face: q.face, z: q.z, shade: 0 })), [], 0, []);
+    });
+  }
+
   // [0,1,2] → 「1〜3枚目」、[0,2] → 「1・3枚目」
   function groupName(g) {
     const k = g.map((i) => i + 1);
@@ -662,14 +734,10 @@
     if (!list.some((x) => x !== it && x.pick && x.pick.length)) return;
     try { const n = layerCount(facetsBefore(path), it.at || it.move); if (n) it.pick = Array.from({ length: n }, (_, i) => i); } catch (e) { /* 前の手順が未完成 */ }
   }
-  // 点 at に重なっている紙の枚数（同じ高さは1枚と数える）
-  function layersAt(at) {
-    const st = canvasState();
-    return new Set(st.facets.filter((f) => contains(f.pts, at)).map((f) => f.z)).size;
-  }
 
   function renderForm() {
     const box = $('#ed-form');
+    pickDraws = [];
     if (sel < 0 || sel >= doc.model.steps.length) {
       box.innerHTML = '<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>';
       return;
@@ -683,6 +751,7 @@
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
         <button data-act="json">この内容にする</button><span id="ed-json-msg" class="ed-err"></span>
       </details>`;
+    drawPicks(box);
   }
 
   function renderMeta() {
@@ -743,21 +812,12 @@
       }
     }
     else if (kind === 'num') setAt(doc, path, +el.value);
-    else if (kind === 'tag' || kind === 'idx') {
+    else if (kind === 'tag') {
       const cur = (getAt(doc, path) || []).slice();
-      const vals = kind === 'idx' ? el.dataset.idxs.split(',').map(Number) : [el.dataset.tag];
-      for (const val of vals) {
-        const i = cur.indexOf(val);
-        if (el.checked && i < 0) cur.push(val);
-        if (!el.checked && i >= 0) cur.splice(i, 1);
-      }
-      if (kind === 'idx') cur.sort((a, b) => a - b);
+      const val = el.dataset.tag, i = cur.indexOf(val);
+      if (el.checked && i < 0) cur.push(val);
+      if (!el.checked && i >= 0) cur.splice(i, 1);
       setAt(doc, path, cur.length ? cur : undefined);
-      // 同時に折るほかの折りが未指定なら、そちらも「点の紙だけ」にそろえる
-      if (kind === 'idx' && el.checked) {
-        const folds = path.slice(0, -2);
-        (getAt(doc, folds) || []).forEach((_, i) => matchPick(folds.concat(i)));
-      }
     } else setAt(doc, path, el.value.trim() || undefined);
     // 線の描き込みは、はじめ・おわりから path を作る
     syncMarks();
@@ -791,6 +851,13 @@
         if (active) { showAfter = false; $('#ed-after').checked = false; }
         break;
       case 'clear': setAt(doc, path, undefined); break;
+      case 'pickset': {
+        setAt(doc, path, b.dataset.pick ? b.dataset.pick.split(',').map(Number) : undefined);
+        // 同時に折るほかの折りが未指定なら、そちらも「点の紙だけ」にそろえる
+        const folds = path.slice(0, -2);
+        if (b.dataset.pick) (getAt(doc, folds) || []).forEach((_, k) => matchPick(folds.concat(k)));
+        break;
+      }
       case 'mirror': { const m = mirrorFold(path); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
       case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
