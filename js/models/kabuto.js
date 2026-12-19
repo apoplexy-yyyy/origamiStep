@@ -42,18 +42,18 @@
       },
       {
         type: 'fold',
-        text: '下の角の手前の1枚を、図の線で折り上げます。',
-        folds: [{ line: [[0, 0.885], [1, 0.885]], move: [0.5, 1], only: ['front'], except: ['flapR', 'flapL'] }],
+        text: '下の角の手前の1枚を、図の線で折り上げます。角の先が、上の三角のまん中あたりまで届くように、深めに折ります。',
+        folds: [{ line: [[0, 0.8125], [1, 0.8125]], move: [0.5, 1], only: ['front'], except: ['flapR', 'flapL'] }],
       },
       {
         type: 'fold',
-        text: 'もう一度、下のふちで折り上げます。かぶとの「ふち」ができます。',
-        folds: [{ line: [[0, 0.77], [1, 0.77]], move: [0.5, 0.82], only: ['front'], except: ['flapR', 'flapL'] }],
+        text: '下に残った細い帯を、左右の角を結ぶ線でもう一度折り上げます。かぶとの「ふち」ができ、その上に小さな三角が飛び出します。',
+        folds: [{ line: [[0, 0.75], [1, 0.75]], move: [0.5, 0.78], only: ['front'], except: ['flapR', 'flapL'] }],
       },
       {
         type: 'fold',
         text: '残ったうしろの1枚を、うしろへ山折りにして内側に入れます。',
-        folds: [{ line: [[0, 0.77], [1, 0.77]], move: [0.5, 1], except: ['front', 'flapR', 'flapL'], kind: 'mountain' }],
+        folds: [{ line: [[0, 0.75], [1, 0.75]], move: [0.5, 1], except: ['front', 'flapR', 'flapL'], kind: 'mountain' }],
       },
     ],
   });
