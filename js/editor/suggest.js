@@ -313,6 +313,20 @@
     return out.sort((x, y) => y.z - x.z || y.size - x.size);
   }
 
+  // 引き出す：二つ折りの間にはさまれた角。左右で向かい合う角があれば、2つ同時を先にすすめる
+  function pull(facets) {
+    const spots = O.Engine.pullSpots(facets).sort((x, y) => y.z - x.z || y.rings.length - x.rings.length || y.P[1] - x.P[1] || x.P[0] - y.P[0]);
+    const one = (...sp) => ({ type: 'pull', pulls: sp.map((x) => ({ at: rp(x.P) })) });
+    const out = [];
+    for (const [i, x] of spots.entries()) {
+      const y = spots.find((q, j) => j > i && G.len(G.add(q.H, x.H)) < 1e-4 && G.dot(q.V, x.V) > 0.98 && onLine(q.P, x.P, G.add(x.P, x.H)) && q.rings.length === x.rings.length && G.dot(G.sub(q.P, x.P), x.H) > 1e-3);
+      if (y) out.push({ step: one(...[x, y].sort((p, q) => p.P[0] - q.P[0])) });
+      out.push({ step: one(x) });
+      if (y) out.push({ step: one(y) });
+    }
+    return out;
+  }
+
   // 折れるか：動く面があり、途中の形もこわれない。花弁折りは、左右のふちの下の層も一緒に動くこと
   function works(facets, step) {
     try {
@@ -335,7 +349,7 @@
   }
 
   function find(facets, type) {
-    const make = { collapse, reverse, petal }[type];
+    const make = { collapse, reverse, petal, pull }[type];
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {
