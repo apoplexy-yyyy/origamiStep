@@ -684,8 +684,8 @@
       case 'list': {
         const items = v || [];
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
-          <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${f.k === 'folds' && mirrorFold(p.concat(i)) ? `<button data-act="mirror" data-path="${P(p.concat(i))}">左右反対側にも追加</button>` : ''}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
-          ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}</div>`).join('')}
+          <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
+          ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}${f.k === 'folds' ? mirrorHtml(p.concat(i)) : ''}</div>`).join('')}
           ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' || f.k === 'creases' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
       }
       case 'parts': {
@@ -818,18 +818,27 @@
     return (k.length === 1 ? k[0] : seq ? `${k[0]}〜${k[k.length - 1]}` : k.join('・')) + '枚目';
   }
   const layerCount = (facets, at) => new Set(facets.filter((f) => contains(f.pts, at)).map((f) => f.z)).size;
-  // 折り path を、紙のまん中の縦線で左右反対にしたもの。線が未指定・左右対称・もう追加ずみなら null
-  function mirrorFold(path) {
+  // 折り path を、反対側にうつしたもの。つくれなければ null（線が未指定・線が対称・もう追加ずみ など）
+  //   how … 'lr' 左右反対（まん中の縦線でうつす）／ 'ud' 上下反対（まん中の横線でうつす）
+  //         'fb' 裏表反対（同じ場所の、うら側から同じ枚数の紙を、反対の向きへ折る）
+  const MIRRORS = [['lr', '左右'], ['ud', '上下'], ['fb', '裏表']];
+  function mirrorFold(path, how) {
     const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
     if (!it || !it.line || it.chain || it.clip || it.whole) return null;
     let facets = null;
     try { facets = facetsBefore(path); } catch (e) { return null; }
     if (!facets) return null;
-    const bb = G.bbox(facets.map((f) => f.pts)), w = bb.x0 + bb.x1;
-    const mir = (p) => [Math.round((w - p[0]) * 1e12) / 1e12, p[1]];
-    const line = it.line.map(mir);
+    const out = how === 'fb' ? backFold(facets, it) : mirroredFold(facets, it, how);
+    if (!out) return null;
+    // もうある折りと重なるなら出さない。同じ線でも、表と裏で別々の紙を折るものは重ならない
     const same = (a, b) => [0, 1].every((k) => Math.abs(G.side(a[k], b[0], b[1])) < 1e-3);
-    if (list.some((x) => x.line && same(line, x.line))) return null;
+    const apart = (x) => (x.kind || 'valley') !== (out.kind || 'valley') && x.pick && out.pick && !x.pick.some((i) => out.pick.includes(i));
+    return list.some((x) => x.line && same(out.line, x.line) && !apart(x)) ? null : out;
+  }
+  function mirroredFold(facets, it, how) {
+    const bb = G.bbox(facets.map((f) => f.pts)), r12 = (v) => Math.round(v * 1e12) / 1e12;
+    const mir = how === 'ud' ? (p) => [p[0], r12(bb.y0 + bb.y1 - p[1])] : (p) => [r12(bb.x0 + bb.x1 - p[0]), p[1]];
+    const line = it.line.map(mir);
     const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
     if (it.at) out.at = mir(it.at);
     if (it.move) out.move = mir(it.move);
@@ -839,12 +848,27 @@
       if (!n) delete out.pick;
       else if (n !== layerCount(facets, it.at || it.move)) out.pick = all;
       else {
-        // くっついている紙の分かれ方は左右で違うことがあるので、まとまりごとに選び直す
+        // くっついている紙の分かれ方は反対側で違うことがあるので、まとまりごとに選び直す
         const g = O.Engine.pickGroups(facets, line, at) || [all];
         out.pick = [].concat(...g.filter((x) => x.some((i) => it.pick.includes(i)))).sort((a, b) => a - b);
       }
     }
     return out;
+  }
+  // 上から何枚かを折る指定のとき、下から同じ枚数を反対の向きへ折るもの。同じ紙にかかってしまうなら null
+  function backFold(facets, it) {
+    const at = it.at || it.move;
+    if (!at || !it.pick || !it.pick.length) return null;
+    const n = layerCount(facets, at), back = it.pick.map((i) => n - 1 - i);
+    const g = O.Engine.pickGroups(facets, it.line, at);
+    if (!g) return null;
+    const pick = [].concat(...g.filter((x) => x.some((i) => back.includes(i)))).sort((a, b) => a - b);
+    if (!pick.length || pick.some((i) => it.pick.includes(i))) return null;
+    return Object.assign(JSON.parse(JSON.stringify(it)), { pick, kind: it.kind === 'mountain' ? 'valley' : 'mountain' });
+  }
+  function mirrorHtml(path) {
+    const able = MIRRORS.filter(([how]) => mirrorFold(path, how));
+    return able.length ? `<div class="ef-mirror">反対側にも追加：${able.map(([how, label]) => `<button data-act="mirror" data-how="${how}" data-path="${esc(JSON.stringify(path))}">${label}</button>`).join('')}</div>` : '';
   }
   // 同時に折るほかの折りで紙をしぼっているのに、こちらが未指定だと、こちらだけ上の紙まで折れてしまう。
   // 折り線と点が決まったら、その点の紙ぜんぶを選んでおく
@@ -979,7 +1003,7 @@
         if (b.dataset.pick) (getAt(doc, folds) || []).forEach((_, k) => matchPick(folds.concat(k)));
         break;
       }
-      case 'mirror': { const m = mirrorFold(path); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
+      case 'mirror': { const m = mirrorFold(path, b.dataset.how); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
       case 'revnext': applyReverse(path, +b.dataset.n); active = null; break;
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
       case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
