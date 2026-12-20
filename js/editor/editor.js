@@ -268,6 +268,7 @@
   // ---- 図（クリックで点・線を指定）-------------------------------------------
   let renderer = null;
   let snaps = [], segs = [], hover = null;
+  let gridDiv = 4, grid = { lines: [], pts: [] };   // グリッド：紙の辺を gridDiv 等分した点を、たてよこに延長したもの（0 = なし）
   function contains(poly, p) {
     let s = 0;
     for (let i = 0; i < poly.length; i++) {
@@ -327,6 +328,54 @@
     for (const [p, q] of wholeEdges(facets)) if (G.len(G.sub(q, p)) > 0.2) for (const t of [0.5, 0.25, 0.75]) add(G.lerp(p, q, t));
     snaps = pts;
   }
+  // グリッドの向きと間かく。紙の外側の辺を基準にする
+  function gridFrame(facets) {
+    const bb = G.bbox(facets.map((f) => f.pts));
+    const axis = (d, p, len) => ({ d, p, len });
+    const all = [].concat(...facets.map((f) => f.pts));
+    // 外側の辺：すべての頂点が片側にある辺
+    const outer = wholeEdges(facets).filter(([a, b]) => {
+      const n = G.norm(G.sub(b, a)), v = all.map((p) => G.cross(n, G.sub(p, a)));
+      return Math.min(...v) > -1e-5 || Math.max(...v) < 1e-5;
+    }).map(([a, b]) => axis(G.norm(G.sub(b, a)), a, G.len(G.sub(b, a)))).sort((x, y) => y.len - x.len);
+    const along = (d) => outer.find((e) => Math.abs(G.cross(e.d, d)) < 1e-4);
+    const hx = along([1, 0]), hy = along([0, 1]);
+    // たてよこの辺がなく、直角に交わる辺があるとき（角を上にした四角など）は、その辺の向きに合わせる
+    if (!hx && !hy && outer.length) {
+      const e = outer[0], q = outer.find((x) => Math.abs(G.dot(x.d, e.d)) < 1e-4);
+      if (q && q.len > e.len * 0.9) return [e, q];
+    }
+    return [hx || axis([1, 0], [bb.x0, bb.y0], bb.x1 - bb.x0), hy || axis([0, 1], [bb.x0, bb.y0], bb.y1 - bb.y0)];
+  }
+  // 見えている範囲 vb いっぱいに広げた、グリッドの線と交点
+  function buildGrid(facets, vb) {
+    grid = { lines: [], pts: [] };
+    if (!gridDiv) return;
+    const [A, B] = gridFrame(facets);
+    const corners = [[vb.x, vb.y], [vb.x + vb.w, vb.y], [vb.x, vb.y + vb.h], [vb.x + vb.w, vb.y + vb.h]];
+    // 間かく：細かすぎるときは倍にする。たてと横で大きくちがうときは、広いほうを半分にして、マスを正方形に近づける
+    const steps = [A, B].map((e) => { let x = e.len / gridDiv; while (x < vb.w * 0.028) x *= 2; return x; });
+    for (const [i, j] of [[0, 1], [1, 0]]) while (steps[i] > steps[j] * 1.5 && steps[i] / 2 > vb.w * 0.06) steps[i] /= 2;
+    const ticks = (e, step) => {
+      const t = corners.map((c) => G.dot(G.sub(c, e.p), e.d));
+      const out = [];
+      for (let k = Math.ceil(Math.min(...t) / step); k <= Math.max(...t) / step; k++) out.push(k * step);
+      return out;
+    };
+    const ta = ticks(A, steps[0]), tb = ticks(B, steps[1]);
+    // 点 p：A の向きに s、B の向きに t（A と B は直角）
+    const at = (s, t) => G.add(G.mul(A.d, s + G.dot(A.p, A.d)), G.mul(B.d, t + G.dot(B.p, B.d)));
+    const far = vb.w * 3;
+    const mid = (e) => G.dot(G.sub([vb.x + vb.w / 2, vb.y + vb.h / 2], e.p), e.d);
+    for (const s of ta) grid.lines.push([at(s, mid(B) - far), at(s, mid(B) + far)]);
+    for (const t of tb) grid.lines.push([at(mid(A) - far, t), at(mid(A) + far, t)]);
+    for (const s of ta) for (const t of tb) {
+      const p = rp(at(s, t));
+      if (p[0] < vb.x || p[0] > vb.x + vb.w || p[1] < vb.y || p[1] > vb.y + vb.h) continue;
+      // 紙の点のすぐそばには置かない（どちらを選んだのか、見分けがつかないため）
+      if (!snaps.some((q) => G.len(G.sub(p, q)) < vb.w * 0.012)) grid.pts.push(p);
+    }
+  }
   function segX([a, b], [c, d]) {
     const r = G.sub(b, a), s = G.sub(d, c);
     const den = r[0] * s[1] - r[1] * s[0];
@@ -357,6 +406,8 @@
   function snapPoint(p) {
     let best = null, bd = tolUnits(14);
     for (const q of snaps) { const d = G.len(G.sub(p, q)); if (d < bd) { bd = d; best = q; } }
+    // グリッドの点は、紙の点より少しくっつきにくくする
+    for (const q of grid.pts) { const d = G.len(G.sub(p, q)) * 1.4; if (d < bd) { bd = d; best = q; } }
     return best || rp(p);
   }
   function nearestSeg(p) {
@@ -374,6 +425,7 @@
     renderer.setTarget(bb, true);
     renderer.render(O.Engine.still(st.facets), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
     buildSnaps(st.facets);
+    buildGrid(st.facets, renderer.vb);
     drawOverlay();
   }
 
@@ -385,6 +437,8 @@
     const u = vb.w / 100;
     const out = [];
     const picking = !!active;
+    for (const [p, q] of grid.lines) out.push(`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${picking ? '#7c3aed' : '#6b5a48'}" stroke-width="1" opacity="${picking ? 0.3 : 0.16}" vector-effect="non-scaling-stroke"/>`);
+    if (picking) for (const q of grid.pts) out.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${u * 0.5}" fill="#7c3aed" opacity="0.4"/>`);
     for (const q of snaps) out.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${u * (picking ? 0.75 : 0.45)}" fill="${picking ? '#7c3aed' : '#9a8f80'}" opacity="${picking ? 0.55 : 0.35}"/>`);
     // 選んでいる手順の点と線
     const step = sel >= 0 ? doc.model.steps[sel] : null;
@@ -1072,6 +1126,7 @@
     });
     $('#ed-export').addEventListener('click', exportJson);
     $('#ed-import').addEventListener('change', (e) => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
+    $('#ed-grid').addEventListener('change', (e) => { gridDiv = +e.target.value; renderCanvas(); });
     $('#ed-after').addEventListener('change', (e) => { showAfter = e.target.checked; active = null; renderForm(); renderCanvas(); });
     $('#ed-preview').addEventListener('click', preview);
     $('#ed-submit').addEventListener('click', submit);

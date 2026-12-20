@@ -284,12 +284,13 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ed-main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 20px; align-items: start; }
 .ed-canvas-col { position: sticky; top: 12px; }
 .ed-canvas-label { font-weight: 700; margin-bottom: 6px; }
-.ed-canvas-wrap { position: relative; aspect-ratio: 1 / 1; max-height: calc(100vh - 150px); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background-color: #efe7d8;
-  background-image: linear-gradient(rgba(120, 95, 60, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 95, 60, .07) 1px, transparent 1px); background-size: 28px 28px; }
+.ed-canvas-wrap { position: relative; aspect-ratio: 1 / 1; max-height: calc(100vh - 150px); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background-color: #efe7d8; }
 #ed-canvas, #ed-over { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #ed-over.picking { cursor: crosshair; }
 .ed-tool-msg { margin: 8px 0 4px; font-size: 14px; color: #5b21b6; font-weight: 600; min-height: 1.5em; }
 .ed-after { font-size: 14px; }
+.ed-grid { display: block; margin: 4px 0 8px; font-size: 14px; }
+.ed-grid select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .ed-side { min-width: 0; }
 .pick-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 4px 0; }
 .pick-card { font: inherit; font-size: 13px; line-height: 1.35; padding: 4px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); cursor: pointer; text-align: center; }

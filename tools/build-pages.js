@@ -720,6 +720,7 @@ page({
             <svg id="ed-over" role="img" aria-label="折り線を指定する図"></svg>
           </div>
           <p id="ed-tool-msg" class="ed-tool-msg"></p>
+          <label class="ed-grid">グリッド <select id="ed-grid"><option value="4" selected>辺の4等分</option><option value="8">辺の8等分</option><option value="0">なし</option></select></label>
           <label class="ed-after"><input type="checkbox" id="ed-after"> 選んだ手順を折ったあとの形を見る</label>
         </div>
         <div class="ed-side">
