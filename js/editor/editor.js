@@ -827,8 +827,11 @@
   const layerCount = (facets, at) => new Set(facets.filter((f) => contains(f.pts, at)).map((f) => f.z)).size;
   // 折り path を、反対側にうつしたもの。つくれなければ null（線が未指定・線が対称・もう追加ずみ など）
   //   how … 'lr' 左右反対（まん中の縦線でうつす）／ 'ud' 上下反対（まん中の横線でうつす）
+  //         'pt' 点対称（まん中の点を中心に、180°回した位置へうつす）
   //         'fb' 裏表反対（同じ場所の、うら側から同じ枚数の紙を、反対の向きへ折る）
-  const MIRRORS = [['lr', '左右'], ['ud', '上下'], ['fb', '裏表']];
+  const MIRRORS = [['lr', '左右', 'まん中の縦線で、左右反対の位置'], ['ud', '上下', 'まん中の横線で、上下反対の位置'],
+    ['pt', '点対称', 'まん中の点を中心に、180°回した位置'], ['fb', '裏表', '同じ場所の、うら側の紙']];
+  const sameLine = (a, b) => [0, 1].every((k) => Math.abs(G.side(a[k], b[0], b[1])) < 1e-3);
   function mirrorFold(path, how) {
     const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
     if (!it || !it.line || it.chain || it.clip || it.whole) return null;
@@ -838,13 +841,12 @@
     const out = how === 'fb' ? backFold(facets, it) : mirroredFold(facets, it, how);
     if (!out) return null;
     // もうある折りと重なるなら出さない。同じ線でも、表と裏で別々の紙を折るものは重ならない
-    const same = (a, b) => [0, 1].every((k) => Math.abs(G.side(a[k], b[0], b[1])) < 1e-3);
     const apart = (x) => (x.kind || 'valley') !== (out.kind || 'valley') && x.pick && out.pick && !x.pick.some((i) => out.pick.includes(i));
-    return list.some((x) => x.line && same(out.line, x.line) && !apart(x)) ? null : out;
+    return list.some((x) => x.line && sameLine(out.line, x.line) && !apart(x)) ? null : out;
   }
   function mirroredFold(facets, it, how) {
     const bb = G.bbox(facets.map((f) => f.pts)), r12 = (v) => Math.round(v * 1e12) / 1e12;
-    const mir = how === 'ud' ? (p) => [p[0], r12(bb.y0 + bb.y1 - p[1])] : (p) => [r12(bb.x0 + bb.x1 - p[0]), p[1]];
+    const mir = (p) => [how === 'ud' ? p[0] : r12(bb.x0 + bb.x1 - p[0]), how === 'lr' ? p[1] : r12(bb.y0 + bb.y1 - p[1])];
     const line = it.line.map(mir);
     const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
     if (it.at) out.at = mir(it.at);
@@ -874,8 +876,12 @@
     return Object.assign(JSON.parse(JSON.stringify(it)), { pick, kind: it.kind === 'mountain' ? 'valley' : 'mountain' });
   }
   function mirrorHtml(path) {
-    const able = MIRRORS.filter(([how]) => mirrorFold(path, how));
-    return able.length ? `<div class="ef-mirror">反対側にも追加：${able.map(([how, label]) => `<button data-act="mirror" data-how="${how}" data-path="${esc(JSON.stringify(path))}">${label}</button>`).join('')}</div>` : '';
+    const made = {};
+    for (const [how] of MIRRORS) made[how] = mirrorFold(path, how);
+    // 横・縦の線では、点対称が上下・左右と同じ折りになるので出さない
+    if (made.pt && ['lr', 'ud'].some((k) => made[k] && sameLine(made.pt.line, made[k].line))) made.pt = null;
+    const able = MIRRORS.filter(([how]) => made[how]);
+    return able.length ? `<div class="ef-mirror">反対側にも追加：${able.map(([how, label, hint]) => `<button title="${hint}" data-act="mirror" data-how="${how}" data-path="${esc(JSON.stringify(path))}">${label}</button>`).join('')}</div>` : '';
   }
   // 同時に折るほかの折りで紙をしぼっているのに、こちらが未指定だと、こちらだけ上の紙まで折れてしまう。
   // 折り線と点が決まったら、その点の紙ぜんぶを選んでおく
