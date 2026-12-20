@@ -38,7 +38,14 @@
           const tc = G.dot(G.sub(c, a), u), te = G.dot(G.sub(e, a), u);
           const lo = Math.max(0, Math.min(tc, te)), hi = Math.min(L, Math.max(tc, te));
           if (hi - lo < 1e-5) continue;
-          out.push({ i, j, a: { k, t: [lo / L, hi / L] }, b: { k: l, t: [(lo - tc) / (te - tc), (hi - tc) / (te - tc)] } });
+          // 折りすじのない継ぎ目（ghost）の区間は、線を引かない
+          let iv = [[lo, hi, false]];
+          for (const [g, h] of (A.ghost || []).concat(B.ghost || [])) {
+            if (Math.abs(G.cross(u, G.sub(g, a))) > 1e-5 || Math.abs(G.cross(u, G.sub(h, a))) > 1e-5) continue;
+            const x = G.dot(G.sub(g, a), u), y = G.dot(G.sub(h, a), u), m = Math.min(x, y), M = Math.max(x, y);
+            iv = iv.flatMap(([p0, p1, gh]) => (gh ? [[p0, p1, gh]] : [[p0, Math.min(p1, m), false], [Math.max(p0, m), Math.min(p1, M), true], [Math.max(p0, M), p1, false]])).filter((v) => v[1] - v[0] > 1e-5);
+          }
+          for (const [x, y, ghost] of iv) out.push({ i, j, ghost, a: { k, t: [x / L, y / L] }, b: { k: l, t: [(x - tc) / (te - tc), (y - tc) / (te - tc)] } });
         }
       }
     }
@@ -108,15 +115,15 @@
         // rig: 立体の表示で、いっしょに動く部分の名前。ちがう部分との境は、折れているので実線
         if (A.face !== B.face || A.rig !== B.rig) continue;
         if ([0, 1].some((n) => G.len(G.sub(onEdge(A.pts, q.a, n), onEdge(B.pts, q.b, n))) > 0.01)) continue;
-        res[i].push({ k: q.a.k, t: q.a.t, draw: i > j });
-        res[j].push({ k: q.b.k, t: q.b.t.slice().sort((x, y) => x - y), draw: j > i });
+        res[i].push({ k: q.a.k, t: q.a.t, draw: i > j, ghost: q.ghost });
+        res[j].push({ k: q.b.k, t: q.b.t.slice().sort((x, y) => x - y), draw: j > i, ghost: q.ghost });
       }
       // 手前の層に同じ折りすじが引いてあれば、奥の層の線は引かない（奥の面の白い色が、手前の線のふちからにじむので）
       const over = [], tol = 0.003;
       for (let i = res.length - 1; i >= 0; i--) {
         const P = sorted[i].pts, mine = [];
         for (const c of res[i]) {
-          if (!c.draw) continue;
+          if (!c.draw || c.ghost) continue;
           const a = onEdge(P, c, 0), b = onEdge(P, c, 1);
           if (over.some((o) => onSeg(a, o, tol) && onSeg(b, o, tol))) c.draw = false;
           else mine.push([a, b]);
@@ -129,7 +136,7 @@
     paperSvg(pts, fill, cr) {
       const d = pathOf(pts);
       if (!cr.length) return `<path d="${d}" fill="${fill}" ${EDGE} stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
-      let solid = '', dash = '', pen = null;
+      let solid = '', dash = '', join = '', pen = null;
       const seg = (p, q) => `M${fmt(p[0])} ${fmt(p[1])}L${fmt(q[0])} ${fmt(q[1])}`;
       const line = (p, q) => {
         solid += pen && G.len(G.sub(pen, p)) < 1e-6 ? `L${fmt(q[0])} ${fmt(q[1])}` : seg(p, q);
@@ -140,7 +147,7 @@
         let t = 0;
         for (const c of cr.filter((x) => x.k === k).sort((x, y) => x.t[0] - y.t[0])) {
           if (c.t[0] > t + 1e-4) line(G.lerp(p, q, t), G.lerp(p, q, c.t[0]));
-          if (c.draw) dash += seg(G.lerp(p, q, c.t[0]), G.lerp(p, q, c.t[1]));
+          if (c.draw) { const s = seg(G.lerp(p, q, c.t[0]), G.lerp(p, q, c.t[1])); join += s; if (!c.ghost) dash += s; }
           t = Math.max(t, c.t[1]);
         }
         if (t < 1 - 1e-4) line(G.lerp(p, q, t), q);
@@ -148,7 +155,8 @@
       const at = 'fill="none" vector-effect="non-scaling-stroke"';
       return `<path d="${d}" fill="${fill}"/>` +
         // 折りすじの両側の面の間に、下の色が細く見えないように、同じ色の線でつなぐ
-        (dash ? `<path d="${dash}" ${at} stroke="${fill}" stroke-width="1.4"/><path d="${dash}" ${at} ${CREASE}/>` : '') +
+        (join ? `<path d="${join}" ${at} stroke="${fill}" stroke-width="1.4"/>` : '') +
+        (dash ? `<path d="${dash}" ${at} ${CREASE}/>` : '') +
         (solid ? `<path d="${solid}" ${at} ${EDGE} stroke-linecap="round" stroke-linejoin="round"/>` : '');
     }
 

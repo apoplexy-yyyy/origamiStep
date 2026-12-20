@@ -16,6 +16,8 @@
 //
 // subFold のオプション
 //   line:[p1,p2]  折り線     move:[x,y] 動かす側にある点     kind:'valley'|'mountain'
+//   span:true     折り線を、line の2点の間だけにする。
+//                 crease：2点の間にだけ折りすじが残る。fold：2点の間で紙が切り離せるとき、その先の部分だけを折る
 //   only:['A&B',...] / except:[...]  タグで動かす層を選ぶ（'&' は AND、配列は OR）
 //   pick:[0,1,...] / at:[x,y]  点 at（省略時は move）に重なっている層を上から数え、その番号の層だけを選ぶ（0 がいちばん上）
 //   clip:[{line:[p1,p2], keep:[x,y]}]  動かす範囲をさらに半平面で制限
@@ -107,8 +109,58 @@
   // 同じ面には同じ配列を返す（描く側が、前と同じ面の並びかどうかを配列で見分けられるように）
   const paperOf = new WeakMap();
   function paperPts(f) {
-    if (!paperOf.has(f)) paperOf.set(f, origPoly(f));
+    if (!paperOf.has(f)) { const p = origPoly(f); p.ghost = ghostsOf(f); paperOf.set(f, p); }
     return paperOf.get(f);
+  }
+
+  // ---- 折りすじのない継ぎ目（ghost）----------------------------------------
+  // 面はどれも凸多角形なので、紙の途中で終わる折りすじ（span）でも、計算のうえでは紙のふちまで切り分ける。
+  // そのうち折りすじではない区間を、面のタグに '~x1,y1,x2,y2'（元の紙の座標）として付けておき、線を描かず、点もくっつかないようにする。
+  // タグは、どの折り方でも面といっしょに受けつがれる
+  const ghostTag = ([p, q]) => '~' + [...p, ...q].map((v) => +v.toFixed(10)).join(',');
+  function ghostsOf(f) {
+    return (f.tags || []).filter((t) => t[0] === '~').map((t) => { const v = t.slice(1).split(',').map(Number); return [[v[0], v[1]], [v[2], v[3]]]; });
+  }
+  // 線分 seg から、同じ直線にのっている線分 cuts の部分を除いた残り
+  function minus(seg, cuts) {
+    const [a, b] = seg, L = G.len(G.sub(b, a));
+    if (L < 1e-9) return [];
+    const d = G.mul(G.sub(b, a), 1 / L);
+    let iv = [[0, L]];
+    for (const [p, q] of cuts) {
+      if (Math.abs(G.cross(d, G.sub(p, a))) > 1e-5 || Math.abs(G.cross(d, G.sub(q, a))) > 1e-5) continue;
+      const t = [G.dot(G.sub(p, a), d), G.dot(G.sub(q, a), d)], lo = Math.min(...t), hi = Math.max(...t);
+      iv = iv.flatMap(([x, y]) => [[x, Math.min(y, lo)], [Math.max(x, hi), y]]).filter(([x, y]) => y - x > 1e-5);
+    }
+    return iv.map(([x, y]) => [G.add(a, G.mul(d, x)), G.add(a, G.mul(d, y))]);
+  }
+  // 面のふちのうち、折りすじか紙のはしになっている区間（今の座標）
+  function realEdges(f) {
+    const src = origPoly(f), gh = ghostsOf(f);
+    return f.pts.flatMap((p, i) => {
+      const k = (i + 1) % f.pts.length;
+      return gh.length ? minus([src[i], src[k]], gh).map((s) => s.map((v) => aff(f.m || ID, v))) : [[p, f.pts[k]]];
+    });
+  }
+  // つながり q（joints の1つ）のうち、折りすじになっている区間（今の座標）
+  function realSegs(facets, q) {
+    const A = facets[q.i], gh = ghostsOf(A).concat(ghostsOf(facets[q.j]));
+    return gh.length ? minus(q.seg.map((v) => affInv(A.m || ID, v)), gh).map((s) => s.map((v) => aff(A.m || ID, v))) : [q.seg];
+  }
+  // 元の紙の線分 real に折りすじが付いたので、そこを継ぎ目の印から外す
+  function unghost(facets, real) {
+    if (!real.length) return;
+    for (const f of facets) if (f.tags.some((t) => t[0] === '~')) {
+      f.tags = f.tags.filter((t) => t[0] !== '~').concat(ghostsOf(f).flatMap((g) => minus(g, real)).map(ghostTag));
+    }
+  }
+  // 面 f の、直線 a–b にのっている辺（今の座標）。なければ null
+  function edgeOn(f, a, b) {
+    for (let i = 0; i < f.pts.length; i++) {
+      const p = f.pts[i], q = f.pts[(i + 1) % f.pts.length];
+      if (Math.abs(G.side(p, a, b)) < 1e-6 && Math.abs(G.side(q, a, b)) < 1e-6 && G.len(G.sub(q, p)) > 1e-5) return [p, q];
+    }
+    return null;
   }
   // 面の一覧を、止まっている図として描くときの形にする。loose: 重なりのゆるみ（下の loosen。0 = ぴったり、1 = ふつう）
   function still(facets, loose) {
@@ -433,7 +485,7 @@
         if (!isFree(f)) { out.push(f); continue; }
         const { mv, st } = halves(f, a, b, sign);
         if (mv && movers.some((M) => linked(M, mv, lines))) {
-          mark(mv);
+          mark(mv, !!st);
           out.push(mv);
           if (st) { st.claim = -1; out.push(st); }
           changed = true;
@@ -495,6 +547,7 @@
     markPicks(work, subs);
 
     subs.forEach((sf, k) => {
+      if (sf.span) { work = claimSpan(work, sf, k); return; }
       const [a, b] = sf.line;
       const sign = sf.whole ? 1 : Math.sign(G.side(sf.move, a, b));
       const next = [];
@@ -574,6 +627,39 @@
 
     const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
+  }
+
+  // 2点の間だけの折り線（span）で折る部分を選ぶ。2点の間にかかる紙を切り、そこから先につながっている紙を動かす
+  function claimSpan(work, sf, k) {
+    const [a, b] = sf.line, sign = Math.sign(G.side(sf.move, a, b)), L = G.len(G.sub(b, a)), d = G.norm(G.sub(b, a));
+    const at = (p) => G.dot(G.sub(p, a), d);
+    const range = (seg) => { const t = seg.map(at); return [Math.min(...t), Math.max(...t)]; };
+    const within = ([lo, hi]) => Math.min(hi, L) - Math.max(lo, 0) > 1e-5;
+    const parts = [], from = [], side = [];
+    let half = false;
+    work.forEach((f, n) => {
+      const { mv, st } = halves(f, a, b, sign);
+      const edge = mv && edgeOn(mv, a, b), r = edge && range(edge), on = r && within(r);
+      if (!mv || !st || !on || f.claim >= 0) { parts.push(f); from.push(n); side.push(on && !st ? 1 : st && !mv && edgeOn(st, a, b) && within(range(edgeOn(st, a, b))) ? -1 : 0); return; }
+      const over = r[0] < -1e-4 || r[1] > L + 1e-4;
+      mv.claim = st.claim = -1;
+      parts.push(mv, st); from.push(n, n); side.push(over ? 2 : 1, -1);
+    });
+    const onSpan = (q) => q.seg.every((p) => Math.abs(G.side(p, a, b)) < 1e-6) && within(range(q.seg));
+    const js = joints(parts).filter((q) => parts[q.i].claim < 0 && parts[q.j].claim < 0 && !onSpan(q));
+    const seeds = parts.map((_, i) => i).filter((i) => side[i] > 0 && parts[i].claim < 0 && selects(parts[i], sf));
+    const got = spread(js, seeds, () => true);
+    for (const i of got) if (side[i] === 2 || side[i] < 0) half = true;
+    if (half) throw new Error('2点の間の線だけでは、その先の紙が切り離せないので折れません。線の両はしを紙のふちに合わせるか、「2点を通る線」を使ってください');
+    const out = [];
+    parts.forEach((f, i) => {
+      if (got.has(i)) { f.claim = k; out.push(f); return; }
+      // どちらの側も動かない紙は、切らずに元のまま残す
+      const twin = from[i] === from[i + 1] ? i + 1 : from[i] === from[i - 1] ? i - 1 : -1;
+      if (twin < 0 || got.has(twin)) out.push(f);
+      else if (twin > i) out.push(work[from[i]]);
+    });
+    return out;
   }
 
   // 2つの凸多角形が、面積をもって重なっているか
@@ -656,7 +742,7 @@
     }
     const use = onLine.length >= 2 ? onLine : all;
     const lo = Math.min(...use) - 0.025, hi = Math.max(...use) + 0.025;
-    const seg = [G.add(a, G.mul(d, lo)), G.add(a, G.mul(d, hi))];
+    const seg = sf.span ? [a, b] : [G.add(a, G.mul(d, lo)), G.add(a, G.mul(d, hi))];
     // 矢印：動く部分の重心 → 移動先
     let area = 0, c = [0, 0];
     for (const pc of moved) {
@@ -695,10 +781,20 @@
     markPicks(work, subs);
     subs.forEach((sf, k) => {
       const [a, b] = sf.line;
-      const next = [];
+      const next = [], cuts = [], real = [];
+      // 新しく切った所（cut）と、前からある継ぎ目・折りすじのうち、この折りすじがかかる所（real）を集める。元の紙の座標
+      const note = (g, cut) => {
+        const seg = g && edgeOn(g, a, b);
+        if (!seg) return;
+        const inv = (s) => s.map((p) => affInv(g.m || ID, p));
+        const rest = sf.span ? minus(seg, [[a, b]]) : [];
+        if (cut) cuts.push(...rest.map(inv));
+        real.push(...minus(seg, rest).map(inv));
+      };
       for (const f of work) {
         if (!selects(f, sf)) { next.push(f); continue; }
         const { mv, st } = halves(f, a, b, 1);
+        if (mv || st) note(mv || st, !!(mv && st));
         for (const part of [mv, st]) {
           if (!part) continue;
           if (sf.tagSides) {
@@ -717,7 +813,13 @@
         work = pullConnected(work,
           (f) => forced(f) || (selects(f, sf) && Math.sign(G.side(G.centroid(f.pts), a, b)) === sign),
           (f) => !forced(f) && !subs.some((s2) => selects(f, s2)),
-          a, b, sign, [sf.line], (f) => { f.force = (f.force || []).concat([k]); });
+          a, b, sign, [sf.line], (f, cut) => { f.force = (f.force || []).concat([k]); note(f, cut); });
+      }
+      unghost(work, real);
+      // 切った線の両側の面に、印を付ける
+      for (const c of cuts) for (const f of work) {
+        const e = edgeOn({ pts: origPoly(f) }, c[0], c[1]);
+        if (e && minus(e, [c]).reduce((t, x) => t + G.len(G.sub(x[1], x[0])), 0) < G.len(G.sub(e[1], e[0])) - 1e-5) f.tags = f.tags.concat([ghostTag(c)]);
       }
     });
 
@@ -1165,8 +1267,9 @@
       const mine = js.filter((q) => ids.includes(q.i));
       const keep = () => ids.forEach((k) => out.push(facets[k]));
       if (!mine.some((q) => close(q.seg) && !exact(q.seg))) return keep();
-      const tags = JSON.stringify(f.tags);
-      if (ids.some((k) => facets[k].z !== f.z || JSON.stringify(facets[k].tags) !== tags)) return keep();
+      const named = (g) => JSON.stringify(g.tags.filter((t) => t[0] !== '~')), tags = named(f);
+      if (ids.some((k) => facets[k].z !== f.z || named(facets[k]) !== tags)) return keep();
+      const allTags = Array.from(new Set(ids.flatMap((k) => facets[k].tags)));
       // 1枚の形（へこみのある形は、元のまま）
       const P = [].concat(...ids.map((k) => facets[k].pts)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       const half = (list) => {
@@ -1181,7 +1284,7 @@
       const pts = half(P).concat(half(P.slice().reverse()));
       const sum = ids.reduce((t, k) => t + Math.abs(G.area(facets[k].pts)), 0);
       if (Math.abs(Math.abs(G.area(pts)) - sum) > 1e-5) return keep();
-      let parts = [Object.assign(clone(f), { pts })];
+      let parts = [Object.assign(clone(f), { pts, tags: allTags })];
       const longFirst = mine.slice().sort((x, y) => G.len(G.sub(y.seg[1], y.seg[0])) - G.len(G.sub(x.seg[1], x.seg[0])));
       for (const { seg } of longFirst) {
         if (close(seg) || G.len(G.sub(seg[1], seg[0])) < 2e-3) continue;
@@ -2163,6 +2266,10 @@
         for (const rt of step.retag || []) {
           for (const f of c.post) if (selects(f, rt) && !f.tags.includes(rt.add)) f.tags.push(rt.add);
         }
+        // 折りすじのなかった継ぎ目が折られたら、そこは折りすじになる
+        if (c.post.some((f) => f.tags.some((t) => t[0] === '~'))) {
+          unghost(c.post, joints(c.post).filter((q) => !q.flat).map((q) => q.seg.map((p) => affInv(c.post[q.i].m || ID, p))));
+        }
         states.push(c.post);
         return Object.assign({}, step, c);
       } catch (e) {
@@ -2360,7 +2467,10 @@
         const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
         return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
       }
-      case 'crease': return pre + '図の線で折って戻し、折りすじをつけます。';
+      case 'crease': {
+        const span = (step.folds || [step]).some((f) => f.span);
+        return pre + (span ? '図の線で軽く折り、線のところだけ押さえて折りすじをつけ、戻します。' : '図の線で折って戻し、折りすじをつけます。');
+      }
       case 'flip': return 'うら返します。';
       case 'rotate': return '向きを変えます。';
       case 'reverse': return pre + '中割り折りにします。';
@@ -2378,6 +2488,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

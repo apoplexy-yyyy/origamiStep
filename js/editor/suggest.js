@@ -217,7 +217,7 @@
 
   // 1か所に集まる折りすじから、平らに畳める組み合わせを探す
   function collapse(facets, js) {
-    const creases = mergeSegs(js.filter((q) => q.flat).map((q) => q.seg));
+    const creases = mergeSegs(js.filter((q) => q.flat).flatMap((q) => O.Engine.realSegs(facets, q)));
     // 折りすじの交点
     const vs = [];
     creases.forEach((A, i) => creases.forEach((B, j) => {
@@ -299,7 +299,7 @@
 
   // 背（折り目）の先がとがっているところを探し、先を折りこむ
   function reverse(facets, js) {
-    const creases = mergeSegs(js.filter((q) => q.flat).map((q) => q.seg));
+    const creases = mergeSegs(js.filter((q) => q.flat).flatMap((q) => O.Engine.realSegs(facets, q)));
     const out = [];
     for (const h of mergeSegs(js.filter((q) => !q.flat).map((q) => q.seg))) {
       for (const [tip, root] of [[h[0], h[1]], [h[1], h[0]]]) {
@@ -343,7 +343,7 @@
 
   // 左右対称な角を持つ1枚を探し、左右のふちを中心線へ合わせる線で花弁折りにする
   function petal(facets, js) {
-    const creases = js.filter((q) => q.flat).map((q) => q.seg);
+    const creases = js.filter((q) => q.flat).flatMap((q) => O.Engine.realSegs(facets, q));
     const out = [];
     for (const sh of sheets(facets, js)) {
       const P = hull([].concat(...sh.map((f) => f.pts)));

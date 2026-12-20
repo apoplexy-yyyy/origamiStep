@@ -22,7 +22,7 @@
 
   // 各手順の項目。t: 種類、k: データの名前、req: 必須
   const FOLD_ITEM = [
-    { k: 'line', t: 'line', label: '折り線', req: true },
+    { k: 'line', t: 'line', span: true, label: '折り線', req: true },
     { k: 'move', t: 'point', label: '動かす側の点', req: true, hint: '折り線のどちら側を動かすか。動かしたい側の紙の上をクリック' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
     { k: 'pick', t: 'pick', label: 'どの紙を折るか', hint: '折ったあとの絵です。折りたい形を選んでください。折る側でつながっている紙は、一緒に折れます。' },
@@ -31,7 +31,7 @@
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
   ];
   const CREASE_ITEM = [
-    { k: 'line', t: 'line', label: '折りすじの線', req: true },
+    { k: 'line', t: 'line', span: true, label: '折りすじの線', req: true },
     { k: 'move', t: 'point', label: '折る側の点（任意）', hint: '指定しなければ、折り線で分けた短い側を折って戻します' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
     { k: 'pick', t: 'pick', label: 'どの紙にすじをつけるか', hint: '折りすじをつけるために折ったところの絵です。このあと開いて戻します。' },
@@ -308,8 +308,7 @@
     const lines = new Map();
     for (const f of facets) {
       const sheet = [].concat(...f.m).map((v) => Math.round(v * 1e3)).join();
-      f.pts.forEach((p, i) => {
-        const q = f.pts[(i + 1) % f.pts.length];
+      O.Engine.realEdges(f).forEach(([p, q]) => {
         if (G.len(G.sub(q, p)) < 1e-6) return;
         if (!lines.has(sheet)) lines.set(sheet, []);
         const L = lines.get(sheet);
@@ -336,9 +335,9 @@
     const add = (p) => { if (!pts.some((q) => Math.abs(q[0] - p[0]) < 1e-5 && Math.abs(q[1] - p[1]) < 1e-5)) pts.push(rp(p)); };
     segs = [];
     for (const f of facets) {
-      f.pts.forEach((p, i) => {
-        const q = f.pts[(i + 1) % f.pts.length];
+      O.Engine.realEdges(f).forEach(([p, q]) => {
         add(p);
+        add(q);
         add(G.lerp(p, q, 0.5));
         if (!segs.some(([a, b]) => (G.len(G.sub(a, p)) < 1e-6 && G.len(G.sub(b, q)) < 1e-6) || (G.len(G.sub(a, q)) < 1e-6 && G.len(G.sub(b, p)) < 1e-6))) segs.push([p, q]);
       });
@@ -503,7 +502,7 @@
     for (const f of fields) {
       const v = obj[f.k];
       if (v == null) continue;
-      if ((f.t === 'line' || f.t === 'point') && Array.isArray(v)) cb(f.t, v, path.concat(f.k), f.label.replace(/（.*/, ''), !!f.segment);
+      if ((f.t === 'line' || f.t === 'point') && Array.isArray(v)) cb(f.t, v, path.concat(f.k), f.label.replace(/（.*/, ''), !!f.segment || !!obj.span);
       else if (f.t === 'list') v.forEach((it, i) => walkFields(it, f.item, path.concat(f.k, i), cb));
       else if (f.t === 'parts') v.forEach((p, i) => walkFields(p, partFields(p.type), path.concat(f.k, i), cb));
       else if (f.t === 'marks') v.forEach((mk, i) => { for (const k of ['at', 'from', 'to']) if (mk[k]) cb('point', mk[k], path.concat(f.k, i, k), ''); });
@@ -515,6 +514,7 @@
     switch (active.mode) {
       case 'point': return '点をクリックしてください（紫の点にくっつきます）。';
       case 'two': return n === 0 ? '折り線が通る1つ目の点をクリック' : '2つ目の点をクリック';
+      case 'span': return n === 0 ? '折り線の片方のはしをクリック' : 'もう片方のはしをクリック。線は2点の間だけになり、その先へはのびません';
       case 'p2p': return n === 0 ? '動かす点（重ねるもと）をクリック' : '重ねる先の点をクリック。2点のまん中を通る折り線になります';
       case 'e2e': return n === 0 ? '動かす辺（折りすじ）をクリック' : '重ねる先の辺をクリック。2本の辺が重なる折り線になります';
       default: return '';
@@ -540,7 +540,8 @@
     if (active.mode === 'point') return finishPick(path, pend[0]);
     if (pend.length < 2) return drawOverlay();
     let line = null, moveAt = null;
-    if (active.mode === 'two') {
+    const span = active.mode === 'span';
+    if (active.mode === 'two' || span) {
       if (G.len(G.sub(pend[0], pend[1])) < 1e-6) { pend.pop(); return drawOverlay(); }
       line = [pend[0], pend[1]];
     } else if (active.mode === 'p2p') {
@@ -554,6 +555,8 @@
       if (!line) { pend.pop(); return drawOverlay(); }
       moveAt = pend[0][2];
     }
+    const own = getAt(doc, path.slice(0, -1));
+    if (span) own.span = true; else if (own) delete own.span;
     finishPick(path, line.map(rp), moveAt);
   }
   // 2本の辺を重ねる折り線（角の二等分線。平行ならまん中の線）
@@ -666,9 +669,10 @@
         return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v) : '未指定'}</span>
           <span class="ef-btns"><button data-act="pick" data-mode="point" data-path="${P(p)}">${on ? '指定中…' : '図で指定'}</button>${v && !f.req ? `<button data-act="clear" data-path="${P(p)}">消す</button>` : ''}</span>${hint}</div>`;
       case 'line':
-        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) : '未指定'}</span>
+        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) + (f.span && obj.span ? ' の間' : '') : '未指定'}</span>
           <span class="ef-btns">
-            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">${f.segment ? '両はしの点を指定' : '2点を通る線'}</button>${f.segment ? '' : `
+            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">${f.segment ? '両はしの点を指定' : '2点を通る線'}</button>${f.segment ? '' : `${f.span ? `
+            <button data-act="pick" data-mode="span" data-path="${P(p)}" class="${on && active.mode === 'span' ? 'cur' : ''}">2点の間の線</button>` : ''}
             <button data-act="pick" data-mode="p2p" data-path="${P(p)}" class="${on && active.mode === 'p2p' ? 'cur' : ''}">点を点に合わせる</button>
             <button data-act="pick" data-mode="e2e" data-path="${P(p)}" class="${on && active.mode === 'e2e' ? 'cur' : ''}">辺を辺に合わせる</button>`}
           </span>${hint}</div>`;
@@ -733,6 +737,7 @@
   function foldedWith(facets, path, pick) {
     const own = getAt(doc, path), step = getAt(doc, path.slice(0, -2));
     const me = clean(Object.assign({}, own, { pick: pick || undefined }));
+    if (step.type !== 'fold') delete me.span;   // 折りすじは、折るときは線の先まで折る
     let folds = [me];
     if (step.type === 'fold') {
       // 同時に折るほかの折りも、決まっているものは折った絵にする
@@ -836,7 +841,10 @@
     if (!out) return null;
     // もうある折りと重なるなら出さない。同じ線でも、表と裏で別々の紙を折るものは重ならない
     const apart = (x) => (x.kind || 'valley') !== (out.kind || 'valley') && x.pick && out.pick && !x.pick.some((i) => out.pick.includes(i));
-    return list.some((x) => x.line && sameLine(out.line, x.line) && !apart(x)) ? null : out;
+    // 2点の間だけの線は、同じ直線の上でも、はなれていれば別の折り
+    const d = G.norm(G.sub(out.line[1], out.line[0])), along = (l) => l.map((p) => G.dot(G.sub(p, out.line[0]), d)).sort((x, y) => x - y);
+    const off = (x) => { if (!out.span || !x.span) return false; const p = along(out.line), q = along(x.line); return Math.min(p[1], q[1]) - Math.max(p[0], q[0]) < 1e-3; };
+    return list.some((x) => x.line && sameLine(out.line, x.line) && !apart(x) && !off(x)) ? null : out;
   }
   function mirroredFold(facets, it, how) {
     const bb = G.bbox(facets.map((f) => f.pts)), r12 = (v) => Math.round(v * 1e12) / 1e12;
