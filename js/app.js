@@ -109,7 +109,7 @@
       bb = G.bboxUnion(bb, stateBox(i + 1));
       for (const g of m.compiled[i].guides) {
         if (g.type === 'line') {
-          bb = G.bboxUnion(bb, G.bbox([g.seg]));
+          if (g.seg) bb = G.bboxUnion(bb, G.bbox([g.seg]));
           if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow]));
         } else if (g.type === 'flip') {
           // 下に描く「うら返す」の矢印と文字が入るように

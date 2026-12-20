@@ -73,7 +73,7 @@
     ],
     pull: [FLIP_BEFORE,
       { k: 'pulls', t: 'list', label: '引き出す角（同時に引き出すものを並べる）', itemLabel: '角', min: 1,
-        item: [{ k: 'at', t: 'point', label: '引き出す角（外側の点）', req: true, hint: 'わきの折り目と、二つ折りの折り目が交わる角をクリック。そこから、間にはさまれた角が外へ出ます' }] },
+        item: [{ k: 'at', t: 'point', label: '引き出す角（外側の点）', req: true, hint: '引き出したい角をクリック。両わきを折ってから二つ折りにした形では、わきの折り目と二つ折りの折り目が交わる角をクリックすると、間にはさまれた角が外へ出ます' }] },
       { k: 'tag', t: 'tagname', label: '引き出した部分の名前（任意）' },
     ],
     squash: [FLIP_BEFORE,
@@ -103,7 +103,7 @@
     collapse: '1か所で交わる折りすじが見つかりませんでした。先に「折りすじをつける」で線を付けるか、下の項目を図で指定してください。',
     reverse: '先のとがった、2つ折りの部分が見つかりませんでした。折り線を図で指定してください。',
     squash: '開ける袋が見つかりませんでした。やっこさんのそでのように、切れ目のある四角い袋が上に出ている形で使います。うら側の袋を開くときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
-    pull: '引き出せる角が見つかりませんでした。両わきを内側へ折ってから、さらに二つ折りにした形で使います。うら側の角を引き出すときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
+    pull: '引き出せる角が見つかりませんでした。両わきを内側へ折ってからさらに二つ折りにした形や、てっぺんの角を中心に重なった形で使います。うら側の角を引き出すときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
     petal: '花弁折りにできる部分が見つかりませんでした。正方基本形のように、左右のふちの下に紙がつながった形で使います。うら側を折るときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
   };
   // path の手順（または「続けて行う」の中の動き）を折る直前の紙
@@ -443,7 +443,7 @@
     $('#ed-canvas-label').textContent = st.label;
     renderer.setColor('#e05a47');
     let bb = G.bbox(st.facets.map((f) => f.pts));
-    for (const g of st.guides) if (g.type === 'line') { bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
+    for (const g of st.guides) if (g.type === 'line') { if (g.seg) bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
     renderer.setTarget(bb, true);
     renderer.render(O.Engine.still(st.facets), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
     buildSnaps(st.facets);

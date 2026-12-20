@@ -1323,6 +1323,11 @@
     const pts = (step.pulls || []).map((p) => p.at).filter(Boolean);
     if (!pts.length) throw new Error('引き出す：引き出す所の点がありません');
     const all = pullSpots(facets);
+    // 折り目の角がそこになければ、束を回して引き出す形（swing）を探す
+    if (pts.length === 1 && !all.some((sp) => G.len(G.sub(sp.P, pts[0])) <= 0.02)) {
+      const sp = swingSpots(facets).find((q) => G.len(G.sub(q.at, pts[0])) <= 0.02);
+      if (sp) return compileSwing(facets, step, sp);
+    }
     const pulls = pts.map((p) => {
       const sp = all.slice().sort((x, y) => G.len(G.sub(x.P, p)) - G.len(G.sub(y.P, p)) || y.z - x.z)[0];
       if (!sp || G.len(G.sub(sp.P, p)) > 0.02) throw new Error('引き出す：その点には、間にはさまれた角がありません（二つ折りの折り目と、わきの折り目が交わる、外側の角を選んでください）');
@@ -1453,6 +1458,157 @@
     return cstep.pieces.map((pc) => {
       const tr = T[pc.plate];
       return { id: pc.id, pc, with: closed ? { b: 'L', c: 'D' }[pc.plate[0]] : null, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+    });
+  }
+
+  // ---- swing（手前の束を、角のまわりに回して引き出す）------------------------
+  // 1つの点 P から出る折り目だけで畳まれた部分（水風船の基本形など）で、手前に重なった束 M を、
+  // P のまわりに回して横へ引き出す。束と残り S は、裏返る2枚 X・Y だけでつながっている。
+  //   X：S 側の折り目 hx を軸に裏返り、M 側の折り目は mx → hx の反対側へ。Y も同じ（my → hy の反対側）
+  //   どちらも同じ角度 turn だけ M の側を進めるときだけ、束は形を変えずに回れる（平行四辺形の4節リンク）
+  // 返す形：{ P, at: つまむ角, turn, up: 束が上なら 1・下なら -1, role: 面ごとの 'M'|'X'|'Y'|'S', hx, hy, mx, my }
+  const signedAngle = (a, b) => Math.atan2(G.cross(a, b), G.dot(a, b));
+  function swingSpots(facets) {
+    const js = joints(facets), n = facets.length;
+    // 折れていないつながりでまとめた1枚ごとの番号
+    const id = new Array(n).fill(-1), sheets = [];
+    for (let i = 0; i < n; i++) if (id[i] < 0) { const g = Array.from(spread(js.filter((q) => q.flat), [i], () => true)); g.forEach((k) => { id[k] = sheets.length; }); sheets.push(g); }
+    // 1枚ずつの組ごとに、共有する折り目
+    const bonds = new Map();
+    for (const q of js) {
+      const a = id[q.i], b = id[q.j];
+      if (q.flat || a === b) continue;
+      const k = Math.min(a, b) + '|' + Math.max(a, b);
+      if (!bonds.has(k)) bonds.set(k, { a: Math.min(a, b), b: Math.max(a, b), segs: [] });
+      bonds.get(k).segs.push(q.seg);
+    }
+    const edges = Array.from(bonds.values());
+    const near2 = sheets.map(() => []);
+    edges.forEach((e) => { near2[e.a].push({ to: e.b, segs: e.segs }); near2[e.b].push({ to: e.a, segs: e.segs }); });
+    const straight = (segs) => {       // ぜんぶ同じ直線にのっていれば、その直線
+      const [p, q] = segs.reduce((m, x) => (G.len(G.sub(x[1], x[0])) > G.len(G.sub(m[1], m[0])) ? x : m));
+      return segs.every((x) => x.every((r) => Math.abs(G.cross(G.norm(G.sub(q, p)), G.sub(r, p))) < 1e-5)) ? [p, q] : null;
+    };
+    // 裏返れる1枚：ちょうど2か所の折り目でつながっていて、その折り目が1点 P で交わる
+    const flips = [];
+    sheets.forEach((g, k) => {
+      if (near2[k].length !== 2) return;
+      const [l0, l1] = near2[k].map((q) => straight(q.segs));
+      if (!l0 || !l1) return;
+      const P = lineX(l0[0], l0[1], l1[0], l1[1]);
+      if (!P || !isFinite(P[0]) || !isFinite(P[1])) return;
+      const ray = (segs) => {          // P から折り目の向き。折り目が P の両側へのびていたら使えない
+        const far = [].concat(...segs).reduce((m, p) => (G.len(G.sub(p, P)) > G.len(G.sub(m, P)) ? p : m));
+        const d = G.norm(G.sub(far, P));
+        return [].concat(...segs).every((p) => G.dot(G.sub(p, P), d) > -1e-5) ? d : null;
+      };
+      const d0 = ray(near2[k][0].segs), d1 = ray(near2[k][1].segs);
+      if (d0 && d1) flips.push({ k, P, side: [{ to: near2[k][0].to, d: d0 }, { to: near2[k][1].to, d: d1 }] });
+    });
+    const out = [];
+    const over = (i, j) => overlaps(facets[i].pts, facets[j].pts);
+    for (let i = 0; i < flips.length; i++) for (let j = i + 1; j < flips.length; j++) {
+      const A = flips[i], B = flips[j];
+      if (G.len(G.sub(A.P, B.P)) > 1e-5) continue;
+      // X・Y を外すと、ちょうど2つに分かれること
+      const reach = (from) => {
+        const set = new Set([from]), todo = [from];
+        while (todo.length) for (const q of near2[todo.pop()]) if (q.to !== A.k && q.to !== B.k && !set.has(q.to)) { set.add(q.to); todo.push(q.to); }
+        return set;
+      };
+      if (A.side.some((q) => q.to === B.k) || B.side.some((q) => q.to === A.k)) continue;
+      const c0 = reach(A.side[0].to);
+      if (c0.has(A.side[1].to) || c0.size + reach(A.side[1].to).size + 2 !== sheets.length) continue;
+      for (const m of [0, 1]) {
+        const M = m === 0 ? c0 : reach(A.side[1].to), S = m === 0 ? reach(A.side[1].to) : c0;
+        const bm = B.side.findIndex((q) => M.has(q.to));
+        if (bm < 0 || !S.has(B.side[1 - bm].to)) continue;
+        const mx = A.side[m].d, hx = A.side[1 - m].d, my = B.side[bm].d, hy = B.side[1 - bm].d, P = A.P;
+        const tx = 2 * signedAngle(mx, hx), ty = 2 * signedAngle(my, hy);
+        if (Math.abs(tx - ty) > 2e-4 || Math.abs(tx) < 0.05 || Math.abs(signedAngle(mx, my)) < 1e-3) continue;
+        const role = facets.map((_, f) => (id[f] === A.k ? 'X' : id[f] === B.k ? 'Y' : M.has(id[f]) ? 'M' : 'S'));
+        // 束は、重なっているほかの紙よりぜんぶ上（またはぜんぶ下）にあること
+        let up = 0, mixed = false;
+        for (let f = 0; f < n && !mixed; f++) for (let g = 0; g < n; g++) {
+          if (role[f] !== 'M' || role[g] === 'M' || facets[f].z === facets[g].z || !over(f, g)) continue;
+          const s = Math.sign(facets[f].z - facets[g].z);
+          if (up && s !== up) { mixed = true; break; }
+          up = s;
+        }
+        if (mixed || !up) continue;
+        // つまむ角：束の中でいちばん遠い点のうち、回る向きの先頭にあるもの
+        const pts = [].concat(...facets.filter((_, f) => role[f] === 'M').map((f) => f.pts));
+        const R = Math.max(...pts.map((p) => G.len(G.sub(p, P))));
+        const mid = G.norm(G.add(mx, my));
+        const at = pts.filter((p) => G.len(G.sub(p, P)) > R - 1e-4)
+          .reduce((x, p) => (!x || signedAngle(mid, G.sub(p, P)) * Math.sign(tx) > signedAngle(mid, G.sub(x, P)) * Math.sign(tx) + 1e-6 ? p : x), null);
+        out.push({ P, at, turn: tx, up, role, mx, hx, my, hy, z: Math.max(...facets.filter((_, f) => role[f] === 'M').map((f) => f.z)) });
+      }
+    }
+    return out.sort((x, y) => y.up - x.up || Math.abs(x.turn) - Math.abs(y.turn) || y.z - x.z);
+  }
+
+  function compileSwing(facets, step, sp) {
+    const { P, turn, role, hx, hy } = sp;
+    const ref = (d) => ({ type: 'reflect', a: P, b: G.add(P, d) });
+    const ops = { M: [{ type: 'rotate', c: P, ang: turn, shift: [0, 0] }], X: [ref(hx)], Y: [ref(hy)], S: [] };
+    const pieces = facets.map((f, i) => ({
+      id: i, plate: role[i], pts: f.pts, face: f.face, m: f.m || ID, zStart: f.z, zEnd: f.z, ops: ops[role[i]], moved: role[i] !== 'S', kind: null,
+      tags: role[i] !== 'S' && step.tag ? f.tags.concat([step.tag]) : f.tags.slice(),
+    }));
+    const p3 = (q) => [q[0], q[1], 0];
+    const cstep = { type: 'pull', pieces, swing: { P: p3(P), mx: p3(sp.mx), my: p3(sp.my), hx: p3(hx), hy: p3(hy), up: sp.up } };
+    cstep.adjSet = new Set(joints(facets).map((q) => q.i + '|' + q.j));
+    // 折り上がりの重なり順：閉じる直前の立体での前後から決める
+    const nearEnd = swingPose(cstep, Math.PI - 1e-3);
+    for (const it of nearEnd) { it.rank = it.pc.zStart; tagGroup(it); }
+    const rels = O.Rigid.analyze(nearEnd, null).rels;
+    // 平らにつながった面は同じ高さにそろえる。前後が食い違って決められないときは、面ごとの順にする
+    let post = finish(pieces);
+    const flat = joints(post).filter((q) => q.flat), n = pieces.length, root = pieces.map((_, i) => i);
+    const find = (i) => (root[i] === i ? i : (root[i] = find(root[i])));
+    flat.forEach((q) => { root[find(q.i)] = find(q.j); });
+    const above = new Map();          // 下の1枚 → その上にあるもの
+    rels.forEach((r, k) => {
+      const [a, b] = k.split('|').map(Number), lo = find(r > 0 ? b : a), hi = find(r > 0 ? a : b);
+      if (lo !== hi) { if (!above.has(lo)) above.set(lo, new Set()); above.get(lo).add(hi); }
+    });
+    const heads = Array.from(new Set(root.map((_, i) => find(i)))), level = new Map(), busy = new Set();
+    const minZ = (h) => Math.min(...pieces.filter((_, i) => find(i) === h).map((pc) => pc.zStart));
+    const order = [];
+    const visit = (h) => {
+      if (level.has(h)) return;
+      if (busy.has(h)) throw new Error('角を引き出す：この角は、紙の重なりがからんでいて引き出せません');
+      busy.add(h);
+      for (const u of above.get(h) || []) visit(u);
+      level.set(h, 1); order.unshift(h);
+    };
+    heads.sort((a, b) => minZ(b) - minZ(a)).forEach(visit);
+    for (let i = 0; i < n; i++) pieces[i].zEnd = order.indexOf(find(i));
+    post = finish(pieces);
+    const size = (fs) => joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
+    if (size(pieces) !== size(post)) throw new Error('角を引き出す：この角は、ほかの部分とつながっているので引き出せません');
+    cstep.post = post;
+    cstep.endRanked = true;
+    cstep.guides = [{ type: 'line', seg: null, kind: 'valley', mode: 'fold', arrow: [sp.at, applyOps(sp.at, ops.M, 1)] }];
+    return cstep;
+  }
+  // w（0〜π）だけ裏返したときの立体の位置
+  function swingPose(cstep, w) {
+    const R3 = O.Rigid, V3 = R3.V, k = cstep.swing;
+    const tilt = Math.sign(R3.matVec(R3.axisRot(k.hx, 0.1), k.mx)[2]) || 1;
+    const RX = R3.axisRot(k.hx, tilt * k.up * w), mx = R3.matVec(RX, k.mx);
+    // 向かい合う辺の長さが等しいので、hx ↔ my・mx ↔ hy を入れかえる半回転の軸がある
+    const a = V3.norm(V3.add(mx, k.hy)), my = V3.sub(V3.mul(a, 2 * V3.dot(a, k.hx)), k.hx);
+    const T = {
+      S: { R: R3.IDENT, c: k.P },
+      X: { R: RX, c: k.P },
+      Y: { R: R3.frameRot(k.hy, k.my, k.hy, my), c: k.P },
+      M: { R: R3.frameRot(k.mx, k.my, mx, my), c: k.P },
+    };
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.plate];
+      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
     });
   }
 
@@ -1645,7 +1801,7 @@
   function frame(cstep, t, opts) {
     const items = rawFrame(cstep, t, opts);
     if (cstep.type === 'sequence') return items;   // 中の動きの frame で付けてある
-    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin));
+    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing);
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
     if (opts && opts.loose) loosen(items, cstep.pieces, cstep.post || cstep.pieces, ease(Math.max(0, Math.min(1, t))), opts.loose);
@@ -1669,6 +1825,12 @@
       const dir = Math.sign(R3.matVec(R3.axisRot(kin.m, 0.1), kin.side)[2]) || 1;
       const cam = { R: R3.axisRot(kin.m, -dir * 24 * Math.PI / 180 * Math.sin(Math.PI * t)), c: kin.P };
       return frameFromPose(cstep, squashPose(cstep, phi), cam, phi > Math.PI / 2, opts);
+    }
+    if (cstep.swing) {
+      if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      const w = Math.PI * ease(t);
+      return frameFromPose(cstep, swingPose(cstep, w), null, w > Math.PI / 2, opts);
     }
     if (cstep.type === 'pull' && cstep.kin && t > 0 && t < 1) {
       // 起きた帯と、その間から出てくる角が見えるように、帯の開く向きへ少し傾けて見る
@@ -1778,13 +1940,13 @@
       case 'petal': return pre + '花弁折りにします。';
       case 'collapse': return pre + '折りすじに沿って、平らに畳みます。';
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
-      case 'pull': return pre + '間にはさまれた角をつまんで外へ引き出し、平らにします。';
+      case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
       case 'sequence': return pre + (step.parts || []).map(autoText).join('');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, pockets, pullPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, pullSpots, swingSpots, pockets, pullPose, swingPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

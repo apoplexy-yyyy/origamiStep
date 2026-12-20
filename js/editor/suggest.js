@@ -324,6 +324,8 @@
       out.push({ step: one(x) });
       if (y) out.push({ step: one(y) });
     }
+    // 角のまわりに束を回して引き出す形
+    for (const q of O.Engine.swingSpots(facets)) if (!spots.some((x) => G.len(G.sub(x.P, q.at)) <= 0.02)) out.push({ step: { type: 'pull', pulls: [{ at: rp(q.at) }] } });
     return out;
   }
 
