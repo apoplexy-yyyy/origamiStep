@@ -979,7 +979,10 @@
     const cc = -G.dot(ld, bd), Lr = G.dot(ld, rd);
     // 手前の半分が手前（+z）へ開く向き
     const sigma = R3.matVec(R3.axisRot(b, 0.1), r)[2] > 0 ? 1 : -1;
-    const kin = { P, b, l0, r, s0, cc, Lr, sigma, yaw: (step.yaw == null ? 40 : step.yaw) * Math.PI / 180 };
+    // 見る向き：開いた口がいつも手前を向くように回す（逆へ回すと、口が奥へ開いて背中しか見えない）。
+    // ほかの部分につながっていない2つ折りは、大きく回して、口の中と折りこまれる先をよく見せる
+    const turn = Math.abs(step.yaw == null ? (pieces.some((p) => p.plate === 'ground') ? 40 : 60) : step.yaw);
+    const kin = { P, b, l0, r, s0, cc, Lr, sigma, yaw: sigma * turn * Math.PI / 180 };
     const cstep = { type: 'reverse', pieces, adj, kin, visible: step.visible, adjSet: new Set(adj.map((x) => x.a + '|' + x.b)) };
     cstep.poseAt = (t) => reversePoseA(cstep, ...reverseParams(t));
     cstep.camAt = (t) => ({ R: R3.axisRot(b, kin.yaw * Math.sin(Math.PI * t)), c: P });
