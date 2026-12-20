@@ -1094,6 +1094,28 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  // 下書きをクリップボードへ。clipboard が使えないとき（ファイルを直接開いたときなど）は、選んでコピーする
+  async function copyJson() {
+    const text = JSON.stringify(doc);
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (err) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.readOnly = true;
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      $('#ed-copy').focus();
+    }
+    const msg = $('#ed-copy-msg');
+    msg.textContent = ok ? '下書きをコピーしました。' : 'コピーできませんでした。「下書きを書き出す」を使ってください。';
+    msg.className = ok ? 'ed-ok' : 'ed-err';
+    clearTimeout(copyJson.timer);
+    copyJson.timer = setTimeout(() => { msg.textContent = ''; }, 4000);
+  }
   function importJson(file) {
     const fr = new FileReader();
     fr.onload = () => {
@@ -1185,6 +1207,7 @@
       if (!confirm('今の下書きを消して、新しく作りはじめますか？')) return;
       doc = newDoc(); sel = -1; active = null; renderMeta(); refresh();
     });
+    $('#ed-copy').addEventListener('click', copyJson);
     $('#ed-export').addEventListener('click', exportJson);
     $('#ed-import').addEventListener('change', (e) => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
     $('#ed-grid').addEventListener('change', (e) => { gridDiv = +e.target.value; renderCanvas(); });
