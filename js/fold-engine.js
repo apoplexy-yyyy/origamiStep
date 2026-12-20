@@ -830,9 +830,9 @@
     return frameFromPose(cstep, petalPose(cstep, theta), null, theta > Math.PI / 2, opts);
   }
 
-  // 同じ剛体に乗っている面の印：group（剛体の名前）、flip（裏返っているか）、zs（元の重なり順）
+  // 同じ剛体に乗っている面の印：group（剛体の名前。いまだけ別の剛体と一緒に動いていれば with の名前）、flip（裏返っているか）、zs（元の重なり順）
   function tagGroup(it) {
-    it.group = it.pc.plate;
+    it.group = it.with || it.pc.plate;
     it.flip = it.R[2][2] < 0;
     it.zs = it.pc.zStart;
     return it;
@@ -1418,7 +1418,7 @@
   function pullAngles(w) {
     const u = w / Math.PI, k = 0.3;
     if (u <= k) { const x = u / k; return { psi: PULL_OPEN * x * x * (3 - 2 * x), phi: 0 }; }
-    const q = (u - k) / (1 - k), e = q * q * (2 - q);
+    const q = (u - k) / (1 - k), e = q < 0.005 ? 0 : q * q * (2 - q);   // ごくわずかな間は、前後を決められるほど離れないので 0 とみなす
     return { psi: PULL_OPEN * (1 - e * e * e), phi: Math.PI * e };
   }
   // w だけ進んだときの、L の回転 RL、b1 の回転 Rb、b1 側の m の向き Db、H の折り目の向き u
@@ -1439,6 +1439,9 @@
   }
   function pullPose(cstep, w) {
     const R3 = O.Rigid, kin = cstep.kin, T = { D: { R: R3.IDENT, c: kin.P } };
+    // 角を出しはじめるまでは、b は帯 L に、c は動かない部分 D に、ぴったり重なったまま動く。
+    // 帯が裏返って見えるようになったら、重なりも逆順に見えるように、同じ剛体として前後を決める
+    const closed = pullAngles(w).phi === 0;
     for (const [i, sp] of kin.pulls.entries()) {
       const e = pullEdge(kin, sp, w);
       if (!e) return null;
@@ -1449,7 +1452,7 @@
     }
     return cstep.pieces.map((pc) => {
       const tr = T[pc.plate];
-      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+      return { id: pc.id, pc, with: closed ? { b: 'L', c: 'D' }[pc.plate[0]] : null, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
     });
   }
 
