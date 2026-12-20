@@ -305,10 +305,15 @@
     const camDir = cam[2];   // 見ている人の向き（模型の座標）：画面の奥行き方向の行
     // 面を、見ている人の座標（x 右、y 上、z 手前）の3次元の三角にする。前後は O.Rigid.analyze で奥行きから決める
     const items = [];
-    const tri = (pts3, rank) => {
+    // out: pts3 の回る向きから求めた法線が、外向き（1）か内向き（-1）か
+    // cloth: 袋の紙（下地に重なる外側の紙）か。袋の中に向いた面は、袋の紙も下地も白い
+    const tri = (pts3, out, cloth) => {
       const n = V3.cross(V3.sub(pts3[1], pts3[0]), V3.sub(pts3[2], pts3[0]));
       const nd = V3.dot(n, camDir) / (V3.len(n) || 1);   // 1 = こちらを真正面に向いている
-      items.push({ id: items.length, p3: pts3.map((p) => R3.matVec(cam, p)), rank,
+      const outside = nd * out > 0;   // 外側（指を入れる側）から見ているか
+      // 袋の紙と下地がぴったり重なるとき（立体になる直前）は、外側から見ていれば袋の紙が手前
+      items.push({ id: items.length, p3: pts3.map((p) => R3.matVec(cam, p)), rank: cloth ? (outside ? 1 : -1) : 0,
+        face: cloth === outside ? 'front' : 'back',
         shade: Math.min(0.85, (1 - Math.abs(nd)) * 0.75) });
     };
     // 指を入れる袋：外側の四角に重なる紙。四角の対角線（C から角 K へ向かう線）で折れた2枚の三角で、
@@ -320,23 +325,21 @@
       const iC = 0, iM1 = 1 + i, iM2 = 1 + ((i + 1) % 4), iK = 5 + i;
       const C = P[iC], M1 = P[iM1], M2 = P[iM2], K = P[iK];
       // 袋の外向き：2枚の三角の法線の平均を、口の中（上）から離れる向きにそろえる
-      let n = V3.add(V3.cross(V3.sub(M1, C), V3.sub(K, C)), V3.cross(V3.sub(K, C), V3.sub(M2, C)));
+      const n = V3.add(V3.cross(V3.sub(M1, C), V3.sub(K, C)), V3.cross(V3.sub(K, C), V3.sub(M2, C)));
       const mid = V3.mul(V3.add(V3.add(M1, M2), V3.add(C, K)), 0.25);
-      if (V3.dot(n, [mid[0], mid[1], -0.25]) < 0) n = V3.mul(n, -1);
+      const out = V3.dot(n, [mid[0], mid[1], -0.25]) < 0 ? -1 : 1;
       let np = V3.cross(V3.sub(K, M1), V3.sub(M2, M1));
       np = V3.mul(np, 1 / (V3.len(np) || 1));
       const mirror = V3.sub(C, V3.mul(np, 2 * V3.dot(V3.sub(C, M1), np)));
       // 立体になるとき、ぽこっと裏返る（とちゅうは元の位置と反転した位置のあいだ）
       const Cp = V3.add(C, V3.mul(V3.sub(mirror, C), pop));
-      // 袋の紙と下地がぴったり重なるとき（立体になる直前）は、外側がこちらを向いていれば袋の紙が手前
-      const out = V3.dot(n, camDir) > 0 ? 1 : -1;
-      tri([C, M1, K], 0); tri([C, K, M2], 0);
-      tri([Cp, M1, K], out); tri([Cp, K, M2], out);
+      tri([C, M1, K], out, false); tri([C, K, M2], out, false);
+      tri([Cp, M1, K], out, true); tri([Cp, K, M2], out, true);
     }
     const res = R3.analyze(items, null);
     return res.order.map((idx, r) => {
       const it = items[idx];
-      return { pts: it.p3.map((q) => [cx + q[0], cy - q[1]]), face: 'front', z: r, shade: it.shade };
+      return { pts: it.p3.map((q) => [cx + q[0], cy - q[1]]), face: it.face, z: r, shade: it.shade };
     });
   }
 
