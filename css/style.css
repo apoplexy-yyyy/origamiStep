@@ -126,6 +126,8 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .debug .msg { margin-top: 6px; line-height: 1.5; }
 .speed { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin-top: 14px; font-size: 14px; color: var(--muted); }
 .speed label { cursor: pointer; color: var(--ink); }
+.controls.sub.frames { margin-top: 6px; }
+.controls.sub.frames .btn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 
 .progress { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 16px; }
 .pdot { width: 20px; height: 8px; padding: 0; border-radius: 4px; border: 0; background: #e6ddcd; cursor: pointer; }

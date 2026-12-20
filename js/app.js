@@ -28,7 +28,11 @@
   const app = {
     model: null,
     index: 0,          // 何手目まで折り終えたか（0 = 折る前）
-    anim: null,        // { from, to, start, dur }
+    // 動いている手順 { from, to, segs, k: 何番目の区切りか, t: その区切りの進み 0〜1, … }
+    //   くり返し中は { loop: true, sign: 進む向き 1・-1, hold: 次に動きだすまでの残り ms }
+    anim: null,
+    paused: false,     // 一時停止・コマ送り中
+    repeat: '',        // 1手順のくり返し：'' しない／'jump' 一瞬で戻る／'rewind' 巻き戻す
     auto: false,
     speed: 'normal',
     renderer: null,
@@ -75,6 +79,7 @@
     app.model = m;
     app.index = 0;
     app.anim = null;
+    app.repeat = '';
     setAuto(false);
     app.renderer.setColor(m.color);
     buildProgress();
@@ -136,8 +141,9 @@
       valley: '谷折り', mountain: '山折り', crease: '折りすじ', flip: 'うら返す', rotate: '向きを変える',
       mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', squash: '開いてつぶす', done: 'できあがり',
     }[kind];
-    $('#btn-prev').disabled = i === 0;
-    $('#btn-next').disabled = done;
+    // 再生中は、どちらのボタンでも中断できるように押せる状態にする
+    $('#btn-prev').disabled = i === 0 && !app.anim;
+    $('#btn-next').disabled = done && !app.anim;
     $('#btn-next').textContent = done ? '完成' : '折る ▶';
     $('#btn-replay').disabled = i === 0;
     document.querySelectorAll('.pdot').forEach((d, k) => {
@@ -145,7 +151,18 @@
       d.classList.toggle('current', k === i);
     });
     $('#complete').hidden = !done;
+    updateFrameButtons();
     updateDebug();
+  }
+  function updateFrameButtons() {
+    const n = app.model.steps.length, a = app.anim;
+    $('#btn-frame-prev').disabled = !a && app.index === 0;
+    $('#btn-frame-next').disabled = !a && app.index >= n;
+    const b = $('#btn-pause');
+    b.disabled = !a;
+    b.textContent = a && app.paused ? '▶ 再開' : '❚❚ 一時停止';
+    b.classList.toggle('active', !!a && app.paused);
+    document.querySelectorAll('[name=repeat]').forEach((r) => { r.checked = r.value === app.repeat; });
   }
 
   function stepKind(cs) {
@@ -179,17 +196,100 @@
     }
     app.doneAt = 0;
     app.freeze = null;
-    // 再生中は、どちらのボタンでも中断できるように押せる状態にする
+    app.paused = false;
+    app.anim = { from, to, segs, k: 0, t: 0, prevRels: null, logged: new Set() };
     $('#btn-prev').disabled = false;
     $('#btn-next').disabled = false;
-    app.anim = { from, to, segs, k: 0, start: performance.now(), dur: segDur(segs[0].cs), prevRels: null, logged: new Set() };
+    updateFrameButtons();
+    aimAt(from, to);
+  }
+  // 手順 from → to の動きが、ぜんぶ入る表示範囲にする
+  function aimAt(from, to) {
     let bb = G.bboxUnion(shownBox(from), shownBox(to));
     bb = G.bboxUnion(bb, G.bboxUnion(stateBox(Math.max(from, to)), stateBox(Math.min(from, to) + 1)));
     app.renderer.setTarget(bb);
   }
 
+  // ---- コマ送りと一時停止 --------------------------------------------------
+  const FRAME = 50;      // 1コマ：「ふつう」の速さでの ms
+  function setPaused(on) {
+    if (!app.anim) return;
+    app.paused = on;
+    app.dirty = true;
+    updateFrameButtons();
+  }
+  // 戻している途中なら、同じ形のまま「折っている途中」に読みかえる（コマ送りはいつも折る向きが「進む」）
+  function faceForward() {
+    const a = app.anim;
+    if (a.to > a.from) return;
+    a.segs = a.segs.reverse().map((g) => Object.assign({}, g, { dir: 1 }));
+    a.k = a.segs.length - 1 - a.k;
+    a.t = 1 - a.t;
+    [a.from, a.to] = [a.to, a.from];
+    app.index = a.from;
+    updatePanel();
+  }
+  // d: 1 = 1コマ進める、-1 = 1コマ戻す。止まっているときは、次の（前の）手順の動きに入る
+  function stepFrame(d) {
+    const m = app.model;
+    if (!m) return;
+    setAuto(false);
+    if (!app.anim) {
+      if (d > 0 ? app.index >= m.steps.length : app.index === 0) return;
+      const from = d > 0 ? app.index : app.index - 1;
+      app.index = from;
+      play(from, from + 1);
+      if (d < 0) { app.anim.k = app.anim.segs.length - 1; app.anim.t = 1; }
+      updatePanel();
+    }
+    faceForward();
+    const a = app.anim;
+    app.paused = true;
+    app.dirty = true;
+    a.sign = 1;
+    a.hold = 0;
+    a.prevRels = null;
+    const len = () => FRAME / (SPEEDS.normal * durFactor(a.segs[a.k].cs));
+    a.t += d * len();
+    // くり返し中は、はしまで行ったら反対のはしへ
+    if (a.loop) { if (a.t > 1 + 1e-9) a.t = 0; else if (a.t < -1e-9) a.t = 1; }
+    else if (a.t >= 1 - 1e-9 && d > 0) {
+      if (a.k + 1 < a.segs.length) { a.k += 1; a.t = 0; } else return onAnimEnd(a.to);
+    } else if (a.t <= 1e-9 && d < 0) {
+      if (a.k > 0) { a.k -= 1; a.t = 1; } else return onAnimEnd(a.from);
+    }
+    a.t = Math.max(0, Math.min(1, a.t));
+    updateFrameButtons();
+  }
+
+  // ---- 1つの手順のくり返し --------------------------------------------------
+  const HOLD_END = 600, HOLD_START = 400;   // 折り終わり・折る前で止まる ms
+  // いま見ている手順（動いていればその手順、止まっていれば次に折る手順）
+  const currentStep = () => (app.anim ? Math.min(app.anim.from, app.anim.to) : Math.min(app.index, app.model.steps.length - 1));
+  function setRepeat(mode) {
+    if (!app.model) return;
+    const i = currentStep(), was = app.repeat;
+    app.repeat = mode;
+    if (!mode) { if (was) jumpTo(i); return; }
+    // くり返し中に種類だけ変えたときは、いまの動きを続ける
+    if (app.anim && app.anim.loop) { if (mode === 'jump') app.anim.sign = 1; return updateFrameButtons(); }
+    startLoop(i);
+  }
+  function startLoop(i) {
+    const m = app.model;
+    setAuto(false);
+    app.index = i;
+    app.doneAt = 0;
+    app.freeze = null;
+    app.paused = false;
+    app.anim = { from: i, to: i + 1, segs: [{ cs: m.compiled[i], dir: 1, step: i }], k: 0, t: 0, loop: true, sign: 1, hold: HOLD_START, prevRels: null, logged: new Set() };
+    updatePanel();
+    aimAt(i, i + 1);
+  }
+
   // 折りアニメーションの途中で「折る」「戻る」を押したら、アニメーションを中断する
   //   折る … その手順を折り終えた状態へ、戻る … その手順を折る前の状態へ
+  // くり返し中は、次の手順・前の手順のくり返しに移る
   function next() {
     if (!app.model) return;
     if (app.anim) { jumpTo(Math.max(app.anim.from, app.anim.to)); return; }
@@ -197,16 +297,21 @@
   }
   function prev() {
     if (!app.model) return;
+    if (app.anim && app.anim.loop) { jumpTo(Math.max(0, app.anim.from - 1)); return; }
     if (app.anim) { jumpTo(Math.min(app.anim.from, app.anim.to)); return; }
     if (app.index > 0) play(app.index, app.index - 1);
   }
   function replay() {
+    if (app.anim && app.anim.loop) { startLoop(app.anim.from); return; }
     if (!app.model || app.anim || app.index === 0) return;
     app.index -= 1;
     play(app.index, app.index + 1);
   }
   function jumpTo(i) {
     if (!app.model) return;
+    if (app.repeat && i < app.model.steps.length) return startLoop(i);
+    app.repeat = '';
+    app.paused = false;
     app.anim = null;
     app.doneAt = 0;
     app.freeze = null;
@@ -219,6 +324,10 @@
   function restart() { jumpTo(0); }
 
   function setAuto(on) {
+    if (on) {
+      if (app.repeat) { app.repeat = ''; if (app.anim) jumpTo(app.anim.from); }
+      if (app.paused) setPaused(false);
+    }
     if (on && app.model && app.index >= app.model.steps.length) {
       app.anim = null;
       app.index = 0;
@@ -235,6 +344,8 @@
   function onAnimEnd(to) {
     app.index = to;
     app.anim = null;
+    app.paused = false;
+    app.dirty = true;
     app.renderer.setTarget(targetBox(to));
     updatePanel();
     if (app.auto) {
@@ -243,16 +354,36 @@
     }
   }
 
+  // 時間 dt だけ進める
+  function advance(a, seg, dt) {
+    const step = dt / segDur(seg.cs);
+    if (!a.loop) { a.t = Math.min(1, a.t + step); return; }
+    if (a.hold > 0) {
+      a.hold -= dt;
+      // 一瞬で戻る：折り終わりで少し止まってから、折る前の形へ
+      if (a.hold <= 0 && a.t >= 1) { if (app.repeat === 'rewind') a.sign = -1; else { a.t = 0; a.hold = HOLD_START; a.sign = 1; a.prevRels = null; } }
+      return;
+    }
+    a.t = Math.max(0, Math.min(1, a.t + a.sign * step));
+    if (a.t >= 1 && a.sign > 0) a.hold = HOLD_END;
+    else if (a.t <= 0 && a.sign < 0) { a.sign = 1; a.hold = HOLD_START; }
+  }
+
   function loop(ts) {
     const dt = app.lastTs ? ts - app.lastTs : 16;
     app.lastTs = ts;
     if (app.model) {
       const vbMoving = app.renderer.stepViewBox(dt);
       const m = app.model;
-      if (app.anim) {
+      if (app.anim && app.paused && !app.dirty && !vbMoving) {
+        // 一時停止中：描き直すものがない
+      } else if (app.anim) {
         const a = app.anim;
         const seg = a.segs[a.k];
-        const t = Math.min(1, (ts - a.start) / a.dur);
+        // 別のタブを見ていたときなどに、一気に進まないようにする
+        if (!app.paused) advance(a, seg, Math.min(dt, 100));
+        app.dirty = false;
+        const t = a.t;
         const tt = seg.dir > 0 ? t : 1 - t;
         const items = O.Engine.frame(seg.cs, tt, DEBUG ? { check: true, prevRels: a.prevRels } : { loose: 1 });
         if (DEBUG) debugLog(items, seg, tt, a);
@@ -264,12 +395,11 @@
           { marks: m.compiled[base].marks || [], alpha: stepDone },
         ];
         app.renderer.render(items, [], 0, markGroups);
-        if (t >= 1) {
+        if (t >= 1 && !a.loop && !app.paused) {
           if (a.k + 1 < a.segs.length) {
             a.k += 1;
             a.prevRels = null;
-            a.start = ts;
-            a.dur = segDur(a.segs[a.k].cs);
+            a.t = 0;
           } else onAnimEnd(a.to);
         }
       } else if (app.freeze) {
@@ -432,6 +562,17 @@
     if (fixed) openModel(fixed);
   }
 
+  // 押しているあいだ、続けて動くボタン（最初の1回はふつうのクリック）
+  function holdable(b, fn) {
+    let timer = 0, held = false;
+    const stop = () => { clearTimeout(timer); timer = 0; };
+    const again = () => { if (b.disabled) return stop(); held = true; fn(); timer = setTimeout(again, 70); };
+    b.addEventListener('pointerdown', (e) => { if (e.button) return; held = false; stop(); timer = setTimeout(again, 350); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('click', () => { if (!held) fn(); held = false; });
+  }
+
   // 手順ビューア（#stage とボタン類）を使えるようにする。作品ページのほか、投稿エディタのプレビューや管理ページでも使う
   let viewerReady = false;
   function setupViewer() {
@@ -443,6 +584,10 @@
     $('#btn-replay').addEventListener('click', () => { setAuto(false); replay(); });
     $('#btn-restart').addEventListener('click', restart);
     $('#btn-auto').addEventListener('click', () => setAuto(!app.auto));
+    $('#btn-pause').addEventListener('click', () => setPaused(!app.paused));
+    holdable($('#btn-frame-prev'), () => stepFrame(-1));
+    holdable($('#btn-frame-next'), () => stepFrame(1));
+    document.querySelectorAll('[name=repeat]').forEach((r) => r.addEventListener('change', (e) => setRepeat(e.target.value)));
     $('#btn-again').addEventListener('click', () => { restart(); setAuto(true); });
     app.speed = loadSpeed();
     document.querySelectorAll('[name=speed]').forEach((r) => {
@@ -454,7 +599,12 @@
       if (e.key === 'ArrowRight') { e.preventDefault(); setAuto(false); next(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setAuto(false); prev(); }
       else if (e.key === ' ') { e.preventDefault(); setAuto(!app.auto); }
+      else if (e.ctrlKey || e.metaKey || e.altKey) { /* ブラウザの操作はじゃましない */ }
       else if (e.key === 'r' || e.key === 'R') { setAuto(false); replay(); }
+      else if (e.key === '.') stepFrame(1);
+      else if (e.key === ',') stepFrame(-1);
+      else if (e.key === 'p' || e.key === 'P') setPaused(!app.paused);
+      else if (e.key === 'l' || e.key === 'L') setRepeat({ '': 'jump', jump: 'rewind', rewind: '' }[app.repeat]);
     });
     requestAnimationFrame(loop);
   }

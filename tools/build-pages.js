@@ -543,6 +543,17 @@ const VIEWER = `    <section id="viewer" class="viewer">
             <button id="btn-auto" class="btn ghost" title="自動再生（スペース）">▶▶ 自動再生</button>
             <button id="btn-restart" class="btn ghost" title="最初の状態へ">⏮ 最初から</button>
           </div>
+          <div class="controls sub frames">
+            <button id="btn-frame-prev" class="btn ghost" title="1コマ戻す（,）。押し続けると続けて戻ります">◁ コマ戻し</button>
+            <button id="btn-pause" class="btn ghost" title="動きを止める・再開する（P）" disabled>❚❚ 一時停止</button>
+            <button id="btn-frame-next" class="btn ghost" title="1コマ進める（.）。押し続けると続けて進みます">コマ送り ▷</button>
+          </div>
+          <div class="speed repeat" role="radiogroup" aria-label="この手順のくり返し">
+            <span>この手順をくり返す</span>
+            <label><input type="radio" name="repeat" value="" checked> しない</label>
+            <label title="折り終わったら、折る前へ一瞬で戻って、また折ります"><input type="radio" name="repeat" value="jump"> 一瞬で戻る</label>
+            <label title="折り終わったら、逆の動きで開いて戻り、また折ります"><input type="radio" name="repeat" value="rewind"> 巻き戻す</label>
+          </div>
           <div class="speed">
             <span>速さ</span>
             <label><input type="radio" name="speed" value="slowest"> とてもゆっくり</label>
@@ -553,7 +564,7 @@ const VIEWER = `    <section id="viewer" class="viewer">
           </div>
           <div id="progress" class="progress" aria-label="手順の進み具合"></div>
           <div id="debug" class="debug" hidden></div>
-          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度</p>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度、「,」「.」でコマ送り、P で一時停止、L でくり返しの切り替え</p>
         </aside>
       </div>
     </section>`;
@@ -605,6 +616,7 @@ ${adTopAfterApp(APP_SCRIPTS)}
         <li><strong>作品を選ぶ</strong> … 上の一覧から折りたい作品を選びます。★の数が多いほどむずかしい作品です。</li>
         <li><strong>「折る ▶」で1手ずつ進む</strong> … ボタンを押すたびに、次の手順の紙が動いて折れます。キーボードの → でも進めます。</li>
         <li><strong>わからなければ「もう一度」</strong> … 同じ手順を何度でも再生できます。速さは「とてもゆっくり」から「とてもはやい」まで5段階で選べ、次に来たときも覚えています。</li>
+        <li><strong>むずかしい動きは「コマ送り」と「くり返し」で</strong> … 動きを1コマずつ進めたり戻したりできます（押し続けると続けて動きます）。「この手順をくり返す」を選ぶと、見ている1手だけが何度も再生されます。</li>
         <li><strong>自動再生で全体を確認</strong> … 最初から最後まで通して見ると、作品の流れがつかめます。</li>
       </ol>
 
