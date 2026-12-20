@@ -330,6 +330,10 @@
   }
 
   // 開いてつぶす：切れ目のある四角い袋。上に出ている袋から、右・左・下・上の順にすすめる
+  // 左右の先を開いて半分に折る：見つかった線ごとに、折り上げる側（下から・上から）を並べる
+  function openhalf(facets) {
+    return O.Engine.openHalves(facets).flatMap((q) => q.sides.map((m) => ({ step: { type: 'openhalf', line: q.line.map(rp), move: rp(m) } })));
+  }
   function squash(facets) {
     const side = (q) => { const d = G.norm(q.spots[0].m); return Math.abs(d[1]) > 0.7 ? 0 : 1; };   // 0：横へ開く袋
     return O.Engine.pockets(facets).sort((x, y) => side(x) - side(y) || (side(x) ? y.to[1] - x.to[1] : y.to[0] - x.to[0]) || y.z - x.z)
@@ -347,7 +351,7 @@
       const count = (fs) => O.Engine.joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
       if (count(c.pieces) !== count(c.post)) return false;
       // 袋の上にほかの紙がかぶさっていて、開くとぶつかるものは除く
-      if (step.type === 'squash' && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
+      if ((step.type === 'squash' || step.type === 'openhalf') && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
       return [0.2, 0.5, 0.8, 1].every((t) => O.Engine.frame(c, t).every((f) => f.pts.every((p) => isFinite(p[0]) && isFinite(p[1]))));
     } catch (e) { return false; }
   }
@@ -417,7 +421,7 @@
   }
 
   function find(facets, type) {
-    const make = { collapse, reverse, petal, pull, squash }[type];
+    const make = { collapse, reverse, petal, pull, squash, openhalf }[type];
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {
