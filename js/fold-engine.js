@@ -110,8 +110,11 @@
     if (!paperOf.has(f)) paperOf.set(f, origPoly(f));
     return paperOf.get(f);
   }
-  // 面の一覧を、止まっている図として描くときの形にする
-  const still = (facets) => facets.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0, src: paperPts(f) }));
+  // 面の一覧を、止まっている図として描くときの形にする。loose: 重なりのゆるみ（下の loosen。0 = ぴったり、1 = ふつう）
+  function still(facets, loose) {
+    const items = facets.map((f) => ({ pts: f.pts, face: f.face, z: f.z, shade: 0, src: paperPts(f) }));
+    return loose ? loosen(items, facets, facets, 0, loose) : items;
+  }
 
   // A と B が元の紙で共有している辺（元の座標の区間）の一覧
   function sharedSegs(A, B) {
@@ -167,6 +170,78 @@
     }
     return set;
   }
+  // ---- 重なりのゆるみ（見せ方だけ）------------------------------------------
+  // 本物の紙のように、折った紙が相手のふちにぴったり届かず、下の紙がほんの少しのぞくように描く。
+  // 折った部分を、折り目のほうへ LOOSE だけ縮める。折り目の上の点は動かないので、紙は折り目でつながったまま見える。
+  // 計算に使う形（facets）は変えない。描く直前に、点をずらすだけ
+  const LOOSE = 0.022;
+  const slackOf = new WeakMap();
+  // 面ごとの、ゆるめたあとの頂点（元の紙の座標）。元の紙の座標で持つので、動いている途中の面にもそのまま使える
+  function slack(facets) {
+    if (slackOf.has(facets)) return slackOf.get(facets);
+    const js = joints(facets), n = facets.length, comp = new Array(n).fill(-1), groups = [];
+    // 平らにつながっている面は、いっしょに動かす
+    for (let i = 0; i < n; i++) {
+      if (comp[i] >= 0) continue;
+      const set = [...spread(js.filter((q) => q.flat), [i], () => true)];
+      for (const k of set) comp[k] = groups.length;
+      groups.push({ area: set.reduce((s, k) => s + Math.abs(G.area(facets[k].pts)), 0), z: Math.min(...set.map((k) => (facets[k].z != null ? facets[k].z : facets[k].zStart))), T: null });
+    }
+    // いちばん大きい部分（同じなら下にある方）を動かさず、そこから折り目をたどって順に縮める
+    const root = groups.reduce((a, b) => (b.area > a.area * 1.001 || (b.area > a.area * 0.999 && b.z < a.z) ? b : a));
+    root.T = ID.map((p) => p.slice());
+    const hinges = js.filter((q) => !q.flat && comp[q.i] !== comp[q.j]);
+    const pull = (p, [a, b]) => { const d = G.norm(G.sub(b, a)), v = G.sub(p, a); return G.lerp(p, G.add(a, G.mul(d, G.dot(v, d))), LOOSE); };
+    for (let more = true; more;) {
+      const next = new Map();
+      for (const q of hinges) {
+        const A = groups[comp[q.i]], B = groups[comp[q.j]];
+        if (!A.T === !B.T) continue;
+        const from = A.T ? A : B, to = A.T ? B : A, w = G.len(G.sub(q.seg[1], q.seg[0]));
+        // 折り目がいくつもあるときは、長さに応じた平均にする（左右対称の形が、対称のまま見えるように）
+        const T = ID.map((p) => aff(from.T, pull(p, q.seg)));
+        const e = next.get(to) || { w: 0, T: ID.map(() => [0, 0]) };
+        e.w += w; e.T = e.T.map((p, k) => G.add(p, G.mul(T[k], w)));
+        next.set(to, e);
+      }
+      for (const [g, e] of next) g.T = e.T.map((p) => G.mul(p, 1 / e.w));
+      more = next.size > 0;
+    }
+    // 何度も折り重なった所で、ずれが積み重なって大きくなりすぎないように、全体の大きさに応じた上限でおさえる
+    const bb = G.bbox(facets.map((f) => f.pts)), max = LOOSE * 0.6 * Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0);
+    const out = facets.map((f, i) => {
+      const T = groups[comp[i]].T;
+      return !T ? paperPts(f) : f.pts.map((p) => {
+        const d = G.sub(aff(T, p), p), L = G.len(d);
+        return affInv(f.m || ID, L < 1e-9 ? p : G.add(p, G.mul(d, max * Math.tanh(L / max) / L)));
+      });
+    });
+    slackOf.set(facets, out);
+    return out;
+  }
+  // items（描く面）を、before から after へ進み具合 t の分だけゆるめる。k: ゆるみの強さ
+  function loosen(items, before, after, t, k) {
+    const s0 = slack(before), s1 = after === before ? s0 : slack(after);
+    items.forEach((it, i) => {
+      if (it.cast || !it.src || !s0[i] || s0[i].length !== it.pts.length) return;
+      // 元の紙の座標 → 今の画面の座標（いちばん大きい三角形をつくる3点で決める）
+      const o = it.src, n = o.length;
+      let best = 0, u = 1, v = 2;
+      for (let a = 1; a < n; a++) for (let b = a + 1; b < n; b++) {
+        const c = Math.abs(G.cross(G.sub(o[a], o[0]), G.sub(o[b], o[0])));
+        if (c > best) { best = c; u = a; v = b; }
+      }
+      if (best < 1e-9) return;
+      const eu = G.sub(o[u], o[0]), ev = G.sub(o[v], o[0]), det = G.cross(eu, ev);
+      const pu = G.sub(it.pts[u], it.pts[0]), pv = G.sub(it.pts[v], it.pts[0]);
+      it.pts = it.pts.map((p, j) => {
+        const d = G.mul(G.sub(G.lerp(s0[i][j], s1[i][j], t), o[j]), k);
+        return G.add(p, G.add(G.mul(pu, G.cross(d, ev) / det), G.mul(pv, G.cross(eu, d) / det)));
+      });
+    });
+    return items;
+  }
+
   // 花弁折りで層の名前（top）がないとき：左右の「ふち側の点」で手前の1枚を top、
   // その1枚とふちが折り目でつながっている層を flaps とする
   function autoPetalLayers(facets, step) {
@@ -1567,6 +1642,7 @@
     const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin));
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
+    if (opts && opts.loose) loosen(items, cstep.pieces, cstep.post || cstep.pieces, ease(Math.max(0, Math.min(1, t))), opts.loose);
     return items;
   }
   function rawFrame(cstep, t, opts) {

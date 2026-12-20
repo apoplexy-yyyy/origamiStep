@@ -38,6 +38,7 @@
   };
 
   // ---- 作品一覧 -----------------------------------------------------------
+  const TIGHTEN = 0.4;   // 立体になる前に、重なりのゆるみをなくす秒数
   const THUMB_T = 2.6;   // 立体のサムネイルに使う時刻（完成してからの秒数）
   // トップの作品カード（HTML に書いてある）に、できあがりの図を描く
   function buildList() {
@@ -55,7 +56,7 @@
       }
       const last = m.states[m.states.length - 1];
       r.setTarget(G.bbox(last.map((f) => f.pts)), true);
-      r.render(O.Engine.still(last), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
+      r.render(O.Engine.still(last, 1), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
     }
   }
 
@@ -253,7 +254,7 @@
         const seg = a.segs[a.k];
         const t = Math.min(1, (ts - a.start) / a.dur);
         const tt = seg.dir > 0 ? t : 1 - t;
-        const items = O.Engine.frame(seg.cs, tt, DEBUG ? { check: true, prevRels: a.prevRels } : null);
+        const items = O.Engine.frame(seg.cs, tt, DEBUG ? { check: true, prevRels: a.prevRels } : { loose: 1 });
         if (DEBUG) debugLog(items, seg, tt, a);
         // それまでの描き込み + この手順の描き込み（フェードイン）
         const base = Math.min(a.from, a.to);
@@ -280,12 +281,14 @@
       } else if (m.view3d && app.index >= m.steps.length) {
         // 完成：平らな図から立体に変わり、ゆっくり回る
         if (!app.doneAt) { app.doneAt = ts; app.renderer.setTarget(G.bboxUnion(shownBox(app.index), m.view3d.box)); }
-        app.renderer.render(O.View3D.frame(m.view3d, (ts - app.doneAt) / 1000), [], 0, []);
+        // 立体はすき間のない形で計算しているので、先に重なりのゆるみをなくしてから動かしはじめる
+        const t = (ts - app.doneAt) / 1000 - TIGHTEN;
+        app.renderer.render(t < 0 ? O.Engine.still(m.shown[app.index], -t / TIGHTEN) : O.View3D.frame(m.view3d, t), [], 0, []);
       } else if (app.dirty || vbMoving) {
         const i = app.index;
         const st = m.shown[i];
         const guides = i < m.steps.length ? m.compiled[i].guides : [];
-        app.renderer.render(O.Engine.still(st), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }]);
+        app.renderer.render(O.Engine.still(st, DEBUG ? 0 : 1), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }]);
         app.dirty = false;
       }
     }
@@ -400,7 +403,7 @@
       const s = segs[k];
       const t = reduce ? 1 : Math.min(1, (ts - start) / s.dur);
       r.stepViewBox(dt);
-      const items = O.Engine.frame(s.cs, t);
+      const items = O.Engine.frame(s.cs, t, { loose: 1 });
       r.render(items, [], 0, [{ marks: marksUntil(m, s.step + (t >= 1 ? 1 : 0)), alpha: 1 }]);
       if (cap) cap.textContent = `紙飛行機　手順 ${s.step + 1} / ${m.steps.length}`;
       const end = k === segs.length - 1;
