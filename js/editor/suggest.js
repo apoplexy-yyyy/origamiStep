@@ -350,6 +350,63 @@
     } catch (e) { return false; }
   }
 
+  // 中割り折り：折り線 line だけから、背・折りこむ先・足の側を決める。自然なものから順に返す
+  //   背　　：折り線と途中で交わる、2枚をつなぐ折り目
+  //   先　　：折り線は、足の側で先のほうへ傾いていないと中へ入らない。その傾きで、背のどちらの端が先かが決まる
+  //   足の側：図で線を引いた側をすすめる（line の2点が背の両側にあるときは、紙のある側をためす）
+  // hint … 「点を点に合わせる」などで決めたときの、動かす側の点
+  function reverseAt(facets, line, hint) {
+    const js = O.Engine.joints(facets);
+    const ll = G.len(G.sub(line[1], line[0]));
+    if (ll < EPS) return [];
+    const dir = G.norm(G.sub(line[1], line[0]));
+    const top = (p) => Math.max(-1, ...facets.filter((q) => inside(q.pts, p)).map((q) => q.z));
+    const cands = [];
+    for (const h of mergeSegs(js.filter((q) => !q.flat).map((q) => q.seg))) {
+      const hd = G.norm(G.sub(h[1], h[0])), L = G.len(G.sub(h[1], h[0])), den = G.cross(dir, hd);
+      if (Math.abs(den) < 1e-4) continue;
+      const along = G.cross(dir, G.sub(line[0], h[0])) / den;     // 背の上での、折り線と交わる位置
+      const P = G.add(h[0], G.mul(hd, along));
+      if (along < L * 0.01 || along > L * 0.99) continue;
+      for (const ld of [dir, G.mul(dir, -1)]) {
+        const c = G.dot(ld, hd);
+        // 背に直角な線は、どちらの端も先になれる
+        for (const end of Math.abs(c) < 1e-4 ? [0, 1] : [c > 0 ? 1 : 0]) {
+          const sd = G.mul(hd, end ? 1 : -1);                    // 先の向き
+          const len = end ? L - along : along;                   // 背の、先の側の長さ
+          const side = G.add(P, G.mul(G.norm(G.add(ld, sd)), Math.min(0.01, len * 0.1)));
+          const z = top(side);
+          if (z < 0) continue;
+          const tip = G.add(P, G.mul(sd, len * 0.9));
+          // 線を引いた部分が、足の側にどれだけあるか（0〜1）
+          const on = line.map((p) => G.dot(G.sub(p, P), ld));
+          const share = (Math.max(0, on[0], on[1]) - Math.max(0, Math.min(on[0], on[1]))) / ll;
+          const hs = hint ? (Math.sign(G.side(hint, line[0], line[1])) === Math.sign(G.side(tip, line[0], line[1])) ? 0 : 1) : 0;
+          for (const splitHinge of [false, true]) {
+            const step = { type: 'reverse', hinge: h.map(rp), line: line.map(rp), tip: rp(tip), side: rp(side) };
+            if (splitHinge) step.splitHinge = true;
+            cands.push({ step, hs, z, len, split: splitHinge ? 1 : 0, far: share > 0.6 ? 0 : share > 0.4 ? 1 : 2 });
+          }
+        }
+      }
+    }
+    cands.sort((a, b) => a.hs - b.hs || a.far - b.far || a.split - b.split || b.z - a.z || a.len - b.len);
+    const out = [], seen = new Set();
+    for (const c of cands) {
+      // 背の線で切り分けるのは、切り分けずに折れないときだけ
+      const key = JSON.stringify([c.step.hinge, c.step.side, c.step.tip]);
+      if (seen.has(key) || !works(facets, c.step)) continue;
+      seen.add(key);
+      out.push(c.step);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  function inside(pts, p) {
+    const v = pts.map((a, i) => G.cross(G.sub(pts[(i + 1) % pts.length], a), G.sub(p, a)));
+    return v.every((x) => x > -EPS) || v.every((x) => x < EPS);
+  }
+
   // ほとんど同じ線の候補は、同じものとして扱う
   function keyOf(step) {
     if (step.type !== 'collapse') return JSON.stringify(step);
@@ -371,5 +428,5 @@
     return list;
   }
 
-  O.Suggest = { find, works };
+  O.Suggest = { find, works, reverseAt };
 })(window.Origami = window.Origami || {});

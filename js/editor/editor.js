@@ -54,12 +54,12 @@
     flip: [],
     rotate: [{ k: 'angle', t: 'select', label: '回す角度（時計回り）', num: true, opts: [[45, '45°'], [90, '90°'], [180, '180°'], [-45, '-45°（反時計回り）'], [-90, '-90°（反時計回り）']] }],
     reverse: [FLIP_BEFORE,
-      { k: 'hinge', t: 'line', label: '背の線（2枚がつながっている折り目）', req: true },
-      { k: 'line', t: 'line', label: '中割りの折り線', req: true },
-      { k: 'tip', t: 'point', label: '折りこむ先の点', req: true },
-      { k: 'side', t: 'point', label: '足（折りこむ部分）の側の点', req: true, hint: '背の線から見て、折りこむ部分がある側をクリック' },
+      { k: 'line', t: 'line', label: '中割りの折り線', req: true, hint: '2枚をつなぐ折り目（背）から、紙のふちまで引きます。どこを折りこむかは、線から自動で決まります' },
+      { k: 'hinge', t: 'line', label: '背の線（2枚がつながっている折り目）', req: true, adv: true },
+      { k: 'tip', t: 'point', label: '折りこむ先の点', req: true, adv: true },
+      { k: 'side', t: 'point', label: '足（折りこむ部分）の側の点', req: true, hint: '背の線から見て、折りこむ部分がある側をクリック', adv: true },
       { k: 'only', t: 'tags', label: '中割りする部分（名前で選ぶ・任意）', hint: '選ばなければ、いちばん手前の層と、背でつながる層を折りこみます', adv: true },
-      { k: 'splitHinge', t: 'bool', label: '背の線で紙を切り分ける（頭など、背の線が紙の途中を通るとき）' },
+      { k: 'splitHinge', t: 'bool', label: '背の線で紙を切り分ける（頭など、背の線が紙の途中を通るとき）', adv: true },
       { k: 'tag', t: 'tagname', label: '折りこんだ部分の名前（任意）' },
     ],
     petal: [FLIP_BEFORE,
@@ -101,7 +101,7 @@
   const AUTO = { collapse: true, reverse: true, petal: true, pull: true, squash: true };
   const AUTO_NOTE = {
     collapse: '1か所で交わる折りすじが見つかりませんでした。先に「折りすじをつける」で線を付けるか、下の項目を図で指定してください。',
-    reverse: '先のとがった、2つ折りの部分が見つかりませんでした。下の項目を図で指定してください。',
+    reverse: '先のとがった、2つ折りの部分が見つかりませんでした。折り線を図で指定してください。',
     squash: '開ける袋が見つかりませんでした。やっこさんのそでのように、切れ目のある四角い袋が上に出ている形で使います。うら側の袋を開くときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
     pull: '引き出せる角が見つかりませんでした。両わきを内側へ折ってから、さらに二つ折りにした形で使います。うら側の角を引き出すときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
     petal: '花弁折りにできる部分が見つかりませんでした。正方基本形のように、左右のふちの下に紙がつながった形で使います。うら側を折るときは「この手順の前に、紙をうら返す」を選ぶと、探し直します。',
@@ -129,6 +129,27 @@
     const step = getAt(doc, path), src = list[n % list.length];
     for (const k of CORE[step.type]) { if (src[k] === undefined) delete step[k]; else step[k] = src[k]; }
     return true;
+  }
+  // 中割り折り：折り線だけから残りを決める。n 番目の決め方を入れる。決められなければ、残りを空にして false
+  function reverseChoices(path, hint) {
+    const s = getAt(doc, path);
+    if (!s || s.type !== 'reverse' || !s.line) return [];
+    try { const st = facetsBefore(path); return st ? O.Suggest.reverseAt(st, s.line, hint) : []; } catch (e) { return []; }
+  }
+  const REV_REST = ['hinge', 'tip', 'side', 'splitHinge'];
+  const revKey = (s) => JSON.stringify(REV_REST.map((k) => s[k] || null));
+  function applyReverse(path, n, hint) {
+    const list = reverseChoices(path, hint), s = getAt(doc, path), src = list.length ? list[n % list.length] : {};
+    for (const k of REV_REST) { if (src[k] === undefined) delete s[k]; else s[k] = src[k]; }
+    return !!list.length;
+  }
+  function reverseHtml(path) {
+    const s = getAt(doc, path);
+    const list = reverseChoices(path);
+    if (list.length < 2) return '';
+    const at = list.findIndex((x) => revKey(x) === revKey(s));
+    return `<div class="ef"><span class="ef-btns"><button data-act="revnext" data-path="${esc(JSON.stringify(path))}" data-n="${at + 1}">折りこむ部分を変える${at < 0 ? '' : `（${at + 1} / ${list.length}）`}</button></span>
+      <small>この折り線で折りこめるところが、いくつかあります。</small></div>`;
   }
   function suggestHtml(path) {
     const step = getAt(doc, path);
@@ -202,6 +223,7 @@
 
   // 必須の項目が埋まっているか。足りなければ理由を返す
   function missing(obj, fields) {
+    if (obj.type === 'reverse' && obj.line && !(obj.hinge && obj.tip && obj.side)) return 'この線で中へ折りこめるところが見つかりません。2枚をつなぐ折り目（背）と交わるように、先のほうへななめに引いてください';
     for (const f of fields) {
       const v = obj[f.k];
       if (f.t === 'list') {
@@ -444,6 +466,7 @@
     const step = sel >= 0 ? doc.model.steps[sel] : null;
     if (step && !showAfter) {
       walkGeom(step, ['model', 'steps', sel], (kind, v, path, label, seg) => {
+        if (path[path.length - 1] === 'side' && !(active && samePath(active.path, path))) return;   // 中割りの足の側は、線から決まるので出さない
         const on = active && samePath(active.path, path);
         const col = on ? '#7c3aed' : '#0f766e';
         if (kind === 'line') {
@@ -566,6 +589,7 @@
       if (moveAt) parent.move = rp(moveAt);
       else if (owner && owner.type === 'fold') active = { path: path.slice(0, -1).concat('move'), mode: 'point', pending: [] };
     }
+    if (path[path.length - 1] === 'line' && parent && parent.type === 'reverse') applyReverse(path.slice(0, -1), 0, moveAt);
     matchPick(path.slice(0, -1));
     refresh();
   }
@@ -670,7 +694,7 @@
           <div class="ef-item-head">動き ${i + 1}
             <select data-act="parttype" data-path="${P(p.concat(i))}">${Object.keys(TYPES).filter((t) => t !== 'sequence' && t !== 'decorate').map((t) => `<option value="${t}" ${pt.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select>
             ${parts.length > 1 ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
-          ${suggestHtml(p.concat(i))}${fieldsHtml(partFields(pt.type), pt, p.concat(i), stepIndex)}</div>`).join('')}
+          ${suggestHtml(p.concat(i))}${fieldsHtml(partFields(pt.type), pt, p.concat(i), stepIndex)}${reverseHtml(p.concat(i))}</div>`).join('')}
           <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="part">＋ 動きを追加</button></fieldset>`;
       }
       case 'marks': {
@@ -693,7 +717,7 @@
   function fieldsHtml(fields, obj, path, stepIndex) {
     const basic = fields.filter((f) => !f.adv), adv = fields.filter((f) => f.adv);
     return basic.map((f) => fieldHtml(f, obj, path, stepIndex)).join('') +
-      (adv.length ? `<details class="ef-adv"${adv.some((f) => obj[f.k] && obj[f.k].length) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
+      (adv.length ? `<details class="ef-adv"${adv.some((f) => (f.t === 'tags' && obj[f.k] && obj[f.k].length) || (active && samePath(active.path, path.concat(f.k)))) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
   }
 
   // 重なった層を、折る側でくっついているまとまりに分ける（折り線がまだなら1枚ずつ）
@@ -841,7 +865,7 @@
     const step = doc.model.steps[sel];
     const path = ['model', 'steps', sel];
     box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
-      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}
+      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
@@ -906,6 +930,7 @@
         for (const k of CORE[s.type]) delete s[k];
         Object.assign(s, NEW_STEP[s.type]());
       }
+      if (!untouched && path[path.length - 1] === 'flipBefore' && s.type === 'reverse' && s.line) applyReverse(own, 0);
     }
     else if (kind === 'num') setAt(doc, path, +el.value);
     else if (kind === 'tag') {
@@ -955,6 +980,7 @@
         break;
       }
       case 'mirror': { const m = mirrorFold(path); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
+      case 'revnext': applyReverse(path, +b.dataset.n); active = null; break;
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
       case 'rm': { const list = getAt(doc, path.slice(0, -1)); list.splice(path[path.length - 1], 1); active = null; break; }
       case 'add': {
@@ -993,7 +1019,7 @@
     $('#ed-after').checked = false;
     // 自然な初期値が見つかれば入れる。なければ、最初に指定する線をすぐ図で指定できるようにする
     const filled = applySuggestion(['model', 'steps', at], 0);
-    const first = filled ? null : type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'pull' ? ['pulls', 0, 'at'] : type === 'squash' ? ['to'] : type === 'reverse' || type === 'petal' ? ['hinge'] : null;
+    const first = filled ? null : type === 'fold' || type === 'crease' ? ['folds', 0, 'line'] : type === 'collapse' ? ['creases', 0, 'line'] : type === 'pull' ? ['pulls', 0, 'at'] : type === 'squash' ? ['to'] : type === 'reverse' ? ['line'] : type === 'petal' ? ['hinge'] : null;
     active = first ? { path: ['model', 'steps', at].concat(first), mode: 'two', pending: [] } : null;
     refresh();
   }
