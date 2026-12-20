@@ -152,6 +152,69 @@
     }
   }
 
+  // 左右の先を外へかぶせながら、半分に折る（はかまの足など）。
+  // 紙の左右のとがった先を結ぶ線の上で、内向きの斜めの折りすじ2本が、上下対称に出ている点を探す
+  function tipFolds(facets, creases) {
+    const H = hull([].concat(...facets.map((f) => f.pts))), out = [];
+    const size = Math.max(...H.map((p) => Math.max(...H.map((q) => G.len(G.sub(p, q))))));
+    const exit = (p, d) => Math.min(...H.map((a, i) => {
+      const w = G.sub(H[(i + 1) % H.length], a), den = G.cross(d, w);
+      if (Math.abs(den) < 1e-9) return Infinity;
+      const t = G.cross(G.sub(a, p), w) / den, k = G.cross(G.sub(a, p), d) / den;
+      return t > 1e-6 && k > -1e-6 && k < 1 + 1e-6 ? t : Infinity;
+    }));
+    for (let i = 0; i < H.length; i++) for (let j = i + 1; j < H.length; j++) {
+      const [A, B] = H[i][0] <= H[j][0] ? [H[i], H[j]] : [H[j], H[i]], d = G.norm(G.sub(B, A)), len = G.len(G.sub(B, A));
+      const n = [-d[1], d[0]], mid = G.lerp(A, B, 0.5);
+      // 上下にも左右にも対称な形だけ
+      if (!H.every((p) => [G.reflect(p, A, B), G.reflect(p, mid, G.add(mid, n))].every((q) => H.some((r) => G.len(G.sub(q, r)) < 1e-4)))) continue;
+      const high = Math.max(...H.map((p) => Math.abs(G.dot(G.sub(p, A), n))));
+      if (high < 0.05 * size) continue;
+      const spots = new Map();
+      for (const c of creases) for (const [p, q] of [[c[0], c[1]], [c[1], c[0]]]) {
+        const u = G.norm(G.sub(q, p)), den = G.cross(u, d);
+        if (Math.abs(den) < 0.2 || G.dot(u, d) < 0.2) continue;
+        const x = G.add(p, G.mul(u, G.cross(G.sub(A, p), d) / den)), at = G.dot(G.sub(x, A), d);
+        if (at < 0.03 * len || at > 0.45 * len || !onLine(x, p, q)) continue;
+        const lo = G.dot(G.sub(p, x), u), hi = G.dot(G.sub(q, x), u);
+        if (lo > 1e-4 || hi < 0.02 * size) continue;
+        const ang = angleOf(u, d), key = at.toFixed(3) + '|' + ang.toFixed(3);
+        const e = spots.get(key) || { at, ang, sides: new Set() };
+        e.sides.add(Math.sign(G.cross(d, u)));
+        spots.set(key, e);
+      }
+      // 斜めの折りすじがまだ無ければ、先のとなりの角の真下から、45° に折る（細長い形だけ）
+      if (![...spots.values()].some((s) => s.sides.size > 1) && len > 2 * high * 1.3) {
+        const at = Math.min(...H.filter((p) => Math.abs(G.dot(G.sub(p, A), n)) > high - 1e-6).map((p) => G.dot(G.sub(p, A), d)));
+        if (at > 0.03 * len) spots.set('', { at, ang: Math.PI / 4, sides: new Set([1, -1]), added: true });
+      }
+      for (const { at, ang, sides, added } of spots.values()) {
+        if (sides.size < 2 || high / Math.tan(ang) > len / 2 - at + 1e-6) continue;   // 左右の斜めの線が、紙の上で交わる
+        const ends = [[A, d], [B, G.mul(d, -1)]].map(([T, e]) => ({ T, L: G.add(T, G.mul(e, at)), e }));
+        const lines = [{ line: ends.map((x) => rp(x.L)), kind: 'valley' }];
+        for (const { T, L, e } of ends) {
+          for (const sg of [1, -1]) {
+            const u = G.add(G.mul(e, Math.cos(ang)), G.mul(n, sg * Math.sin(ang)));
+            lines.push({ line: [rp(L), rp(G.add(L, G.mul(u, exit(L, u))))], kind: 'mountain' });
+          }
+          lines.push({ line: [rp(T), rp(L)], kind: 'mountain' });
+        }
+        // 細長くて、先がとがった形ほど、この折り方が自然。正方形では、ほかの畳み方を先にすすめる
+        const rank = (added ? 9 : len > 2 * high * 1.3 ? -1 : 6) + Math.abs(ang - Math.PI / 4) + Math.abs(d[1]) / 4;
+        const still = [1, -1].map((sg) => G.add(mid, G.mul(n, sg * high * 0.4))).sort((x, y) => x[1] - y[1] || x[0] - y[0]);
+        still.forEach((f, k) => {
+          const make = (full) => Object.assign({ type: 'collapse', creases: lines, fixed: rp(f) }, full ? { full: true } : {});
+          let diff = false;
+          try { diff = moved(facets, make(true)) !== moved(facets, make(false)); } catch (err) { /* 折れない */ }
+          if (diff) out.push({ rank: rank + k * 0.01, size: 1, y: 0, tip: true, step: make(true) });
+          out.push({ rank: rank + k * 0.01 + (diff ? 0.02 : 0), size: 1, y: 0, tip: true, step: make(false) });
+        });
+      }
+    }
+    return out;
+  }
+  const moved = (facets, step) => O.Engine.compileStep(facets, step).pieces.reduce((s, p) => s + (p.moved ? area(p.pts) : 0), 0).toFixed(6);
+
   // 1か所に集まる折りすじから、平らに畳める組み合わせを探す
   function collapse(facets, js) {
     const creases = mergeSegs(js.filter((q) => q.flat).map((q) => q.seg));
@@ -194,6 +257,7 @@
       out.push({ rank, size, y: v[1], step: { type: 'collapse', creases: lines, fixed: rp(best[k].c) } });
     };
     symmetric(facets, creases, emit);
+    out.push(...tipFolds(facets, creases));
     for (const v of vs) {
       const rays = [];
       for (const c of creases) {
@@ -330,10 +394,6 @@
   }
 
   // 開いてつぶす：切れ目のある四角い袋。上に出ている袋から、右・左・下・上の順にすすめる
-  // 左右の先を開いて半分に折る：見つかった線ごとに、折り上げる側（下から・上から）を並べる
-  function openhalf(facets) {
-    return O.Engine.openHalves(facets).flatMap((q) => q.sides.map((m) => ({ step: { type: 'openhalf', line: q.line.map(rp), move: rp(m) } })));
-  }
   function squash(facets) {
     const side = (q) => { const d = G.norm(q.spots[0].m); return Math.abs(d[1]) > 0.7 ? 0 : 1; };   // 0：横へ開く袋
     return O.Engine.pockets(facets).sort((x, y) => side(x) - side(y) || (side(x) ? y.to[1] - x.to[1] : y.to[0] - x.to[0]) || y.z - x.z)
@@ -351,7 +411,7 @@
       const count = (fs) => O.Engine.joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
       if (count(c.pieces) !== count(c.post)) return false;
       // 袋の上にほかの紙がかぶさっていて、開くとぶつかるものは除く
-      if ((step.type === 'squash' || step.type === 'openhalf') && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
+      if ((step.type === 'squash' || c.tipFold) && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
       return [0.2, 0.5, 0.8, 1].every((t) => O.Engine.frame(c, t).every((f) => f.pts.every((p) => isFinite(p[0]) && isFinite(p[1]))));
     } catch (e) { return false; }
   }
@@ -414,18 +474,18 @@
   }
 
   // ほとんど同じ線の候補は、同じものとして扱う
-  function keyOf(step) {
+  function keyOf(step, tip) {
     if (step.type !== 'collapse') return JSON.stringify(step);
     const p3 = (p) => p.map((v) => (Math.round(v * 50) / 50 + 0).toFixed(2)).join();
-    return step.creases.map((c) => c.kind + c.line.map(p3).sort().join(' ')).sort().join('|');
+    return (tip ? [!!step.full, p3(step.fixed)] + '|' : '') + step.creases.map((c) => c.kind + c.line.map(p3).sort().join(' ')).sort().join('|');
   }
 
   function find(facets, type) {
-    const make = { collapse, reverse, petal, pull, squash, openhalf }[type];
+    const make = { collapse, reverse, petal, pull, squash }[type];
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {
-      const key = keyOf(c.step);
+      const key = keyOf(c.step, c.tip);
       if (seen.has(key)) continue;
       seen.add(key);
       if (works(facets, c.step)) list.push(c.step);
