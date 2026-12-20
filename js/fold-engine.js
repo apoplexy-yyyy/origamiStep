@@ -1568,6 +1568,16 @@
       const sp = swingSpots(facets).find((q) => G.len(G.sub(q.at, pts[0])) <= 0.02);
       if (sp) return compileSwing(facets, step, sp);
     }
+    // 折りこまれた角を、耳のように引き出す形（ear）。左右の角が同じ点に重なることがあるので、別々の角を順に割り当てる
+    if (!pts.some((p) => all.some((sp) => G.len(G.sub(sp.P, p)) <= 0.02))) {
+      const ears = earSpots(facets), got = [];
+      for (const p of pts) {
+        const far = (q) => Math.min(G.len(G.sub(q.at, p)), G.len(G.sub(q.P, p)) + 1e-3);
+        const sp = ears.filter((q) => !got.includes(q) && far(q) <= 0.02).sort((x, y) => far(x) - far(y))[0];
+        if (sp) got.push(sp);
+      }
+      if (got.length === pts.length) return compileEar(facets, step, got);
+    }
     const pulls = pts.map((p) => {
       const sp = all.slice().sort((x, y) => G.len(G.sub(x.P, p)) - G.len(G.sub(y.P, p)) || y.z - x.z)[0];
       if (!sp || G.len(G.sub(sp.P, p)) > 0.02) throw new Error('引き出す：その点には、間にはさまれた角がありません（二つ折りの折り目と、わきの折り目が交わる、外側の角を選んでください）');
@@ -1855,6 +1865,165 @@
     });
   }
 
+  // ---- ear（折りこまれた角を、耳のように引き出す）--------------------------
+  // わきを折った紙（下の1枚 S と、折り返した F）を、折り目の途中の点 O を通る線で、2枚いっしょに折った形
+  //（魚の基本形をつくる途中など）。F の角は、折った部分の下にはさまれている。この角を引き出して、わきを平らに開く。
+  //   O から出る折り目：S–F が a、F–X が d、X–U が b、U–S が c（c と d は同じ向き h に重なる。a と b は重ならない）
+  //   F に、角を通る折りすじ f と、それより a 側の折りすじ e がつく。e・f の間（L1）は e で折り返り、
+  //   f・d の間（L2）・X・U は、平らにつながった1枚になる（c は折れたまま）
+  // O のまわりの角度：S・F が A、X・U が B = π − A（B < A）。平らに畳めるのは、e と f の間が B のとき
+  // 返す形：{ P, at: つまむ点, O, a, b, h, e, f, B, phi（f と d の間）, up, role: 面ごとの 'S'|'F'|'X'|'U' }
+  function earSpots(facets) {
+    const js = joints(facets).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3);
+    const out = [], seen = new Set();
+    const at = (seg, p) => (near5(seg[0], p) ? seg[1] : near5(seg[1], p) ? seg[0] : null);
+    const sheetOf = (set) => spread(js.filter((q) => q.flat), set, () => true);
+    const ang = (u, v) => Math.acos(Math.max(-1, Math.min(1, G.dot(u, v))));
+    for (const q0 of js) for (const O0 of q0.seg) {
+      if (q0.flat) continue;
+      const paper = affInv(facets[q0.i].m || ID, O0), k0 = paper.map((v) => Math.round(v * 1e4)).join();
+      if (seen.has(k0)) continue;
+      seen.add(k0);
+      const bent = js.filter((q) => !q.flat && at(q.seg, O0) && near5(affInv(facets[q.i].m || ID, O0), paper))
+        .map((q) => ({ i: q.i, j: q.j, d: G.norm(G.sub(at(q.seg, O0), O0)) }));
+      if (bent.length !== 4) continue;
+      const sheets = [];
+      const idx = (i) => { let k = sheets.findIndex((s) => s.has(i)); if (k < 0) { sheets.push(sheetOf([i])); k = sheets.length - 1; } return k; };
+      bent.forEach((q) => { q.s = [idx(q.i), idx(q.j)]; });
+      if (sheets.length !== 4 || bent.some((q) => q.s[0] === q.s[1])) continue;
+      const link = (x, y) => bent.filter((q) => q.s.includes(x) && q.s.includes(y));
+      const near = (k) => bent.filter((q) => q.s[0] === k || q.s[1] === k);
+      if ([0, 1, 2, 3].some((k) => near(k).length !== 2)) continue;
+      const other = (q, k) => (q.s[0] === k ? q.s[1] : q.s[0]);
+      for (let u = 0; u < 4; u++) for (const c of near(u)) {
+        const s = other(c, u), b = near(u).find((q) => q !== c), x = other(b, u);
+        const d = near(x).find((q) => q !== b), f = other(d, x), a = link(f, s)[0];
+        if (!a || f === u || f === s || !near5(c.d, d.d)) continue;
+        const h = c.d, B = ang(b.d, h), A = ang(a.d, h);
+        if (B < 0.15 || A - B < 0.15 || Math.abs(A + B - Math.PI) > 1e-4) continue;
+        // S・F・X・U の順に重なっていること
+        const at0 = (k, v) => { const p = G.add(O0, G.mul(v, 1e-3)); const fs = [...sheets[k]].filter((i) => contains(facets[i].pts, p)); return fs.length ? facets[fs[0]].z : null; };
+        const side = G.norm(G.add(G.mul(b.d, 0.63), h)), z = [at0(s, side), at0(f, side), at0(x, side), at0(u, side)];
+        if (z.includes(null)) continue;
+        const up = Math.sign(z[3] - z[0]);
+        if (!up || [0, 1, 2].some((i) => (z[i + 1] - z[i]) * up <= 0)) continue;
+        // U の上に、ほかの紙がかぶさっていないこと
+        const role = facets.map((_, i) => (sheets[u].has(i) ? 'U' : sheets[x].has(i) ? 'X' : sheets[f].has(i) ? 'F' : 'S'));
+        if (facets.some((g, i) => role[i] === 'S' && [...sheets[u]].some((k) => (g.z - facets[k].z) * up > 0 && overlaps(g.pts, facets[k].pts)))) continue;
+        // F の角のうち、引き出せる向きにあるもの（いちばん遠い角）
+        const turn = Math.sign(G.cross(a.d, h));
+        const dir = (p) => { const v = G.sub(p, O0), t = Math.atan2(G.cross(a.d, v) * turn, G.dot(a.d, v)); return t < -1e-6 ? t + 2 * Math.PI : t; };
+        const pts = [].concat(...[...sheets[f]].map((i) => facets[i].pts));
+        // 角：ほかの点がぜんぶ片側にある、とがった所（辺の途中の点は除く）
+        const corner = (p) => {
+          const vs = pts.filter((q) => !near5(p, q)).map((q) => G.norm(G.sub(q, p)));
+          const r = vs[0], g = vs.map((v) => Math.atan2(G.cross(r, v), G.dot(r, v)));
+          return Math.max(...g) - Math.min(...g) < Math.PI - 0.05;
+        };
+        const P = pts.filter((p) => G.len(G.sub(p, O0)) > 0.01 && dir(p) > B + 0.05 && dir(p) < A - 0.05 && corner(p))
+          .reduce((m, p) => (!m || G.len(G.sub(p, O0)) > G.len(G.sub(m, O0)) + 1e-6 ? p : m), null);
+        if (!P) continue;
+        const t = dir(P), ray = (w) => G.sub(G.rotate(G.add(O0, a.d), O0, w * turn), O0);
+        out.push({ P, at: G.lerp(P, O0, 0.12), O: O0, a: a.d, b: b.d, h, e: ray(t - B), f: ray(t), te: t - B, tf: t, dir, B, phi: A - t, up, role, z: z[3] });
+      }
+    }
+    return out.sort((x, y) => y.z * y.up - x.z * x.up || y.up - x.up);
+  }
+  function compileEar(facets, step, sps) {
+    const ref = (O0, d) => ({ type: 'reflect', a: O0, b: G.add(O0, d) });
+    const zs = facets.map((f) => f.z), hi = Math.max(...zs), lo = Math.min(...zs), pieces = [];
+    facets.forEach((f0, n) => {
+      const i = sps.findIndex((sp) => sp.role[n] !== 'S');
+      const add = (f, plate, ops, lv) => pieces.push({
+        id: pieces.length, plate, pts: f.pts, face: f.face, m: f.m || ID, zStart: f.z, zEnd: !lv ? f.z : sps[i].up > 0 ? hi + lv : lo - lv, ops, moved: plate !== 'S', kind: null,
+        tags: lv && step.tag ? f.tags.concat([step.tag]) : f.tags.slice(),
+      });
+      if (i < 0) return add(clone(f0), 'S', [], 0);
+      const sp = sps[i], O0 = sp.O;
+      if (sps.some((q, k) => k !== i && q.role[n] !== 'S')) throw new Error('角を引き出す：この2つの角は、同時には引き出せません');
+      if (sp.role[n] === 'U') return add(clone(f0), 'U' + i, [], 2);
+      if (sp.role[n] === 'X') return add(clone(f0), 'X' + i, [ref(O0, sp.b)], 2);
+      // F：e・f の折りすじで分ける
+      let parts = [clone(f0)];
+      for (const r of [sp.e, sp.f]) parts = parts.flatMap((f) => {
+        const { mv, st } = halves(f, O0, G.add(O0, r), 1);
+        return mv && st && [mv, st].every((g) => G.dot(G.sub(G.centroid(g.pts), O0), r) > 0 || sp.dir(G.centroid(g.pts)) > sp.te) ? [mv, st] : [f];
+      });
+      for (const f of parts) {
+        const t = sp.dir(G.centroid(f.pts));
+        if (t < sp.te || t > sp.tf + sp.phi + 1e-6) add(f, 'F' + i, [], 0);
+        else if (t < sp.tf) add(f, 'L' + i, [ref(O0, sp.e)], 1);
+        else add(f, 'M' + i, [ref(O0, sp.h), ref(O0, sp.b)], 2);
+      }
+    });
+    const post = finish(pieces);
+    const size = (fs) => joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
+    if (size(pieces) !== size(post)) throw new Error('角を引き出す：この角は、ほかの部分とつながっているので引き出せません');
+    const p3 = (v) => [v[0], v[1], 0];
+    const cstep = { type: 'pull', pieces, post, endRanked: true, adjSet: new Set(joints(pieces).map((q) => q.i + '|' + q.j)),
+      ears: sps.map((sp) => ({ O: p3(sp.O), a: p3(sp.a), b: p3(sp.b), h: p3(sp.h), e: p3(sp.e), f: p3(sp.f), B: sp.B, phi: sp.phi, up: sp.up, hand: Math.sign(G.cross(sp.a, sp.h)) * sp.up })),
+      guides: sps.map((sp) => ({ type: 'line', seg: null, kind: 'valley', mode: 'fold', arrow: [sp.P, applyOps(sp.P, [ref(sp.O, sp.e)], 1)] })) };
+    // 重なりの前後が、折る前・折った後と食い違わず、途中でも紙どうしが突き抜けない動かし方を選ぶ
+    const order = (fs, z) => {
+      const out = [];
+      fs.forEach((f, i) => fs.forEach((g, j) => { if (j > i && z(i) !== z(j) && overlaps(f.pts, g.pts)) out.push([i + '|' + j, z(i) > z(j) ? 1 : -1]); }));
+      return out;
+    };
+    const first = order(pieces, (i) => pieces[i].zStart), last = order(post, (i) => post[i].z);
+    const bad = () => {
+      let prev = null;
+      for (let i = 0; i <= 30; i++) {
+        const w = i === 0 ? 0.03 : i === 30 ? Math.PI - 0.03 : Math.PI * i / 30;
+        const fr = frameFromPose(cstep, earPose(cstep, w), null, w > Math.PI / 2, { check: true, prevRels: prev });
+        if (fr.issues.length || cstep.ears.some((k) => k.miss > 1e-5)) return true;
+        if ((i === 0 ? first : i === 30 ? last : []).some(([k, v]) => fr.rels.get(k) && fr.rels.get(k) !== v)) return true;
+        prev = fr.rels;
+      }
+      return false;
+    };
+    const ways = [];
+    for (const lift of [2.1, 2.3, 1.9, 1.6]) for (const from of [0.3, 0.2, 0.4]) for (const open of [0.2, 0, 0.4]) ways.push({ lift, from, open, peak: 0.8 });
+    if (!ways.some((v) => { cstep.ears.forEach((k) => Object.assign(k, v)); return !bad(); })) {
+      throw new Error('角を引き出す：ほかの紙にぶつかるので、この角は引き出せません');
+    }
+    return cstep;
+  }
+  // w（0〜π）だけ、角が e を軸に起き上がったときの立体の位置。S は動かない
+  function earPose(cstep, w) {
+    const R3 = O.Rigid, V = R3.V, T = { S: { R: R3.IDENT, c: [0, 0, 0] } };
+    // p・q（間の角度 D）から、それぞれ角度 x・y にある向き。s で、どちら側に出るかを選ぶ
+    const meet = (p, q, x, y, s) => {
+      const c = V.dot(p, q), n = V.cross(p, q), nn = V.dot(n, n);
+      if (nn < 1e-14) return p;
+      const u = (Math.cos(x) - c * Math.cos(y)) / nn, v = (Math.cos(y) - c * Math.cos(x)) / nn;
+      const r = V.add(V.mul(p, u), V.mul(q, v));
+      return V.norm(V.add(r, V.mul(n, s * Math.sqrt(Math.max(0, 1 - V.dot(r, r)) / nn))));
+    };
+    cstep.ears.forEach((k, i) => {
+      const turn = (axis, v, a) => R3.axisRot(axis, (Math.sign(R3.matVec(R3.axisRot(axis, 0.1), v)[2]) || 1) * k.up * a);
+      // はじめは、2枚重なった上の部分（U と X）をいっしょに起こす（角は、まだ動けない）。
+      // 起きてきたら、X を U から開きながら、間にはさまれていた角を引き出し、U を倒して平らにもどす
+      const u = w / Math.PI, go = Math.max(0, (u - k.from) / (1 - k.from)), open = go * go * (3 - 2 * go);
+      const RU = turn(k.h, k.b, k.lift * Math.sin(Math.PI * Math.pow(u, k.peak)));
+      const RX = R3.matMul(RU, R3.axisRot(k.b, (Math.sign(R3.matVec(R3.axisRot(k.b, 0.1), k.h)[2]) || 1) * -k.up * Math.PI * open));
+      const RF = turn(k.a, k.e, k.open * Math.sin(Math.PI * go) * Math.sin(Math.PI * go));
+      const d = R3.matVec(RX, k.h), e = R3.matVec(RF, k.e);
+      const far = Math.atan2(V.len(V.cross(d, e)), V.dot(d, e));
+      k.miss = Math.max(0, far - k.B - k.phi, Math.abs(k.B - k.phi) - far);
+      const f = meet(e, d, k.B, k.phi, k.hand);
+      T['F' + i] = { R: RF, c: k.O };
+      T['U' + i] = { R: RU, c: k.O };
+      T['X' + i] = { R: RX, c: k.O };
+      T['L' + i] = { R: R3.frameRot(k.e, k.f, e, f), c: k.O };
+      T['M' + i] = { R: R3.frameRot(k.h, k.f, d, f), c: k.O };
+    });
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.plate], i = pc.plate.slice(1);
+      // X が U から開きはじめるまでは、ぴったり重なった1つの剛体として前後を決める
+      return { id: pc.id, pc, with: pc.plate[0] === 'X' && w / Math.PI <= cstep.ears[i].from ? 'U' + i : null, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+    });
+  }
+
   // ---- squash（袋を開いてつぶす）------------------------------------------
   // やっこさんのそでのように、四角い袋の切れ目を開き、長方形につぶす。step = { to: 袋の外側の角 }（両わきの角は、形から見つける）
   // 両わきの角 P のまわりの重なりは pull と同じ a・b・c・d。うらへ回った c・d は動かない。
@@ -2044,7 +2213,7 @@
   function frame(cstep, t, opts) {
     const items = rawFrame(cstep, t, opts);
     if (cstep.type === 'sequence') return items;   // 中の動きの frame で付けてある
-    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing);
+    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing || cstep.ears);
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
     if (opts && opts.loose) {
@@ -2079,11 +2248,11 @@
       const cam = { R: R3.axisRot(kin.m, -dir * 24 * Math.PI / 180 * Math.sin(Math.PI * t)), c: kin.P };
       return frameFromPose(cstep, squashPose(cstep, phi), cam, phi > Math.PI / 2, opts);
     }
-    if (cstep.swing) {
+    if (cstep.swing || cstep.ears) {
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       const w = Math.PI * ease(t);
-      return frameFromPose(cstep, swingPose(cstep, w), null, w > Math.PI / 2, opts);
+      return frameFromPose(cstep, (cstep.ears ? earPose : swingPose)(cstep, w), null, w > Math.PI / 2, opts);
     }
     if (cstep.type === 'pull' && cstep.kin && t > 0 && t < 1) {
       // 起きた帯と、その間から出てくる角が見えるように、帯の開く向きへ少し傾けて見る
@@ -2209,6 +2378,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, pockets, pullPose, swingPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

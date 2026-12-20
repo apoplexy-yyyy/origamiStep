@@ -390,6 +390,13 @@
     }
     // 角のまわりに束を回して引き出す形
     for (const q of O.Engine.swingSpots(facets)) if (!spots.some((x) => G.len(G.sub(x.P, q.at)) <= 0.02)) out.push({ step: { type: 'pull', pulls: [{ at: rp(q.at) }] } });
+    // 折りこまれた角を、耳のように引き出す形。左右に2つあれば、同時に引き出すものを先にすすめる
+    const ears = O.Engine.earSpots(facets), at = (x) => ({ at: rp(x.at) });
+    for (const [i, x] of ears.entries()) {
+      const y = ears.find((q, j) => j > i && q.up === x.up && Math.abs(q.B - x.B) < 1e-3 && Math.abs(q.phi - x.phi) < 1e-3);
+      if (y) out.push({ step: { type: 'pull', pulls: [x, y].sort((p, q) => p.O[0] - q.O[0]).map(at) } });
+      out.push({ step: { type: 'pull', pulls: [at(x)] } });
+    }
     return out;
   }
 
