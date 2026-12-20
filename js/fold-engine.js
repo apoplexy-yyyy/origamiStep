@@ -219,9 +219,116 @@
     slackOf.set(facets, out);
     return out;
   }
+  // 元の紙で同じ点にある頂点の組（pts）と、ほかの面の辺の途中にある頂点（mids）。面の並びごとに1度だけ調べる
+  const seamsOf = new WeakMap();
+  function seams(srcs) {
+    const first = srcs.find(Boolean);
+    if (!first) return { pts: [], mids: [] };
+    const old = seamsOf.get(first);
+    if (old && old.srcs.length === srcs.length && old.srcs.every((s, i) => s === srcs[i])) return old;
+    const pts = [];
+    srcs.forEach((src, i) => (src || []).forEach((at, j) => {
+      let c = pts.find((x) => near(x.at, at));
+      if (!c) pts.push(c = { at, vs: [] });
+      c.vs.push([i, j]);
+    }));
+    const mids = [];
+    for (const c of pts) srcs.forEach((src, i) => (src || []).forEach((a, j) => {
+      const b = src[(j + 1) % src.length], d = G.sub(b, a), L = G.len(d);
+      if (L < 1e-6 || near(c.at, a) || near(c.at, b) || Math.abs(G.cross(d, G.sub(c.at, a))) / L > 1e-6) return;
+      const t = G.dot(G.sub(c.at, a), d) / (L * L);
+      if (t > 0 && t < 1) mids.push({ vs: c.vs, i, j, t, L });
+    }));
+    mids.sort((a, b) => a.L - b.L);   // 長い辺を後に（いちばん長い辺に合わせる）
+    const res = { srcs, pts, mids };
+    seamsOf.set(first, res);
+    return res;
+  }
+  // ゆるめる前（was）に重なっていた、つながっている点を、ゆるめた後も同じ位置にそろえる。
+  // そろえないと、折りすじの両側の面が少し離れて、下の紙の白い色が見えてしまう
+  // affs: 面ごとの、元の紙 → 今の画面 の変換。top: 面ごとの重なり順 [動く前, 動いた後]、t: 進み具合
+  // motion: { key: 面ごとの、いっしょに動く部分の名前, e: 折り目の開き具合（0・1 = 平ら） }。止まっている図では null
+  function weld(items, was, affs, top, t, motion) {
+    const same = (p, q) => G.len(G.sub(p, q)) < 1e-4;
+    const { pts, mids } = seams(items.map((it, i) => (was[i] ? it.src : null)));
+    for (const c of pts) {
+      let left = c.vs;
+      while (left.length > 1) {
+        const [i0, j0] = left[0], on = left.filter(([i, j]) => same(was[i][j], was[i0][j0]));
+        const m = G.mul(on.reduce((e, [i, j]) => G.add(e, items[i].pts[j]), [0, 0]), 1 / on.length);
+        for (const [i, j] of on) items[i].pts[j] = m;
+        left = left.filter((v) => !on.includes(v));
+      }
+    }
+    // 折っている最中の折り目（両側の面が同じ向きに見えているもの）は、重なっている層どうしでもそろえる。
+    // 層ごとにずれていると、下の層の裏の色が、上の層の継ぎ目にはみ出してしまう。
+    // 位置はいちばん手前の層に合わせる（見えている紙は動かない）。立ってくるにつれて、もとのゆるみに戻す
+    const act = [];
+    if (motion) for (const c of pts) {
+      let w = 0;
+      for (const [i] of c.vs) for (const [j] of c.vs) {
+        const A = affs[i], B = affs[j];
+        if (i >= j || !A || !B || motion.key[i] === motion.key[j] || A.det * B.det <= 0 || Math.max(...A.m.map((v, k) => Math.abs(v - B.m[k]))) < 1e-10) continue;
+        const a = Math.abs(A.det), b = Math.abs(B.det);
+        w = Math.max(w, Math.min(1, Math.min(a, b) / Math.max(a, b) / 0.3));
+      }
+      if (w > 0) act.push({ c, w, at: was[c.vs[0][0]][c.vs[0][1]] });
+    }
+    if (act.length > 1) {
+      // 折り目になっている辺（どちらのはしも、折っている最中の点）
+      const on = new Set(act.flatMap((a) => a.c.vs.map(([i, j]) => i + ',' + j))), edges = [];
+      was.forEach((P, i) => {
+        if (P && affs[i]) P.forEach((a, j) => {
+          const k = (j + 1) % P.length;
+          if (on.has(i + ',' + j) && on.has(i + ',' + k)) edges.push({ i, j, a, b: P[k], qa: items[i].pts[j], qb: items[i].pts[k] });
+        });
+      });
+      // 動きはじめと終わりで急にずれないように、少しずつそろえる
+      const ramp = Math.min(1, motion.e / 0.002, (1 - motion.e) / 0.002);
+      // p を q に寄せる。折り目の向き d がわかっていれば、折り目と直角の向きにだけ寄せる
+      const toward = (p, q, d, w) => {
+        let v = G.sub(q, p);
+        if (d) v = G.sub(v, G.mul(d, G.dot(v, d)));
+        return G.add(p, G.mul(v, w));
+      };
+      const moves = [];
+      for (const a of act) {
+        // この点の上にある折り目のうち、いちばん手前の層のもの
+        const hit = [];
+        for (const e of edges) {
+          const d = G.sub(e.b, e.a), L2 = G.dot(d, d);
+          if (L2 < 1e-10) continue;
+          const u = Math.max(0, Math.min(1, G.dot(G.sub(a.at, e.a), d) / L2));
+          if (same(G.lerp(e.a, e.b, u), a.at)) hit.push({ i: e.i, q: G.lerp(e.qa, e.qb, u), e, u, L2 });
+        }
+        if (!hit.length) continue;
+        const ref = [0, 1].map((n) => hit.reduce((x, y) => (top[y.i][n] > top[x.i][n] ? y : x)).q);
+        const q = G.lerp(ref[0], ref[1], t);
+        const dirs = hit.map((h) => G.norm(G.sub(h.e.b, h.e.a)));
+        const d = dirs.every((x) => Math.abs(G.cross(x, dirs[0])) < 1e-3) ? dirs[0] : null;
+        for (const [i, j] of a.c.vs) if (same(was[i][j], a.at)) moves.push([i, j, toward(items[i].pts[j], q, d, a.w * ramp)]);
+        // この点が、ほかの層では折り目の途中（頂点がない）なら、その折り目はまっすぐのままなので、点のほうを乗せる
+        const through = hit.filter((h) => h.u > 0 && h.u < 1 && !same(h.e.a, a.at) && !same(h.e.b, a.at));
+        if (through.length) a.on = through.reduce((x, y) => (y.L2 > x.L2 ? y : x));
+      }
+      for (const [i, j, q] of moves) items[i].pts[j] = q;
+      for (const a of act.filter((x) => x.on).sort((x, y) => x.on.L2 - y.on.L2)) {
+        const { e, u } = a.on, P = items[e.i].pts;
+        const q = G.lerp(P[e.j], P[(e.j + 1) % P.length], u);
+        for (const [i, j] of a.c.vs) if (same(was[i][j], a.at)) items[i].pts[j] = toward(items[i].pts[j], q, G.norm(G.sub(e.b, e.a)), a.w * ramp);
+      }
+    }
+    for (let k = 0; k < 2; k++) for (const e of mids) {
+      const n = was[e.i].length, w = G.lerp(was[e.i][e.j], was[e.i][(e.j + 1) % n], e.t);
+      const q = G.lerp(items[e.i].pts[e.j], items[e.i].pts[(e.j + 1) % n], e.t);
+      for (const [i, j] of e.vs) if (same(was[i][j], w)) items[i].pts[j] = q;
+    }
+  }
   // items（描く面）を、before から after へ進み具合 t の分だけゆるめる。k: ゆるみの強さ
-  function loosen(items, before, after, t, k) {
+  function loosen(items, before, after, t, k, motion) {
     const s0 = slack(before), s1 = after === before ? s0 : slack(after);
+    const was = items.map((it) => (it.cast || !it.src || it.src.length !== it.pts.length ? null : it.pts));
+    const affs = items.map(() => null);
     items.forEach((it, i) => {
       if (it.cast || !it.src || !s0[i] || s0[i].length !== it.pts.length) return;
       // 元の紙の座標 → 今の画面の座標（いちばん大きい三角形をつくる3点で決める）
@@ -234,11 +341,18 @@
       if (best < 1e-9) return;
       const eu = G.sub(o[u], o[0]), ev = G.sub(o[v], o[0]), det = G.cross(eu, ev);
       const pu = G.sub(it.pts[u], it.pts[0]), pv = G.sub(it.pts[v], it.pts[0]);
+      affs[i] = {
+        det: G.cross(pu, pv) / det,
+        m: [0, 1].flatMap((c) => [(pu[c] * ev[1] - pv[c] * eu[1]) / det, (pv[c] * eu[0] - pu[c] * ev[0]) / det]),
+      };
       it.pts = it.pts.map((p, j) => {
         const d = G.mul(G.sub(G.lerp(s0[i][j], s1[i][j], t), o[j]), k);
         return G.add(p, G.add(G.mul(pu, G.cross(d, ev) / det), G.mul(pv, G.cross(eu, d) / det)));
       });
     });
+    items.forEach((it, i) => { if (was[i] === it.pts) it.pts = it.pts.slice(); });   // もとの形を書きかえないように
+    const zOf = (f) => (f.z != null ? f.z : f.zStart);
+    weld(items, was, affs, items.map((_, i) => (before[i] && after[i] ? [zOf(before[i]), zOf(after[i])] : [0, 0])), t, motion);
     return items;
   }
 
@@ -1804,8 +1918,18 @@
     const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing);
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
-    if (opts && opts.loose) loosen(items, cstep.pieces, cstep.post || cstep.pieces, ease(Math.max(0, Math.min(1, t))), opts.loose);
+    if (opts && opts.loose) {
+      const e = ease(Math.max(0, Math.min(1, t)));
+      loosen(items, cstep.pieces, cstep.post || cstep.pieces, e, opts.loose, motionOf(cstep, t, e));
+    }
     return items;
+  }
+  // 時刻 t に、どの面がいっしょに動いているか（weld 用）。紙ぜんぶが動く手順では null
+  function motionOf(cstep, t, e) {
+    if (cstep.type === 'flip' || cstep.type === 'rotate' || t <= 0 || t >= 1) return null;
+    if (cstep.type !== 'crease') return { key: cstep.pieces.map((pc) => pc.plate || JSON.stringify(pc.ops)), e };
+    const u = t * cstep.segments, seg = Math.min(cstep.segments - 1, Math.floor(u)), v = (u - seg) * 2;
+    return { key: cstep.pieces.map((pc) => (pc.segOps[seg] ? 'm' : '')), e: ease(v < 1 ? v : 2 - v) };
   }
   function rawFrame(cstep, t, opts) {
     if (cstep.type === 'petal') {

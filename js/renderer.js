@@ -46,6 +46,12 @@
   }
   const onEdge = (pts, e, n) => G.lerp(pts[e.k], pts[(e.k + 1) % pts.length], e.t[n]);
 
+  function onSeg(p, [a, b], tol) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-12;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+    return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) < tol;
+  }
+
   function fitBox(bb, pad) {
     const w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
     const size = Math.max(w, h, 0.35) * (1 + pad) + 0.08;
@@ -104,6 +110,18 @@
         if ([0, 1].some((n) => G.len(G.sub(onEdge(A.pts, q.a, n), onEdge(B.pts, q.b, n))) > 0.01)) continue;
         res[i].push({ k: q.a.k, t: q.a.t, draw: i > j });
         res[j].push({ k: q.b.k, t: q.b.t.slice().sort((x, y) => x - y), draw: j > i });
+      }
+      // 手前の層に同じ折りすじが引いてあれば、奥の層の線は引かない（奥の面の白い色が、手前の線のふちからにじむので）
+      const over = [], tol = 0.003;
+      for (let i = res.length - 1; i >= 0; i--) {
+        const P = sorted[i].pts, mine = [];
+        for (const c of res[i]) {
+          if (!c.draw) continue;
+          const a = onEdge(P, c, 0), b = onEdge(P, c, 1);
+          if (over.some((o) => onSeg(a, o, tol) && onSeg(b, o, tol))) c.draw = false;
+          else mine.push([a, b]);
+        }
+        over.push(...mine);
       }
       return res;
     }
