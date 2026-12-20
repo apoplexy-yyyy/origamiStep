@@ -894,7 +894,8 @@
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
         <button data-act="json">この内容にする</button><span id="ed-json-msg" class="ed-err"></span>
-      </details>`;
+      </details>
+      ${sel < doc.model.steps.length - 1 ? `<button class="ed-delfrom" data-act="delfrom" data-i="${sel}">この手順以降をすべて消す（手順 ${sel + 1}〜${doc.model.steps.length}）</button>` : ''}`;
     drawPicks(box);
   }
 
@@ -991,6 +992,9 @@
       case 'del':
         if (!confirm(`手順 ${i + 1} を削除しますか？`)) return;
         steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); active = null; break;
+      case 'delfrom':   // 手順 i から最後まで
+        if (!confirm(`手順 ${i + 1} から手順 ${steps.length} まで（${steps.length - i} 手順）を、すべて削除しますか？\n元には戻せません。`)) return;
+        steps.splice(i); sel = steps.length - 1; active = null; break;
       case 'pick':
         active = active && samePath(active.path, path) && active.mode === b.dataset.mode ? null : { path, mode: b.dataset.mode, pending: [] };
         if (active) { showAfter = false; $('#ed-after').checked = false; }
