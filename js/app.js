@@ -167,7 +167,10 @@
 
   function stepKind(cs) {
     if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull' || cs.type === 'squash' || cs.type === 'reverse') return cs.type;
-    if (cs.type === 'sequence' || cs.type === 'together') return cs.parts.some((p) => p.type === 'flip') ? 'flipfold' : stepKind(cs.parts[cs.parts.length - 1]);
+    if (cs.type === 'sequence' || cs.type === 'together') {
+      const acts = cs.acts || cs.parts;
+      return !acts.length || acts.some((p) => p.type === 'flip') ? 'flipfold' : stepKind(acts[acts.length - 1]);
+    }
     const kinds = new Set((cs.folds || [cs]).map((f) => f.kind || 'valley'));
     return kinds.size > 1 ? 'mix' : [...kinds][0];
   }
@@ -175,7 +178,7 @@
   // ---- アニメーション ----------------------------------------------------
   // 手順の長さ（ふつうの折りを 1 とした倍率）
   function durFactor(cs) {
-    if (cs.type === 'together') return Math.max(...cs.parts.map(durFactor)) * cs.dur;
+    if (cs.type === 'together') return Math.max(0.8, ...cs.acts.map(durFactor)) * cs.dur;
     if (cs.type === 'sequence') return cs.parts.reduce((s, p) => s + Math.max(0.8, durFactor(p) * 0.8), 0);
     return cs.type === 'crease' ? 1.4 : cs.type === 'flip' ? 0.8 : cs.type === 'petal' ? 1.6 : cs.type === 'reverse' ? 2.2 : cs.type === 'collapse' ? (cs.tipFold ? 2.2 : 1.8) : cs.type === 'pull' || cs.type === 'squash' ? 2.2 : 1;
   }

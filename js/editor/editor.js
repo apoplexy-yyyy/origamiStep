@@ -901,7 +901,7 @@
     const note = no === 'type' ? '今は続けて動かしています。同時に動かせるのは「折る」「うら返す」「回す」だけです。'
       : no ? '今は続けて動かしています。この組み合わせを同時に動かすと、紙がちぎれてしまいます。'
         : obj.together && cs && cs.clash ? '同時に動かすと、途中で紙どうしがぶつかって見えることがあります。'
-          : '下の動きを、順にではなく同時に行います。できあがる形は変わりません。';
+          : '下の動きを、順にではなく同時に行います。できあがる形は変わりません。' + ((obj.parts || []).filter((x) => x.type === 'flip').length > 1 ? '「うら返す」は2回で元の向きにもどるので、うら返さずに動かします。' : '');
     return `<div class="ef"><label class="check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${obj.together ? 'checked' : ''}> 同時に動かす</label>
       <small${no ? ' class="ed-err"' : ''}>${note}</small></div>`;
   }

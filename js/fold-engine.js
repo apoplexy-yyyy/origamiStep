@@ -2266,7 +2266,7 @@
   // 重ね方は動きごとに2通り（前の動きといっしょに折り線も動く・動かない）あり、つなぎ目が離れないものを使う。
   // 同時だとぶつかるときは、動き始めを少しずつずらす
   function compileTogether(facets, seq) {
-    const { parts, post } = seq, n = parts.length, R3 = O.Rigid;
+    const { parts, post } = seq, R3 = O.Rigid;
     if (parts.some((p) => !['fold', 'flip', 'rotate'].includes(p.type || 'fold'))) return { apart: 'type' };
     // 動きごと・折り線ごとの回る向き（谷折りは手前へ、山折りはうしろへ起き上がる）
     for (const p of parts) {
@@ -2290,24 +2290,40 @@
       return { id: i, pts, face: a.face, tags: f.tags.slice(), m: a.m || ID, zStart: a.zStart, zEnd: f.z, ops: [], moved: trail[i].some((x) => x.ops.length), kind: null,
         plate: JSON.stringify(trail[i].map((x) => x.ops)) };
     });
-    const ends = trail.map((tr) => tr.map((x) => opsMotion(x.ops, x.signs, 1)));
+    // 実際に動かす動き moves。うら返しが2回以上あれば打ち消し、間の動きは、うら返す前の向きから見た動きに直す（fl：そこまでのうら返し）。
+    // 残り（net）は、奇数回なら1回のうら返し、偶数回なら、うら返しの軸のずれの分の平行移動
+    const still3 = { R: R3.IDENT, d: [0, 0, 0] }, cancel = flipCount(parts) > 1, moves = [], shown = [];
+    let fl = still3, odd = false;
+    parts.forEach((p, k) => {
+      if (cancel && p.type === 'flip') { const x = p.pieces[0]; fl = mul3(opsMotion(x.ops, x.signs, 1), fl); odd = !odd; return; }
+      const M = fl, back = inv3(fl), s = odd ? -1 : 1;
+      moves.push({ at: (i, e) => { const T = opsMotion(trail[i][k].ops, trail[i][k].signs, e); return cancel ? mul3(back, mul3(T, M)) : T; }, z: (i) => s * trail[i][k].zStart });
+      shown.push(p);
+    });
+    if (cancel && (odd || R3.V.len(fl.d) > 1e-9 || !moves.length)) {
+      const d = fl.d, s = odd ? -1 : 1, axis = [{ type: 'reflect', a: [d[0] / 2, 0], b: [d[0] / 2, 1] }];
+      moves.push({ net: true, at: (i, e) => (s < 0 ? opsMotion(axis, [1], e) : { R: R3.IDENT, d: R3.V.mul(d, e) }), z: (i) => s * post[i].z });
+    }
+    if (cancel && odd) shown.push(parts.find((p) => p.type === 'flip'));
+    const n = moves.length;
+    const ends = trail.map((_, i) => moves.map((m) => m.at(i, 1)));
     const memo = pieces.map((pc) => pieces.findIndex((q) => q.plate === pc.plate));
     const poseAt = (t, carry, lag) => {
       const Ts = [], at = (k) => ease(Math.max(0, Math.min(1, (t - k * lag) / (1 - (n - 1) * lag))));
       // 同じ平面で重なる紙の順は、半分をすぎた動きまで終わったものとして決める
-      const past = parts.filter((_, k) => at(k) > 0.5).length;
+      const past = moves.filter((_, k) => at(k) > 0.5).length;
       return pieces.map((pc, i) => {
         if (memo[i] === i) {
           let X = null, E = null;
           for (let k = 0; k < n; k++) {
-            const M = opsMotion(trail[i][k].ops, trail[i][k].signs, at(k));
+            const M = moves[k].at(i, at(k));
             X = !k ? M : carry[k] ? mul3(X, mul3(inv3(E), mul3(M, E))) : mul3(M, X);
             E = !k ? ends[i][k] : mul3(ends[i][k], E);
           }
           Ts[i] = X;
         }
         const T = Ts[memo[i]];
-        return { id: i, pc, R: T.R, p3: pc.pts.map((p) => mv3(T, p)), T, at: past < n ? trail[i][past].zStart : pc.zEnd };
+        return { id: i, pc, R: T.R, p3: pc.pts.map((p) => mv3(T, p)), T, at: past < n ? moves[past].z(i) : pc.zEnd };
       });
     };
     const links = joints(post).map((q) => ({ i: q.i, j: q.j, at: [q.i, q.j].map((k) => q.seg.map((p) => aff(pieces[k].m, affInv(post[k].m || ID, p)))) }));
@@ -2316,10 +2332,10 @@
       return links.every((q) => q.at[0].every((p, e) => R3.V.len(R3.V.sub(mv3(pose[q.i].T, p), mv3(pose[q.j].T, q.at[1][e]))) < 1e-5));
     });
     const ways = [];
-    for (let b = 0; b < 1 << Math.min(6, n - 1); b++) ways.push(parts.map((_, k) => k > 0 && !!((b >> (k - 1)) & 1)));
-    const good = ways.filter((c) => whole(c, 0));
+    for (let b = 0; b < 1 << Math.min(6, n - 1); b++) ways.push(moves.map((_, k) => k > 0 && !!((b >> (k - 1)) & 1)));
+    const good = ways.filter((c) => !moves.some((m, k) => m.net && c[k]) && whole(c, 0));
     if (!good.length) return { apart: 'tear' };
-    const cstep = { type: 'together', pieces, post, endRanked: true, guides: seq.guides, dur: 1, adjSet: new Set(links.map((q) => q.i + '|' + q.j)) };
+    const cstep = { type: 'together', pieces, post, endRanked: true, guides: cancel ? unflipGuides(parts) : seq.guides, dur: 1, acts: shown, adjSet: new Set(links.map((q) => q.i + '|' + q.j)) };
     const steps = pieces.length > 80 ? 12 : 24;
     let best = null;
     search: for (const lag of [0, 0.5 / n, 0.8 / n]) for (const carry of good) {
@@ -2339,6 +2355,32 @@
     cstep.dur = 1 / (1 - (n - 1) * best.lag);
     cstep.clash = best.bad;
     return cstep;
+  }
+
+  const flipCount = (parts) => (parts || []).filter((p) => p.type === 'flip').length;
+  // うら返しを打ち消した動きの印：間の折りの線と矢印を、うら返す前の向きに直す（谷折りと山折りは入れかわる）
+  function unflipGuides(parts) {
+    const out = [], ops = [];
+    for (const p of parts) {
+      if (p.type === 'flip') { ops.unshift(p.pieces[0].ops[0]); continue; }
+      const odd = ops.length % 2, at = (q) => applyOps(q, ops, 1);
+      for (const g of p.noGuide ? [] : p.guides) {
+        out.push(g.type !== 'line' ? g : Object.assign({}, g, { seg: g.seg.map(at), arrow: g.arrow && g.arrow.map(at),
+          kind: odd ? (g.kind === 'mountain' ? 'valley' : 'mountain') : g.kind }));
+      }
+    }
+    if (ops.length % 2) out.push(...parts.find((p) => p.type === 'flip').guides);
+    return out;
+  }
+  // うら返しを打ち消したあとの、手順の並び（説明文用）。うら返した先の折りは、谷と山を入れかえる
+  function unflipSteps(parts) {
+    let odd = false;
+    const out = [], swap = (f) => Object.assign({}, f, { kind: (f.kind || 'valley') === 'mountain' ? 'valley' : 'mountain' });
+    for (const p of parts) {
+      if (p.type === 'flip') odd = !odd;
+      else out.push(!odd || (p.type || 'fold') !== 'fold' ? p : p.folds ? Object.assign({}, p, { folds: p.folds.map(swap) }) : swap(p));
+    }
+    return odd ? out.concat({ type: 'flip' }) : out;
   }
 
   function chainParts(facets, step) {
@@ -2620,7 +2662,7 @@
       }
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
-      case 'sequence': case 'together': return pre + (step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
+      case 'sequence': case 'together': return pre + (step.together && !step.apart && flipCount(step.parts) > 1 ? unflipSteps(step.parts) : step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
     }
