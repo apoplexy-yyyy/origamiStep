@@ -894,6 +894,38 @@
     try { const n = layerCount(facetsBefore(path), it.at || it.move); if (n) it.pick = Array.from({ length: n }, (_, i) => i); } catch (e) { /* 前の手順が未完成 */ }
   }
 
+  // ---- 手順をまとめる・分ける -------------------------------------------------
+  // 2つの手順を「続けて行う」1手にする。描き込みと、前の手順のあとで名前を付け直す手順は、まとめられない
+  const canJoin = (a, b) => !!a && !!b && a.type !== 'decorate' && b.type !== 'decorate' && !a.retag;
+  function joinSteps(a, b) {
+    // 手順を1つの動きの並びにする。先に紙をうら返す手順は、うら返す動きを前に足す（keep なら、まとめた手順のほうに残す）
+    const list = (s, keep) => {
+      const c = JSON.parse(JSON.stringify(s)), flip = c.flipBefore && !keep ? [{ type: 'flip' }] : [];
+      if (flip.length && c.flipAxis) flip[0].axis = c.flipAxis;
+      for (const k of ['flipBefore', 'flipAxis', 'text', 'retag']) delete c[k];
+      return flip.concat(c.type === 'sequence' ? c.parts || [] : [c]);
+    };
+    const out = { type: 'sequence', parts: list(a, true).concat(list(b)) };
+    if (a.flipBefore) { out.flipBefore = true; if (a.flipAxis) out.flipAxis = a.flipAxis; }
+    if (a.text || b.text) out.text = [a, b].map((s) => s.text || O.Engine.autoText(s)).join('');
+    if (b.retag) out.retag = b.retag;
+    return out;
+  }
+  // 「続けて行う」手順を、1つずつの手順に分ける
+  function splitStep(s) {
+    const parts = JSON.parse(JSON.stringify(s.parts || []));
+    if (parts.length && s.flipBefore) { parts[0].flipBefore = true; if (s.flipAxis) parts[0].flipAxis = s.flipAxis; }
+    if (parts.length && s.retag) parts[parts.length - 1].retag = s.retag;
+    return parts;
+  }
+  function joinHtml() {
+    const steps = doc.model.steps, s = steps[sel], b = [];
+    if (canJoin(steps[sel - 1], s)) b.push(`<button data-act="join" data-i="${sel - 1}">前の手順とまとめて1手にする（手順 ${sel}・${sel + 1}）</button>`);
+    if (canJoin(s, steps[sel + 1])) b.push(`<button data-act="join" data-i="${sel}">次の手順とまとめて1手にする（手順 ${sel + 1}・${sel + 2}）</button>`);
+    if (s.type === 'sequence' && (s.parts || []).length > 1) b.push(`<button data-act="split" data-i="${sel}">1つずつの手順に分ける（${s.parts.length} 手順）</button>`);
+    return b.length ? `<div class="ef ed-join"><span class="ef-btns">${b.join('')}</span></div>` : '';
+  }
+
   function renderForm() {
     const box = $('#ed-form');
     pickDraws = [];
@@ -904,7 +936,7 @@
     const step = doc.model.steps[sel];
     const path = ['model', 'steps', sel];
     box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
-      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}
+      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${joinHtml()}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
@@ -1007,6 +1039,8 @@
       case 'del':
         if (!confirm(`手順 ${i + 1} を削除しますか？`)) return;
         steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); active = null; break;
+      case 'join': steps.splice(i, 2, joinSteps(steps[i], steps[i + 1])); sel = i; active = null; break;   // 手順 i と次の手順
+      case 'split': steps.splice(i, 1, ...splitStep(steps[i])); sel = i; active = null; break;
       case 'delfrom':   // 手順 i から最後まで
         if (!confirm(`手順 ${i + 1} から手順 ${steps.length} まで（${steps.length - i} 手順）を、すべて削除しますか？\n元には戻せません。`)) return;
         steps.splice(i); sel = steps.length - 1; active = null; break;
@@ -1261,6 +1295,6 @@
     refresh();
   }
 
-  O.Editor = { PAPERS, SCHEMA, clean, missing, toModelFrom: (d, n) => { const keep = doc; doc = d; try { return toModel(n); } finally { doc = keep; } } };
+  O.Editor = { PAPERS, SCHEMA, clean, missing, canJoin, joinSteps, splitStep, toModelFrom: (d, n) => { const keep = doc; doc = d; try { return toModel(n); } finally { doc = keep; } } };
   document.addEventListener('DOMContentLoaded', init);
 })(window.Origami = window.Origami || {});
