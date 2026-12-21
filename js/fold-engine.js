@@ -2148,89 +2148,6 @@
     });
   }
 
-  // ---- open（袋を開いて、うしろの角を引き出す）------------------------------
-  // ふちの線 h で折り返した角が、本体の両わきといっしょに折りこまれて、本体の表と裏にまたがっている形
-  //（角を折ってから両わきを折ったところなど）。袋の口を広げて、角を h の外側へ引き出し、平らに戻す。
-  // 重なり順は変わらない：h の上で、角の紙の上下と、つながる本体の紙の上下が同じときだけ、交わらずに開ける
-  // 返す形：{ at: 口のまん中, h: [口の両はし], role: 面ごとの 1（本体の表がわ）| -1（裏がわ）| 0（動かない）, seam: 表と裏の角がつながる線, z }
-  function openSpots(facets) {
-    const js = joints(facets), spots = [], on = (p, l) => Math.abs(G.side(p, l[0], l[1])) < 1e-6 * G.len(G.sub(l[1], l[0]));
-    for (const q0 of js) {
-      const l = q0.seg;
-      if (q0.flat || G.len(G.sub(l[1], l[0])) < 0.02 || spots.some((s) => l.every((p) => on(p, s.line)))) continue;
-      const side = facets.flatMap((f) => f.pts).map((p) => (on(p, l) ? 0 : Math.sign(G.side(p, l[0], l[1])))).filter(Boolean);
-      if (side.some((x) => x !== side[0])) continue;   // 紙のふちの線だけ
-      const hinge = js.filter((q) => q.seg.every((p) => on(p, l))), inner = js.filter((q) => !hinge.includes(q));
-      const rest = new Set(facets.map((_, i) => i)), groups = [];
-      while (rest.size) { const g = spread(inner, [rest.values().next().value], () => true); g.forEach((i) => rest.delete(i)); groups.push(g); }
-      const area = (g) => Array.from(g).reduce((t, i) => t + Math.abs(G.area(facets[i].pts)), 0);
-      const body = groups.reduce((x, y) => (area(y) > area(x) ? y : x));
-      for (const g of groups) {
-        if (g === body) continue;
-        const mine = hinge.filter((q) => g.has(q.i) !== g.has(q.j)).map((q) => (g.has(q.i) ? { c: q.i, r: q.j, seg: q.seg } : { c: q.j, r: q.i, seg: q.seg }));
-        if (!mine.length) continue;
-        const role = facets.map(() => 0);
-        let ok = true;
-        for (const i of g) {
-          const s = new Set();
-          facets.forEach((f, k) => { if (!g.has(k) && overlaps(f.pts, facets[i].pts)) s.add(Math.sign(facets[i].z - f.z)); });
-          if (s.size !== 1) { ok = false; break; }
-          role[i] = s.values().next().value;
-        }
-        if (!ok || ![1, -1].every((s) => role.includes(s))) continue;
-        const d = G.norm(G.sub(l[1], l[0])), at = (p) => G.dot(G.sub(p, l[0]), d);
-        const range = (seg) => { const t = seg.map(at); return [Math.min(...t), Math.max(...t)]; };
-        const same = (x, y) => { const a = range(x.seg), b = range(y.seg); return Math.min(a[1], b[1]) - Math.max(a[0], b[0]) < 1e-6; };
-        if (mine.some((x) => mine.some((y) => x !== y && !same(x, y) && Math.sign(facets[x.c].z - facets[y.c].z) !== Math.sign(facets[x.r].z - facets[y.r].z)))) continue;
-        const ts = mine.flatMap((x) => range(x.seg)), h = [Math.min(...ts), Math.max(...ts)].map((t) => G.add(l[0], G.mul(d, t)));
-        spots.push({ at: G.lerp(h[0], h[1], 0.5), h, line: l, role, z: Math.max(...Array.from(g).map((i) => facets[i].z)),
-          seam: inner.filter((q) => role[q.i] * role[q.j] < 0).map((q) => q.seg) });
-      }
-    }
-    return spots;
-  }
-  function compileOpen(facets, step) {
-    if (!step.at) throw new Error('袋を開いて角を出す：開く袋の口の点がありません');
-    const off = (s) => { const L = G.len(G.sub(s.h[1], s.h[0])), d = G.norm(G.sub(s.h[1], s.h[0])), t = Math.max(0, Math.min(L, G.dot(G.sub(step.at, s.h[0]), d))); return G.len(G.sub(step.at, G.add(s.h[0], G.mul(d, t)))); };
-    const sp = openSpots(facets).filter((s) => off(s) < 0.02).sort((x, y) => y.z - x.z)[0];
-    if (!sp) throw new Error('袋を開いて角を出す：その点には、角をはさんだ袋の口がありません');
-    const [a, b] = sp.h, op = { type: 'reflect', a, b };
-    const pieces = facets.map((f, i) => ({
-      id: i, pts: f.pts, face: f.face, m: f.m || ID, zStart: f.z, zEnd: f.z, ops: sp.role[i] ? [op] : [], moved: !!sp.role[i], kind: sp.role[i] ? 'valley' : null, role: sp.role[i],
-      tags: sp.role[i] && step.tag ? f.tags.concat([step.tag]) : f.tags.slice(),
-    }));
-    // 矢印：裏がわの角の先 → 引き出したあとの位置
-    const tip = pieces.filter((p) => p.role < 0).flatMap((p) => p.pts).reduce((x, p) => (Math.abs(G.side(p, a, b)) > Math.abs(G.side(x, a, b)) + 1e-9 ? p : x));
-    return { type: 'open', pieces, post: finish(pieces), kin: { a, b, seam: sp.seam },
-      guides: [{ type: 'line', seg: [a, b], kind: 'mountain', mode: 'fold', arrow: [tip, applyOps(tip, [op], 1)] }] };
-  }
-  // 口の線を軸に、表がわの紙は手前へ、裏がわの紙はうしろへ回す。両方がつながるわきの線は、外へふくらみながら回る。
-  // 口の中が見えるように、途中は紙ぜんたいを少し手前へかたむける
-  function openFrame(cstep, t) {
-    const { a, b, seam } = cstep.kin, th = Math.PI * ease(t), tilt = 0.7 * Math.sin(Math.PI * t);
-    const d = G.norm(G.sub(b, a)), mid = G.lerp(a, b, 0.5), w = G.len(G.sub(b, a)) / 2;
-    const onSeam = (p) => seam.some(([u, v]) => G.len(G.sub(u, p)) + G.len(G.sub(v, p)) - G.len(G.sub(u, v)) < 1e-6);
-    // 紙のある側を向く、口の線の垂線
-    const ref = cstep.pieces.flatMap((p) => p.pts).reduce((x, p) => (Math.abs(G.side(p, a, b)) > Math.abs(G.side(x, a, b)) ? p : x));
-    let n = [-d[1], d[0]];
-    if (G.dot(G.sub(ref, a), n) < 0) n = G.mul(n, -1);
-    const pos = (p, role) => {
-      const v = G.sub(p, mid), x = G.dot(v, d), y = G.dot(v, n);
-      let X = x, Y = y, z = 0;
-      if (role) {
-        Y = y * Math.cos(th);
-        if (onSeam(p)) X = x + Math.sign(x) * y * Math.sin(th) * Math.min(1, Math.abs(x) / w) * 0.6;
-        else z = role * y * Math.sin(th);
-      }
-      return G.add(mid, G.add(G.mul(d, X), G.mul(n, Y * Math.cos(tilt) + z * Math.sin(tilt))));
-    };
-    return cstep.pieces.map((pc) => {
-      const pts = pc.pts.map((p) => pos(p, pc.role));
-      const turned = pc.role && (Math.abs(G.area(pts)) > 1e-7 ? G.area(pts) * G.area(pc.pts) < 0 : th > Math.PI / 2);
-      return { pts, face: turned ? flipFace(pc.face) : pc.face, z: pc.zStart, shade: pc.role ? 0.8 * (1 - Math.abs(Math.cos(th))) : 0 };
-    });
-  }
-
   // ---- squash（袋を開いてつぶす）------------------------------------------
   // やっこさんのそでのように、四角い袋の切れ目を開き、長方形につぶす。step = { to: 袋の外側の角 }（両わきの角は、形から見つける）
   // 両わきの角 P のまわりの重なりは pull と同じ a・b・c・d。うらへ回った c・d は動かない。
@@ -2339,7 +2256,6 @@
       case 'collapse': return compileCollapse(facets, step);
       case 'pull': return compilePull(facets, step);
       case 'squash': return compileSquash(facets, step);
-      case 'open': return compileOpen(facets, step);
       case 'reverse': return compileReverse(facets, step);
       case 'decorate': return compileDecorate(facets, step);
       case 'crease': return compileCrease(facets, step);
@@ -2453,7 +2369,6 @@
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
     }
-    if (cstep.type === 'open' && t > 0 && t < 1) return openFrame(cstep, t);
     if (cstep.type === 'squash' && t > 0 && t < 1) {
       // 開く袋の中が見えるように、少し傾けて見る
       const R3 = O.Rigid, kin = cstep.kin, phi = Math.PI * (0.35 * t + 0.65 * ease(t));
@@ -2587,7 +2502,6 @@
         return pre + (w && w.wings.length > 1 ? '左右の先を外へかぶせて曲げながら、まん中の線で半分に折ります。' : '折りすじに沿って、平らに畳みます。');
       }
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
-      case 'open': return pre + '袋の口を開いて、うしろの角を外へ引き出します。';
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
       case 'sequence': return pre + (step.parts || []).map(autoText).join('');
       case 'decorate': return '顔などを描きます。';
@@ -2595,6 +2509,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, openSpots, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});
