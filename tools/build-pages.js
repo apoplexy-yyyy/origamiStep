@@ -371,7 +371,7 @@ const CONTRIB = (() => {
     const p = w.page;
     ALL_MODELS.push({
       id: p.id, name: p.name, level: p.level, steps: p.steps, time: p.time, paper: p.paperText,
-      desc: p.desc, intro: p.intro, points: p.points, faq: p.faq, submitted: true, author: p.author,
+      desc: p.desc, intro: p.intro, points: p.points, faq: p.faq, submitted: true, author: p.author, authorUrl: p.authorUrl,
     });
   }
   return works;
@@ -686,7 +686,7 @@ ${adTopAfterApp(APP_SCRIPTS)}
         <tr><th>手順の数</th><td>${m.steps} 手順</td></tr>
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
         <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.submitted ? `
-        <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${esc(m.author)}さん）` : ''}</td></tr>` : ''}
+        <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${m.authorUrl ? `<a href="${esc(m.authorUrl)}" target="_blank" rel="noopener">${esc(m.author)}</a>` : esc(m.author)}さん）` : ''}</td></tr>` : ''}
       </table>
 
       <h2>${m.name}について</h2>
@@ -785,7 +785,7 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
       <p id="ed-submit-msg" role="status"></p>
 
       <h3>GitHub から送ることもできます</h3>
-      <p>GitHub のアカウントをお持ちなら、作品のファイルを<a href="https://github.com/apoplexy-yyyy/origamiStep" target="_blank" rel="noopener">リポジトリ</a>へのプルリクエストで送ることもできます。管理者がマージすると、自動でこのサイトに載ります。送り方は <a href="https://github.com/apoplexy-yyyy/origamiStep/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md</a> をご覧ください。</p>
+      <p>GitHub のアカウントをお持ちなら、作品のファイルを<a href="https://github.com/apoplexy-yyyy/origamiStep" target="_blank" rel="noopener">リポジトリ</a>へのプルリクエストで送ることもできます。管理者がマージすると、自動でこのサイトに載ります。投稿者の名前には、GitHub のアカウント名が入ります。LLM などで作品データを直接書いて送ることもできます。送り方は <a href="https://github.com/apoplexy-yyyy/origamiStep/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md</a> をご覧ください。</p>
       <p><button id="ed-gh-save" class="btn ghost">GitHub 用のファイルを保存</button> <span id="ed-gh-msg" class="ed-err"></span></p>
     </section>`,
   scripts: EDITOR_SCRIPTS,

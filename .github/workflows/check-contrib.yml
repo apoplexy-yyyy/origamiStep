@@ -5,6 +5,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -18,7 +19,16 @@ jobs:
           node-version: 24
       - name: 変わったファイルを調べる
         run: git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD > "$RUNNER_TEMP/changed.txt"
+      - name: 投稿者（GitHub アカウント名）を調べる
+        run: node tools/contrib-authors.js "$RUNNER_TEMP/authors.json" --pr-author "$PR_AUTHOR" --changed "$RUNNER_TEMP/changed.txt"
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          GITHUB_TOKEN: ${{ github.token }}
       - name: 作品を調べる（データの形・最後まで折れるか）
-        run: node tools/check-contrib.js --changed "$RUNNER_TEMP/changed.txt"
+        run: node tools/check-contrib.js --changed "$RUNNER_TEMP/changed.txt" --shape
+        env:
+          CONTRIB_AUTHORS_FILE: ${{ runner.temp }}/authors.json
       - name: ページを作ってみる
         run: node tools/make-dist.js
+        env:
+          CONTRIB_AUTHORS_FILE: ${{ runner.temp }}/authors.json

@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -27,10 +28,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: 投稿者（GitHub アカウント名）を調べる
+        run: node tools/contrib-authors.js "$RUNNER_TEMP/authors.json"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: 作品を調べる
         run: node tools/check-contrib.js
+        env:
+          CONTRIB_AUTHORS_FILE: ${{ runner.temp }}/authors.json
       - name: ページを作る
         run: node tools/make-dist.js
+        env:
+          CONTRIB_AUTHORS_FILE: ${{ runner.temp }}/authors.json
       - name: Cloudflare Pages に公開する
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: npx -y wrangler@4 pages deploy dist --project-name origamistep --branch main --commit-dirty=true
