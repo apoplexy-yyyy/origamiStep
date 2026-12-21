@@ -355,7 +355,7 @@ for (const sm of SUBMITTED) {
     paper: sm.paperText || '折り紙1枚',
     desc: sm.desc || `${sm.name}の折り方を、紙が動くアニメーションで1手ずつ紹介します。`,
     intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc || `${sm.name}は、利用者から投稿していただいた作品です。`],
-    points: sm.points || [], faq: sm.faq || [], submitted: true,
+    points: sm.points || [], faq: sm.faq || [], submitted: true, author: sm.author || '',
   });
 }
 const MODELS = ALL_MODELS.filter((m) => !DRAFT.includes(m.id));
@@ -668,7 +668,7 @@ ${adTopAfterApp(APP_SCRIPTS)}
         <tr><th>手順の数</th><td>${m.steps} 手順</td></tr>
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
         <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.submitted ? `
-        <tr><th>作品</th><td>利用者からの投稿作品</td></tr>` : ''}
+        <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${esc(m.author)}さん）` : ''}</td></tr>` : ''}
       </table>
 
       <h2>${m.name}について</h2>
@@ -721,6 +721,7 @@ page({
       <h2>1. 作品名と紙</h2>
       <div id="ed-meta" class="ed-meta">
         <label class="ef">作品名<i>必須</i><input type="text" data-meta="model.name" maxlength="30" placeholder="例：ふうせん"></label>
+        <label class="ef">投稿者の名前<i>任意</i><input type="text" data-meta="model.author" maxlength="20" placeholder="例：おりがみ太郎（ニックネーム可）"></label>
         <label class="ef">紙の形<select id="ed-paper" data-meta="model.paper"></select></label>
         <label class="ef">はじめに上にする面<select data-meta="model.startFace"><option value="front">色の面</option><option value="back">白い面</option></select></label>
       </div>
@@ -755,8 +756,8 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
         <ul>
           <li>投稿できるのは、ご自身が考えた作品か、昔から伝わる伝承作品の折り方です。ほかの人が考えた作品を、作者の許可なく投稿しないでください。</li>
           <li>投稿された折り方は、管理者が確認・修正し、説明文などを書き加えたうえで、このサイトに掲載することがあります。掲載するかどうかは管理者が判断し、掲載しない理由はお知らせしません。</li>
-          <li>掲載した作品の図・アニメーション・文章は、このサイトの一部として公開します。投稿者の名前は受け取らず、表示もしません。</li>
-          <li>作品名に、個人情報や人を傷つける言葉を入れないでください。</li>
+          <li>掲載した作品の図・アニメーション・文章は、このサイトの一部として公開します。投稿者の名前を入れた場合は、作品ページに「投稿：〇〇さん」と表示します。入れなければ表示しません。</li>
+          <li>作品名と投稿者の名前に、本名などの個人情報や、人を傷つける言葉を入れないでください。</li>
         </ul>
         <p class="note">投稿で受け取る情報については、<a href="privacy.html">プライバシーポリシー</a>をご覧ください。</p>
       </div>
@@ -886,9 +887,10 @@ page({
       <p><a href="submit.html">作品の投稿ページ</a>から投稿された場合、次の情報を受け取り、Cloudflare 社のサーバーに保存します。</p>
       <ul>
         <li>作品名と、折り方のデータ（紙の形と各手順の折り線など）</li>
+        <li>投稿者の名前（入力された場合のみ。作品を掲載するときに、作品ページに表示します）</li>
         <li>受け付けた日時</li>
       </ul>
-      <p>これらは、投稿の確認と、作品を掲載するために使います。お名前や連絡先は受け取りません。掲載しなかった投稿は、確認後に削除することがあります。</p>
+      <p>これらは、投稿の確認と、作品を掲載するために使います。連絡先は受け取りません。掲載しなかった投稿は、確認後に削除することがあります。</p>
       <p>短い時間に何度も投稿されることを防ぐため、送信元の IP アドレスを元に戻せない形（ハッシュ値）にして、10 分間だけ投稿の回数を数えます。IP アドレスそのものは保存しません。</p>
       <p>投稿がロボットによるものでないことを確かめるため、Cloudflare 社の「Turnstile」を使うことがあります。その際、お使いのブラウザや端末の情報が Cloudflare 社に送られます。詳しくは <a href="https://www.cloudflare.com/ja-jp/privacypolicy/" target="_blank" rel="noopener">Cloudflare のプライバシーポリシー</a>をご覧ください。</p>
 

@@ -65,7 +65,7 @@
     const box = $('#adm-detail');
     box.hidden = false;
     $('#adm-head').innerHTML = `<h2>${esc(m.name)} <span class="adm-status" data-s="${esc(it.status)}">${esc(STATUS_LABEL[it.status])}</span></h2>
-      <p class="note">受付番号 ${esc(it.id)}・${esc(when(it.createdAt))}${it.reviewedAt ? '・最後の審査 ' + esc(when(it.reviewedAt)) : ''}</p>`;
+      <p class="note">投稿者 ${m.author ? esc(m.author) + 'さん' : '（名前なし）'}・受付番号 ${esc(it.id)}・${esc(when(it.createdAt))}${it.reviewedAt ? '・最後の審査 ' + esc(when(it.reviewedAt)) : ''}</p>`;
     $('#adm-memo').value = it.memo || '';
     $('#adm-import').textContent = `node tools/import-submission.js ${it.id} <作品のid（英数字）>`;
     // 作品ページ案（本番の作品ページと同じ並び）

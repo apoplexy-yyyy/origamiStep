@@ -22,7 +22,7 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.65</span>
+    <span class="version">v1.1.66</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <nav class="site-nav" aria-label="サイト内">
       <a href="index.html">トップ</a>
@@ -60,6 +60,7 @@
       <h2>1. 作品名と紙</h2>
       <div id="ed-meta" class="ed-meta">
         <label class="ef">作品名<i>必須</i><input type="text" data-meta="model.name" maxlength="30" placeholder="例：ふうせん"></label>
+        <label class="ef">投稿者の名前<i>任意</i><input type="text" data-meta="model.author" maxlength="20" placeholder="例：おりがみ太郎（ニックネーム可）"></label>
         <label class="ef">紙の形<select id="ed-paper" data-meta="model.paper"></select></label>
         <label class="ef">はじめに上にする面<select data-meta="model.startFace"><option value="front">色の面</option><option value="back">白い面</option></select></label>
       </div>
@@ -142,8 +143,8 @@
         <ul>
           <li>投稿できるのは、ご自身が考えた作品か、昔から伝わる伝承作品の折り方です。ほかの人が考えた作品を、作者の許可なく投稿しないでください。</li>
           <li>投稿された折り方は、管理者が確認・修正し、説明文などを書き加えたうえで、このサイトに掲載することがあります。掲載するかどうかは管理者が判断し、掲載しない理由はお知らせしません。</li>
-          <li>掲載した作品の図・アニメーション・文章は、このサイトの一部として公開します。投稿者の名前は受け取らず、表示もしません。</li>
-          <li>作品名に、個人情報や人を傷つける言葉を入れないでください。</li>
+          <li>掲載した作品の図・アニメーション・文章は、このサイトの一部として公開します。投稿者の名前を入れた場合は、作品ページに「投稿：〇〇さん」と表示します。入れなければ表示しません。</li>
+          <li>作品名と投稿者の名前に、本名などの個人情報や、人を傷つける言葉を入れないでください。</li>
         </ul>
         <p class="note">投稿で受け取る情報については、<a href="privacy.html">プライバシーポリシー</a>をご覧ください。</p>
       </div>

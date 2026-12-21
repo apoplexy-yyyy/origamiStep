@@ -1155,11 +1155,13 @@
   // 投稿するデータ（管理ページ・取り込みツールもこの形を読む）
   function payload() {
     const md = toModel();
-    return { model: { name: doc.model.name.trim(), startFace: md.startFace, paper: md.paper, steps: md.steps } };
+    const author = (doc.model.author || '').trim();
+    return { model: Object.assign({ name: doc.model.name.trim() }, author ? { author } : {}, { startFace: md.startFace, paper: md.paper, steps: md.steps }) };
   }
   function checkSubmit() {
     if (!doc.model.name.trim()) return '作品名を入れてください。';
     if (/[<>&"'`]/.test(doc.model.name)) return '作品名に < > & " \' ` は使えません。';
+    if (/[<>&"'`]/.test(doc.model.author || '')) return '投稿者の名前に < > & " \' ` は使えません。';
     if (!doc.model.steps.length) return '手順を1つ以上作ってください。';
     if (res.errStep >= 0) return `手順 ${res.errStep + 1} を直してください：${res.err}`;
     if (!$('#ed-agree').checked) return '投稿の決まりに同意してください。';

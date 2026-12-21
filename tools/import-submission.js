@@ -8,7 +8,7 @@
 // 次の2つを書き出す（同じ id なら上書き）：
 //   js/models/<id>.js     … 作品データ（手順）。色・難しさ・各手順の説明文・できあがりのことばは仮の値が入るので書き直す
 //   tools/submitted.json  … 作品ページの文章（紹介文・ポイントなど）。空の欄は決まった文になるので書き足す
-//   投稿者が入れるのは作品名・紙の形・折り線だけなので、文章はすべて管理者が書く。
+//   投稿者が入れるのは作品名・紙の形・折り線と任意の名前だけなので、文章はすべて管理者が書く。名前は作品ページに「投稿：〇〇さん」と出る。
 // そのあと、いつもどおり node tools/build-pages.js → 確認 → コミット → node tools/make-dist.js → デプロイ。
 const fs = require('fs');
 const path = require('path');
@@ -90,7 +90,7 @@ function engine() {
   const old = list.find((x) => x.id === id) || {};
   // 文章は、前に書いたものがあれば残す
   const entry = Object.assign({ desc: '', intro: [], paperText: '', time: '', points: [], faq: [] }, old, {
-    id, submissionId: rec.id || '', name: model.name, level: old.level || model.level, steps: model.steps.length,
+    id, submissionId: rec.id || '', name: model.name, author: sub.model.author || '', level: old.level || model.level, steps: model.steps.length,
   });
   const i = list.findIndex((x) => x.id === id);
   if (i >= 0) list[i] = entry; else list.push(entry);
