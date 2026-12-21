@@ -23,6 +23,8 @@
 //   clip:[{line:[p1,p2], keep:[x,y]}]  動かす範囲をさらに半平面で制限
 //   chain:[[p1,p2] | {c,deg,shift}, ...]  折った後に続けて行う鏡映（線）や回転（花弁折りの側面、翼を開くなど）
 //   whole:true   折り線で切らず、選んだ部分をまるごと動かす（move は pick で層を数える点としてだけ使う）
+//   release:true 折り線をまたぐ角のうち、線の先がどこにもつながっていないものは、折らずにまるごと回して出す
+//                （うしろに折ってある角が、上のふちを折ると表へ回って出てくる、など）
 //   tag:'name'   動かした部分にタグを付ける
 //   tagSides:{TAG:[x,y],...}  crease で、指定点の側にある部分にタグを付ける
 //   layer / z / zBelow / zAbove  折った後の重なり順の指定
@@ -541,10 +543,39 @@
   }
 
   // ---- fold ---------------------------------------------------------------
+  // 折り線をまたいでいて、線の先（動かない側）がどこにもつながっていない角の面（release で折らずに回して出せるもの）。
+  // ためしに折って、動かない側に残った紙のうち、本体（いちばん大きいまとまり）から離れたものをさがす
+  function freeFlaps(facets, sf) {
+    if (!sf.line || !sf.move || sf.chain || sf.clip) return [];
+    const ps = compileFold(facets, { type: 'fold', folds: [Object.assign({}, sf, { release: false })] }).pieces;
+    const js = joints(ps), rest = new Set(ps.map((_, i) => i).filter((i) => !ps[i].moved)), groups = [];
+    while (rest.size) {
+      const g = spread(js.filter((q) => !ps[q.i].moved && !ps[q.j].moved), [rest.values().next().value], () => true);
+      g.forEach((i) => rest.delete(i));
+      groups.push(g);
+    }
+    const area = (g) => Array.from(g).reduce((t, i) => t + Math.abs(G.area(ps[i].pts)), 0);
+    const body = groups.reduce((x, y) => (!x || area(y) > area(x) ? y : x), null);
+    const cut = (q) => q.flat && ps[q.i].moved !== ps[q.j].moved && q.seg.every((p) => Math.abs(G.side(p, sf.line[0], sf.line[1])) < 1e-6);
+    // 線の先は折る向きと反対へ回るので、谷折りなら動かない紙のうしろ、山折りなら手前にある角だけが、ぶつからずに回せる
+    const up = sf.kind === 'mountain' ? -1 : 1;
+    const clear = (g) => Array.from(g).every((i) => ps.every((q, k) => g.has(k) || q.moved || (q.zStart - ps[i].zStart) * up > 0 || !overlaps(q.pts, ps[i].pts)));
+    const free = groups.filter((g) => g !== body && js.some((q) => cut(q) && (g.has(q.i) || g.has(q.j))) && clear(g));
+    const ids = new Set();
+    for (const g of free) for (const i of g) {
+      const p = ps[i], c = G.centroid(p.pts);
+      facets.forEach((f, k) => { if (f.z === p.zStart && f.face === p.face && contains(f.pts, c) && near2(f.m || ID, p.m || ID)) ids.add(k); });
+    }
+    return Array.from(ids);
+  }
+  const near2 = (m, n) => m.every((p, i) => near(p, n[i]));
+
   function compileFold(facets, step) {
     const subs = step.folds || [step];
     let work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
     markPicks(work, subs);
+    // release: 折らずに回して出す角は、切らないで先に決めておく
+    subs.forEach((sf, k) => { if (sf.release) for (const i of freeFlaps(facets, sf)) if (work[i].claim < 0) { work[i].claim = k; work[i].free = true; } });
 
     subs.forEach((sf, k) => {
       if (sf.span) { work = claimSpan(work, sf, k); return; }
@@ -586,7 +617,7 @@
     const zs = work.map((f) => f.z);
     const maxZ = Math.max(...zs), minZ = Math.min(...zs);
     const pieces = work.map((f) => ({
-      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null, sub: -1,
+      pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null, sub: -1, free: !!f.free,
     }));
 
     subs.forEach((sf, k) => {
@@ -614,7 +645,7 @@
           return maxZ + (sf.layer || 1) + frac * 0.9;
         };
         pc.zEnd = zFor(fracEnd);
-        pc.zLift = zFor(fracLift);
+        pc.zLift = pc.free ? null : zFor(fracLift);   // 回して出す角は、前半は元の順のまま（裏にある）
         pc.ops = ops;
         pc.moved = true;
         pc.kind = kind;
@@ -625,7 +656,7 @@
 
     if (!swingWhole(pieces, subs) && subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
 
-    const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
+    const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k && !p.free), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
   }
 
@@ -673,11 +704,11 @@
     }
     return out.length >= 3 && Math.abs(G.area(out)) > 1e-6;
   }
-  // 折り線で切らずに動かす紙（whole）と、普通に折る紙が、同じ線を軸にいっしょに回るとき：
+  // 折り線で切らずに動かす紙（whole・release）と、普通に折る紙が、同じ線を軸にいっしょに回るとき：
   // 全体が1つのかたまりとして裏返るので、前半は元の順のまま、後半は動く紙どうしがちょうど逆順になる
   // （うしろに折ってあった角が、上のふちを折ると表へ回って出てくる、など）。当てはまらなければ false
   function swingWhole(pieces, subs) {
-    if (subs.length < 2 || !subs.some((sf) => sf.whole)) return false;
+    if (!pieces.some((p) => p.free) && (subs.length < 2 || !subs.some((sf) => sf.whole))) return false;
     const [a, b] = subs[0].line, kind = subs[0].kind || 'valley', L = G.len(G.sub(b, a));
     const same = subs.every((sf) => (sf.kind || 'valley') === kind && !sf.chain && !sf.layer && !sf.zBelow && !sf.zAbove &&
       typeof sf.z !== 'number' && sf.line.every((p) => Math.abs(G.side(p, a, b)) < 1e-6 * L));
@@ -700,7 +731,7 @@
     subs.forEach((sf, k) => {
       if (!sf.pick || sf.zBelow || sf.zAbove || typeof sf.z === 'number' || sf.chain) return;
       const dir = (sf.kind || 'valley') === 'mountain' ? -1 : 1;
-      const mine = pieces.filter((p) => p.moved && p.sub === k);
+      const mine = pieces.filter((p) => p.moved && p.sub === k && !p.free);
       const hit = [];
       pieces.forEach((u, i) => {
         if (u.moved) return;
@@ -2485,8 +2516,9 @@
     const pre = step.flipBefore ? '紙をうら返しました。' : '';
     switch (step.type) {
       case 'fold': {
-        const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
-        return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
+        const subs = step.folds || [step], kinds = new Set(subs.map((f) => f.kind || 'valley')), out = subs.find((f) => f.release);
+        return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。') +
+          (out ? (out.kind === 'mountain' ? '手前の角は折らずに、うしろへ出します。' : 'うしろの角は折らずに、表へ出します。') : '');
       }
       case 'crease': {
         const span = (step.folds || [step]).some((f) => f.span);
@@ -2509,6 +2541,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, freeFlaps, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

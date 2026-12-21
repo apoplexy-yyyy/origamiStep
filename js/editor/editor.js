@@ -26,6 +26,7 @@
     { k: 'move', t: 'point', label: '動かす側の点', req: true, hint: '折り線のどちら側を動かすか。動かしたい側の紙の上をクリック' },
     { k: 'kind', t: 'select', label: '折り方', opts: KIND_OPTS },
     { k: 'pick', t: 'pick', label: 'どの紙を折るか', hint: '折ったあとの絵です。折りたい形を選んでください。折る側でつながっている紙は、一緒に折れます。' },
+    { k: 'release', t: 'release' },
     { k: 'tag', t: 'tagname', label: 'この部分の名前（任意）', hint: '名前を付けておくと、あとの手順で「この部分だけ」を選べます' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ動かす', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
@@ -686,6 +687,7 @@
         return `<div class="ef">${lab}<div class="tags">${body}</div>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
       }
       case 'pick': return pickHtml(f, obj, p, lab);
+      case 'release': return releaseHtml(obj, p);
       case 'list': {
         const items = v || [];
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
@@ -775,6 +777,15 @@
     return [all].concat(rest.sort((a, b) => a[0] - b[0] || b.length - a.length)).slice(0, 12).map((v) => ({
       pick: v, name: v.length === n ? (n === 1 ? 'この点の紙だけ' : `この点の ${n} 枚だけ`) : '上から' + groupName(v),
     }));
+  }
+  // 折り線をまたぐ角を、折らずに回して出せるときだけ出すチェック
+  function releaseHtml(obj, p) {
+    let can = !!obj.release;
+    if (!can && obj.line && obj.move) { try { can = O.Engine.freeFlaps(facetsBefore(p.slice(0, -1)), clean(obj)).length > 0; } catch (e) { can = false; } }
+    if (!can) return '';
+    const [from, to] = obj.kind === 'mountain' ? ['手前', 'うしろ'] : ['うしろ', '表'];
+    return `<div class="ef"><label class="check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${obj.release ? 'checked' : ''}> ${from}の角は折らずに、${to}へ出す</label>
+      <small>${from}に重なった角を折り線で折らず、そのまま回して${to}に向けます。</small></div>`;
   }
   function pickHtml(f, obj, p, lab) {
     const note = (t) => `<div class="ef">${lab}<small>${t}</small></div>`;
