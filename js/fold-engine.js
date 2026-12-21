@@ -1100,6 +1100,7 @@
   //   line: 中割りの折り線   tip: 押し込む側（先）の点   only: 対象の層   hinge: 背（2つ折りの折り目）の線
   //   side: hinge のどちら側の部分を開くか（足のある側の点）
   //   splitHinge: true … hinge の線をまたぐ面をその線で分ける（胴体も背の線で開く。頭の中割り折りなど）
+  //   splitHinge: 'soft' … 同じく分けるが、分けた線は動かすあいだ紙がたわむだけなので、折りすじとして描かない
   // 対象の層は、背（hinge）で「手前の半分」と「奥の半分」に分かれ、手前の半分は折り線（line）で先とつながる。
   // 背と折り線が交わる点 P は4本の折りすじの集まる点になり、
   //   手前の半分 F・奥の半分 B は hinge を軸に開き（角度 a）、先 TF・TB は F・B に折り線でつながったまま、
@@ -1115,7 +1116,11 @@
     if (step.splitHinge) {
       facets = facets.flatMap((f) => {
         const { mv, st } = halves(f, ha, hb, 1);
-        return mv && st ? [mv, st] : [f];
+        if (!mv || !st) return [f];
+        const e = step.splitHinge === 'soft' && edgeOn(mv, ha, hb);
+        if (!e) return [mv, st];
+        const tag = ghostTag(e.map((p) => affInv(f.m || ID, p)));
+        return [mv, st].map((h) => Object.assign({}, h, { tags: h.tags.concat([tag]) }));
       });
     }
     const auto = step.only ? null : autoReverseLayers(facets, step);

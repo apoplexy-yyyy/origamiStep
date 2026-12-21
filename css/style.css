@@ -147,7 +147,10 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 }
 
 /* ---- サイト共通：ナビ・フッター・記事 ---- */
-.site-nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 14px; }
+/* 右上：運営者のほかの作品へのリンク。メニューはその下の段に置く */
+.works-link { margin-left: auto; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.works-link:hover, .works-link:focus-visible { border-color: var(--accent); color: var(--accent); }
+.site-nav { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; font-size: 14px; }
 .site-nav a { color: var(--muted); text-decoration: none; padding: 2px 0; border-bottom: 2px solid transparent; }
 .site-nav a:hover { color: var(--ink); }
 .site-nav a[aria-current=page] { color: var(--ink); font-weight: 700; border-bottom-color: var(--accent); }
@@ -222,7 +225,8 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .copy { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 0; }
 
 @media (max-width: 860px) {
-  .site-nav { margin-left: 0; width: 100%; }
+  .tagline { order: 1; width: 100%; }
+  .site-nav { order: 2; }
   .article { padding: 4px 16px 20px; }
   .footer-nav { grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 }

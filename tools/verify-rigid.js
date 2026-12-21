@@ -4,7 +4,7 @@ global.window = global;
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
-for (const f of ['geometry', 'rigid', 'fold-engine', 'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/yakko', 'models/frog']) {
+for (const f of ['geometry', 'rigid', 'fold-engine', 'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/yakko', 'models/frog', 'models/nisoubune', 'models/damashibune', 'models/hakama', 'models/habatakutori', 'models/orihazuru']) {
   eval(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'));
 }
 const { Engine: E, Rigid: R3, G } = Origami;
@@ -148,7 +148,10 @@ function verify(cs, title) {
   }
 }
 
+// 引数に作品のid を並べると、その作品だけを調べる（例：node tools/verify-rigid.js crane frog）
+const only = process.argv.slice(2);
 for (const model of Origami.models) {
+  if (only.length && !only.includes(model.id)) continue;
   const m = E.compileModel(model);
   m.compiled.forEach((cs, si) => {
     const parts = cs.type === 'sequence' ? cs.parts : [cs];
