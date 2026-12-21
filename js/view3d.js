@@ -218,7 +218,8 @@
   //     spine: 首と尾の背（二つ折りの折り目）の x, pageTag: 二つ折りの片方だけに付いているタグ,
   //     pleat: じゃばらの折り目を開く角度, chest: 首を左右に開く角度, hump: 胴体の背のいちばん高いところの y }
   // 首も尾も、背で二つ折りになった紙。首は前へ、尾は後ろへ V字に開き、羽は開いた首の両わきの足元から出る。
-  // 首と尾と羽の付け根の間は、胴体の横の面と底でふさぐ（向こうが透けて見えないように）
+  // 首と尾と羽の付け根の間は、胴体の横の面でふさぐ（向こうが透けて見えないように）。
+  // 首と尾の足元の間は紙がなく、地面が見える
   const F_ELEV = 26, F_YAW = -42;
 
   function buildFan(m) {
@@ -386,9 +387,8 @@
     }
     if (wide > 1e-4) {
       const top = [spine, v.cfg.hump, 0], F = (s) => [front, floor, s * wide], B = (s) => [rear, floor, s * wide];
-      const panel = (p, rig, dark) => { const u = V.norm(V.cross(V.sub(p[1], p[0]), V.sub(p[2], p[0]))); out.push({ i: -1, p, n: u, face: null, z: 0, rig, dark }); };
+      const panel = (p, rig) => { const u = V.norm(V.cross(V.sub(p[1], p[0]), V.sub(p[2], p[0]))); out.push({ i: -1, p, n: u, face: null, z: 0, rig }); };
       panel([F(1), B(1), top], 'side1'); panel([F(-1), top, B(-1)], 'side2');
-      panel([F(1), F(-1), B(-1), B(1)], 'floor', 0.45);
     }
     v.fans.forEach((w, k) => {
       const s = open * (w.swing.length - 1), s0 = Math.min(w.swing.length - 2, Math.floor(s));
@@ -419,7 +419,7 @@
         id, p3: q.p.map((p) => R3.matVec(cam, [p[0] - v.c[0], p[1] - v.c[1], p[2]])),
         rank: rz >= 0 ? q.z : -q.z,
         face: q.face ? (nz >= 0 ? q.face : q.face === 'front' ? 'back' : 'front') : 'front',
-        shade: q.dark || Math.min(1, (1 - Math.abs(nz)) * 0.8), src: q.i < 0 ? null : v.paper[q.i], rig: q.rig,
+        shade: Math.min(1, (1 - Math.abs(nz)) * 0.8), src: q.i < 0 ? null : v.paper[q.i], rig: q.rig,
       };
     });
     const res = R3.analyze(items, null);
