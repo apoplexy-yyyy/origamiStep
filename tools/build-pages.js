@@ -770,7 +770,7 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
 });
 
 // ---- 管理ページ（検索に出さない。どこからもリンクしない）--------------------
-const ADMIN_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d', 'app', 'editor/admin'];
+const ADMIN_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d', 'app', 'editor/autopage', 'editor/admin'];
 page({
   file: 'admin.html',
   title: `投稿の管理 | ${SITE}`,
@@ -816,7 +816,8 @@ page({
             <p id="adm-fold-msg" class="ed-err"></p>
 ${VIEWER}
             <table id="adm-spec" class="spec"></table>
-            <p class="note">説明文は、手順の種類から自動で出しています。紹介文・説明文・色・難しさは、取り込んだあとに書き加えてください。</p>
+            <div id="adm-text" class="article"></div>
+            <p class="note">説明文・紹介文・ポイント・難しさ・時間は、折り方から自動で作っています。取り込むと、この文がそのまま入ります。直したいときは、取り込んだあとに tools/submitted.json と js/models の作品ファイルを書き換えてください。</p>
           </div>
         </div>
       </div>

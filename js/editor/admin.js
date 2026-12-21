@@ -70,10 +70,19 @@
     $('#adm-import').textContent = `node tools/import-submission.js ${it.id} <作品のid（英数字）>`;
     // 作品ページ案（本番の作品ページと同じ並び）
     $('#adm-title').textContent = `${m.name}の折り方`;
-    $('#adm-spec').innerHTML = `<tr><th>手順の数</th><td>${m.steps.length} 手順</td></tr>
-      <tr><th>はじめに上にする面</th><td>${m.startFace === 'back' ? '白い面' : '色の面'}</td></tr>`;
+    const pg = O.AutoPage.build(m);
+    $('#adm-spec').innerHTML = `<tr><th>難しさ</th><td>${'★'.repeat(pg.level)}${'☆'.repeat(3 - pg.level)}</td></tr>
+      <tr><th>手順の数</th><td>${m.steps.length} 手順</td></tr>
+      <tr><th>目安の時間</th><td>${esc(pg.time)}</td></tr>
+      <tr><th>用意するもの</th><td>${esc(pg.paperText)}</td></tr>
+      <tr><th>はじめに上にする面</th><td>${m.startFace === 'back' ? '白い面' : '色の面'}</td></tr>
+      <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${esc(m.author)}さん）` : ''}</td></tr>`;
+    $('#adm-text').innerHTML = `<p class="note">一覧などに出る説明文：${esc(pg.desc)}</p>
+      <h2>${esc(m.name)}について</h2>${pg.intro.map((p) => `<p>${esc(p)}</p>`).join('')}
+      <h2>折り方のポイント</h2><ol class="points">${pg.points.map(([h, t]) => `<li><strong>${esc(h)}</strong><p>${esc(t)}</p></li>`).join('')}</ol>
+      <h2>うまくいかないときは</h2><dl class="faq">${pg.faq.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('')}</dl>`;
     try {
-      O.Viewer.show(Object.assign({ id: 'sub-' + it.id, color: '#e05a47', level: 1 }, m));
+      O.Viewer.show(Object.assign({ id: 'sub-' + it.id, color: '#e05a47', level: pg.level, finishText: pg.finishText }, m));
       $('#adm-fold-msg').textContent = '';
     } catch (e) {
       $('#adm-fold-msg').textContent = 'この作品は折れませんでした：' + e.message;

@@ -23,7 +23,7 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.66</span>
+    <span class="version">v1.1.67</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <nav class="site-nav" aria-label="サイト内">
       <a href="index.html">トップ</a>
@@ -130,7 +130,8 @@
       </div>
     </section>
             <table id="adm-spec" class="spec"></table>
-            <p class="note">説明文は、手順の種類から自動で出しています。紹介文・説明文・色・難しさは、取り込んだあとに書き加えてください。</p>
+            <div id="adm-text" class="article"></div>
+            <p class="note">説明文・紹介文・ポイント・難しさ・時間は、折り方から自動で作っています。取り込むと、この文がそのまま入ります。直したいときは、取り込んだあとに tools/submitted.json と js/models の作品ファイルを書き換えてください。</p>
           </div>
         </div>
       </div>
@@ -174,6 +175,7 @@
   <script src="js/renderer.js"></script>
   <script src="js/view3d.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/editor/autopage.js"></script>
   <script src="js/editor/admin.js"></script>
 </body>
 </html>
