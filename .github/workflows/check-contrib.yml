@@ -1,0 +1,24 @@
+# プルリクエストで送られた作品（contrib/<作品のid>.json）を自動で調べる。
+# 他人のフォークからのプルリクエストでも安全なように、秘密の値は使わず、読むだけの権限で動かす。
+name: 作品のチェック
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 変わったファイルを調べる
+        run: git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD > "$RUNNER_TEMP/changed.txt"
+      - name: 作品を調べる（データの形・最後まで折れるか）
+        run: node tools/check-contrib.js --changed "$RUNNER_TEMP/changed.txt"
+      - name: ページを作ってみる
+        run: node tools/make-dist.js

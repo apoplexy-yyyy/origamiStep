@@ -1102,6 +1102,21 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  // GitHub のプルリクエスト用のファイル（contrib/<作品のid>.json）。中身は投稿で送るデータと同じ形
+  function saveForGitHub() {
+    const msg = $('#ed-gh-msg');
+    const bad = checkSubmit(true);
+    if (bad) { msg.textContent = bad; msg.className = 'ed-err'; return; }
+    msg.textContent = '';
+    const blob = new Blob([JSON.stringify(payload(), null, 1) + '\n'], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'work.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    msg.textContent = '保存しました。ファイル名を contrib/<作品のid>.json（例：penguin.json）に変えて送ってください。';
+    msg.className = 'ed-ok';
+  }
   // 下書きをクリップボードへ。clipboard が使えないとき（ファイルを直接開いたときなど）は、選んでコピーする
   async function copyJson() {
     const text = JSON.stringify(doc);
@@ -1130,7 +1145,9 @@
       try {
         const d = JSON.parse(fr.result);
         if (!d.model || !Array.isArray(d.model.steps)) throw new Error('作品データではありません');
-        doc = { model: Object.assign(newDoc().model, d.model) };
+        // GitHub 用のファイル（紙の形が点の並び）も読める
+        const m = Array.isArray(d.model.paper) ? Object.assign({}, d.model, { paper: 'custom', paperPts: d.model.paper }) : d.model;
+        doc = { model: Object.assign(newDoc().model, m) };
         sel = doc.model.steps.length - 1; active = null;
         renderMeta();
         refresh();
@@ -1158,13 +1175,13 @@
     const author = (doc.model.author || '').trim();
     return { model: Object.assign({ name: doc.model.name.trim() }, author ? { author } : {}, { startFace: md.startFace, paper: md.paper, steps: md.steps }) };
   }
-  function checkSubmit() {
+  function checkSubmit(noAgree) {
     if (!doc.model.name.trim()) return '作品名を入れてください。';
     if (/[<>&"'`]/.test(doc.model.name)) return '作品名に < > & " \' ` は使えません。';
     if (/[<>&"'`]/.test(doc.model.author || '')) return '投稿者の名前に < > & " \' ` は使えません。';
     if (!doc.model.steps.length) return '手順を1つ以上作ってください。';
     if (res.errStep >= 0) return `手順 ${res.errStep + 1} を直してください：${res.err}`;
-    if (!$('#ed-agree').checked) return '投稿の決まりに同意してください。';
+    if (!noAgree && !$('#ed-agree').checked) return '投稿の決まりに同意してください。';
     return null;
   }
   let turnstileId = null;
@@ -1219,6 +1236,7 @@
     });
     $('#ed-copy').addEventListener('click', copyJson);
     $('#ed-export').addEventListener('click', exportJson);
+    $('#ed-gh-save').addEventListener('click', saveForGitHub);
     $('#ed-import').addEventListener('change', (e) => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
     $('#ed-grid').addEventListener('change', (e) => { gridDiv = +e.target.value; renderCanvas(); });
     $('#ed-after').addEventListener('change', (e) => { showAfter = e.target.checked; active = null; renderForm(); renderCanvas(); });

@@ -1,0 +1,41 @@
+# main に入ったら（プルリクエストをマージしたら）、ページを作って Cloudflare Pages に公開する。
+# 使う秘密の値（GitHub の Settings → Secrets and variables → Actions に登録する）：
+#   CLOUDFLARE_API_TOKEN  … Cloudflare Pages の編集ができる API トークン
+#   CLOUDFLARE_ACCOUNT_ID … Cloudflare のアカウント ID
+# 登録されていないあいだは、公開の手順だけ飛ばす。
+name: 公開
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 作品を調べる
+        run: node tools/check-contrib.js
+      - name: ページを作る
+        run: node tools/make-dist.js
+      - name: Cloudflare Pages に公開する
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx -y wrangler@4 pages deploy dist --project-name origamistep --branch main --commit-dirty=true
+        env:
+          WRANGLER_HIDE_BANNER: 'true'
+      - name: 公開を飛ばしたことを知らせる
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::warning::CLOUDFLARE_API_TOKEN が登録されていないので、公開しませんでした"

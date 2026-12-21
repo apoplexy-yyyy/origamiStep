@@ -16,7 +16,8 @@ const VERSION_BASE = '1.1';
 const VERSION = (() => {
   let n = 0;
   try { n = +require('child_process').execSync('git rev-list --count HEAD', { cwd: root }).toString().trim(); } catch (e) { /* git なし */ }
-  return { label: `v${VERSION_BASE}.${n + 1}` };
+  // GitHub Actions では、マージしたあとのコミットでビルドするので + 1 しない
+  return { label: `v${VERSION_BASE}.${n + (process.env.GITHUB_ACTIONS ? 0 : 1)}` };
 })();
 // Cloudflare Pages は .html なしのURLが正式（cat.html → /cat に転送される）
 const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file.replace(/\.html$/, ''));
@@ -358,6 +359,23 @@ for (const sm of SUBMITTED) {
     points: sm.points || [], faq: sm.faq || [], submitted: true, author: sm.author || '',
   });
 }
+// GitHub のプルリクエストで送られた作品（contrib/<id>.json）。js/contrib/<id>.js を作って読みこむ
+const CONTRIB = (() => {
+  const { loadAll, modelScript } = require('../lib/contrib.js');
+  const { works, errors } = loadAll(ALL_MODELS.map((m) => m.id));
+  if (errors.length) throw new Error('contrib の作品に問題があります（node tools/check-contrib.js で確認）：\n' + errors.join('\n'));
+  fs.rmSync(path.join(root, 'js', 'contrib'), { recursive: true, force: true });
+  if (works.length) fs.mkdirSync(path.join(root, 'js', 'contrib'), { recursive: true });
+  for (const w of works) {
+    fs.writeFileSync(path.join(root, 'js', 'contrib', w.id + '.js'), modelScript(w));
+    const p = w.page;
+    ALL_MODELS.push({
+      id: p.id, name: p.name, level: p.level, steps: p.steps, time: p.time, paper: p.paperText,
+      desc: p.desc, intro: p.intro, points: p.points, faq: p.faq, submitted: true, author: p.author,
+    });
+  }
+  return works;
+})();
 const MODELS = ALL_MODELS.filter((m) => !DRAFT.includes(m.id));
 
 const BASIC = [
@@ -505,7 +523,7 @@ ${ads ? AD_FIXED : scriptTags(scripts || [])}
 
 const APP_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d',
   'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/heart', 'models/rabbit', 'models/envelope', 'models/butterfly', 'models/lily', 'models/yakko', 'models/frog', 'models/fish',
-  ...SUBMITTED.map((sm) => 'models/' + sm.id), 'app']
+  ...SUBMITTED.map((sm) => 'models/' + sm.id), ...CONTRIB.map((w) => 'contrib/' + w.id), 'app']
   .filter((s) => !DRAFT.some((d) => s === 'models/' + d));
 
 const LEGEND = `      <div class="legend">
@@ -765,6 +783,10 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
       <div id="ed-turnstile" class="ed-turnstile" data-sitekey="${TURNSTILE_SITEKEY}"></div>
       <p><button id="ed-submit" class="btn primary">この作品を投稿する</button></p>
       <p id="ed-submit-msg" role="status"></p>
+
+      <h3>GitHub から送ることもできます</h3>
+      <p>GitHub のアカウントをお持ちなら、作品のファイルを<a href="https://github.com/apoplexy-yyyy/origamiStep" target="_blank" rel="noopener">リポジトリ</a>へのプルリクエストで送ることもできます。管理者がマージすると、自動でこのサイトに載ります。送り方は <a href="https://github.com/apoplexy-yyyy/origamiStep/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md</a> をご覧ください。</p>
+      <p><button id="ed-gh-save" class="btn ghost">GitHub 用のファイルを保存</button> <span id="ed-gh-msg" class="ed-err"></span></p>
     </section>`,
   scripts: EDITOR_SCRIPTS,
 });
