@@ -22,7 +22,7 @@
 //   pick:[0,1,...] / at:[x,y]  点 at（省略時は move）に重なっている層を上から数え、その番号の層だけを選ぶ（0 がいちばん上）
 //   clip:[{line:[p1,p2], keep:[x,y]}]  動かす範囲をさらに半平面で制限
 //   chain:[[p1,p2] | {c,deg,shift}, ...]  折った後に続けて行う鏡映（線）や回転（花弁折りの側面、翼を開くなど）
-//   whole:true   折り線で切らず、選んだ部分をまるごと動かす（move は使わない）
+//   whole:true   折り線で切らず、選んだ部分をまるごと動かす（move は pick で層を数える点としてだけ使う）
 //   tag:'name'   動かした部分にタグを付ける
 //   tagSides:{TAG:[x,y],...}  crease で、指定点の側にある部分にタグを付ける
 //   layer / z / zBelow / zAbove  折った後の重なり順の指定
@@ -623,7 +623,7 @@
       }
     });
 
-    if (subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
+    if (!swingWhole(pieces, subs) && subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
 
     const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
@@ -673,6 +673,22 @@
     }
     return out.length >= 3 && Math.abs(G.area(out)) > 1e-6;
   }
+  // 折り線で切らずに動かす紙（whole）と、普通に折る紙が、同じ線を軸にいっしょに回るとき：
+  // 全体が1つのかたまりとして裏返るので、前半は元の順のまま、後半は動く紙どうしがちょうど逆順になる
+  // （うしろに折ってあった角が、上のふちを折ると表へ回って出てくる、など）。当てはまらなければ false
+  function swingWhole(pieces, subs) {
+    if (subs.length < 2 || !subs.some((sf) => sf.whole)) return false;
+    const [a, b] = subs[0].line, kind = subs[0].kind || 'valley', L = G.len(G.sub(b, a));
+    const same = subs.every((sf) => (sf.kind || 'valley') === kind && !sf.chain && !sf.layer && !sf.zBelow && !sf.zAbove &&
+      typeof sf.z !== 'number' && sf.line.every((p) => Math.abs(G.side(p, a, b)) < 1e-6 * L));
+    const moved = pieces.filter((p) => p.moved);
+    if (!same || !moved.length) return false;
+    const all = pieces.map((p) => p.zStart), zs = moved.map((p) => p.zStart);
+    const base = kind === 'mountain' ? Math.min(...all) - 1 - (Math.max(...zs) - Math.min(...zs)) : Math.max(...all) + 1;
+    for (const p of pieces) { p.zHold = p.zStart; p.zEnd = p.moved ? base + Math.max(...zs) - p.zStart : p.zStart; }
+    return true;
+  }
+
   // pick で一部の層だけを折るとき、折らない層が上（山折りなら下）にのっていたら、それをめくって
   // 折ってから戻したことになる。折った部分は、その層の下へ入れる。
   //   cover: 折る部分の上にのっていて、動かない層
