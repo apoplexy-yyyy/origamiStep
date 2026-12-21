@@ -1078,7 +1078,7 @@
     if (cam) for (const it of pose) { it.p3 = it.p3.map((p) => R3.applyT(cam, p)); it.R = R3.matMul(cam.R, it.R); }
     // 裏返っているか（flip）は、見る向き（カメラ）から判断する
     for (const it of pose) {
-      it.rank = late && cstep.endRanked ? it.pc.zEnd : it.pc.zStart;
+      it.rank = it.at != null ? it.at : late && cstep.endRanked ? it.pc.zEnd : it.pc.zStart;
       tagGroup(it);
     }
     const res = O.Rigid.analyze(pose, cstep.adjSet, { check: !!(opts && opts.check) });
@@ -2229,7 +2229,119 @@
   }
 
   // sequence: いくつかの動き（例：うら返す → 谷折り）を1つの手順として続けて再生する
+  // together:true なら、続けてではなく同時に動かす。紙がちぎれずに同時に動かせないときは続けて動かし、理由を apart に入れる
   function compileSequence(facets, step) {
+    const seq = chainParts(facets, step);
+    if (!step.together || seq.parts.length < 2) return seq;
+    const r = compileTogether(facets, seq);
+    return r.apart ? Object.assign(seq, r) : r;
+  }
+
+  // ---- together（まとめた手順を同時に動かす）--------------------------------
+  // 剛体の動き { R, d }：x → R x + d
+  const mv3 = (T, p) => O.Rigid.V.add(O.Rigid.matVec(T.R, [p[0], p[1], p[2] || 0]), T.d);
+  const mul3 = (A, B) => ({ R: O.Rigid.matMul(A.R, B.R), d: mv3(A, B.d) });
+  const inv3 = (T) => {
+    const R = [0, 1, 2].map((i) => [T.R[0][i], T.R[1][i], T.R[2][i]]);
+    return { R, d: O.Rigid.V.mul(O.Rigid.matVec(R, T.d), -1) };
+  };
+  // 1つの面の動き ops を、割合 e まで進めた剛体の動き。signs は、折り線ごとの回る向き
+  function opsMotion(ops, signs, e) {
+    const R3 = O.Rigid;
+    return ops.reduce((T, op, k) => {
+      let R, c, shift = [0, 0, 0];
+      if (op.type === 'reflect') {
+        const d = G.norm(G.sub(op.b, op.a));
+        R = R3.axisRot([d[0], d[1], 0], signs[k] * Math.PI * e);
+        c = [op.a[0], op.a[1], 0];
+      } else {
+        R = R3.axisRot([0, 0, 1], op.ang * e);
+        c = [op.c[0], op.c[1], 0];
+        if (op.shift) shift = [op.shift[0] * e, op.shift[1] * e, 0];
+      }
+      return mul3({ R, d: R3.V.add(R3.V.sub(c, R3.matVec(R, c)), shift) }, T);
+    }, { R: R3.IDENT, d: [0, 0, 0] });
+  }
+  // seq：続けて動かすときの計算結果。最後の面の1つ1つについて、それぞれの動きを取り出して重ねる。
+  // 重ね方は動きごとに2通り（前の動きといっしょに折り線も動く・動かない）あり、つなぎ目が離れないものを使う。
+  // 同時だとぶつかるときは、動き始めを少しずつずらす
+  function compileTogether(facets, seq) {
+    const { parts, post } = seq, n = parts.length, R3 = O.Rigid;
+    if (parts.some((p) => !['fold', 'flip', 'rotate'].includes(p.type || 'fold'))) return { apart: 'type' };
+    // 動きごと・折り線ごとの回る向き（谷折りは手前へ、山折りはうしろへ起き上がる）
+    for (const p of parts) {
+      const groups = new Map();
+      for (const pc of p.pieces) if (pc.ops.length) { const k = JSON.stringify([pc.sub, pc.ops]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(pc); }
+      for (const g of groups.values()) {
+        const signs = g[0].ops.map((op, k) => {
+          if (op.type !== 'reflect') return 1;
+          const s = g.reduce((t, pc) => { const q = pc.pts.map((x) => applyOps(x, pc.ops.slice(0, k), 1)); return t + Math.abs(G.area(q)) * G.cross(G.sub(op.b, op.a), G.sub(G.centroid(q), op.a)); }, 0);
+          return (Math.sign(s) || 1) * (g[0].kind === 'mountain' ? -1 : 1);
+        });
+        g.forEach((pc) => { pc.signs = signs; });
+      }
+    }
+    // 最後の面が、それぞれの動きの前にどの面だったか（元の紙の場所で探す）
+    const origs = parts.map((p) => p.pieces.map(origPoly));
+    const trail = post.map((f) => { const c = G.centroid(origPoly(f)); return parts.map((p, k) => p.pieces[origs[k].findIndex((o) => contains(o, c))]); });
+    if (trail.some((tr) => tr.some((x) => !x))) return { apart: 'tear' };
+    const pieces = post.map((f, i) => {
+      const a = trail[i][0], pts = origPoly(f).map((p) => aff(a.m || ID, p));
+      return { id: i, pts, face: a.face, tags: f.tags.slice(), m: a.m || ID, zStart: a.zStart, zEnd: f.z, ops: [], moved: trail[i].some((x) => x.ops.length), kind: null,
+        plate: JSON.stringify(trail[i].map((x) => x.ops)) };
+    });
+    const ends = trail.map((tr) => tr.map((x) => opsMotion(x.ops, x.signs, 1)));
+    const memo = pieces.map((pc) => pieces.findIndex((q) => q.plate === pc.plate));
+    const poseAt = (t, carry, lag) => {
+      const Ts = [], at = (k) => ease(Math.max(0, Math.min(1, (t - k * lag) / (1 - (n - 1) * lag))));
+      // 同じ平面で重なる紙の順は、半分をすぎた動きまで終わったものとして決める
+      const past = parts.filter((_, k) => at(k) > 0.5).length;
+      return pieces.map((pc, i) => {
+        if (memo[i] === i) {
+          let X = null, E = null;
+          for (let k = 0; k < n; k++) {
+            const M = opsMotion(trail[i][k].ops, trail[i][k].signs, at(k));
+            X = !k ? M : carry[k] ? mul3(X, mul3(inv3(E), mul3(M, E))) : mul3(M, X);
+            E = !k ? ends[i][k] : mul3(ends[i][k], E);
+          }
+          Ts[i] = X;
+        }
+        const T = Ts[memo[i]];
+        return { id: i, pc, R: T.R, p3: pc.pts.map((p) => mv3(T, p)), T, at: past < n ? trail[i][past].zStart : pc.zEnd };
+      });
+    };
+    const links = joints(post).map((q) => ({ i: q.i, j: q.j, at: [q.i, q.j].map((k) => q.seg.map((p) => aff(pieces[k].m, affInv(post[k].m || ID, p)))) }));
+    const whole = (carry, lag) => [0.2, 0.4, 0.5, 0.65, 0.85].every((t) => {
+      const pose = poseAt(t, carry, lag);
+      return links.every((q) => q.at[0].every((p, e) => R3.V.len(R3.V.sub(mv3(pose[q.i].T, p), mv3(pose[q.j].T, q.at[1][e]))) < 1e-5));
+    });
+    const ways = [];
+    for (let b = 0; b < 1 << Math.min(6, n - 1); b++) ways.push(parts.map((_, k) => k > 0 && !!((b >> (k - 1)) & 1)));
+    const good = ways.filter((c) => whole(c, 0));
+    if (!good.length) return { apart: 'tear' };
+    const cstep = { type: 'together', pieces, post, endRanked: true, guides: seq.guides, dur: 1, adjSet: new Set(links.map((q) => q.i + '|' + q.j)) };
+    const steps = pieces.length > 80 ? 12 : 24;
+    let best = null;
+    search: for (const lag of [0, 0.5 / n, 0.8 / n]) for (const carry of good) {
+      if (lag && !whole(carry, lag)) continue;
+      cstep.poseAt = (t) => poseAt(t, carry, lag);
+      let bad = 0, prev = null;
+      for (let k = 1; k < steps; k++) {
+        const fr = frameFromPose(cstep, cstep.poseAt(k / steps), null, k * 2 > steps, { check: true, prevRels: prev });
+        prev = fr.rels;
+        bad += fr.issues.filter((x) => x.type !== 'zfight').length;
+      }
+      if (!best || bad < best.bad) best = { bad, carry, lag };
+      if (!bad) break search;
+    }
+    cstep.poseAt = (t) => poseAt(t, best.carry, best.lag);
+    cstep.lag = best.lag;
+    cstep.dur = 1 / (1 - (n - 1) * best.lag);
+    cstep.clash = best.bad;
+    return cstep;
+  }
+
+  function chainParts(facets, step) {
     let cur = facets;
     const parts = step.parts.map((p) => {
       const c = compileStep(cur, p);
@@ -2341,7 +2453,7 @@
   function frame(cstep, t, opts) {
     const items = rawFrame(cstep, t, opts);
     if (cstep.type === 'sequence') return items;   // 中の動きの frame で付けてある
-    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing || cstep.ears);
+    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || cstep.type === 'together' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing || cstep.ears);
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
     if (opts && opts.loose) {
@@ -2368,6 +2480,11 @@
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
+    }
+    if (cstep.type === 'together') {
+      if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      return frameFromPose(cstep, cstep.poseAt(t), null, t > 0.5, opts);
     }
     if (cstep.type === 'squash' && t > 0 && t < 1) {
       // 開く袋の中が見えるように、少し傾けて見る
@@ -2503,7 +2620,7 @@
       }
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
-      case 'sequence': return pre + (step.parts || []).map(autoText).join('');
+      case 'sequence': case 'together': return pre + (step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
     }

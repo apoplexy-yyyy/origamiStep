@@ -81,7 +81,7 @@
       { k: 'to', t: 'point', label: '袋の外側の角', req: true, hint: '切れ目のある四角い袋の、外側の角をクリック。切れ目が開いて、その角の側へ長方形につぶれます' },
       { k: 'tag', t: 'tagname', label: 'つぶした部分の名前（任意）' },
     ],
-    sequence: [FLIP_BEFORE, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
+    sequence: [FLIP_BEFORE, { k: 'together', t: 'together' }, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
     decorate: [{ k: 'marks', t: 'marks', label: '描き込み' }],
   };
   const NEW_STEP = {
@@ -686,6 +686,7 @@
         return `<div class="ef">${lab}<div class="tags">${body}</div>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
       }
       case 'pick': return pickHtml(f, obj, p, lab);
+      case 'together': return togetherHtml(obj, p);
       case 'list': {
         const items = v || [];
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
@@ -894,6 +895,17 @@
     try { const n = layerCount(facetsBefore(path), it.at || it.move); if (n) it.pick = Array.from({ length: n }, (_, i) => i); } catch (e) { /* 前の手順が未完成 */ }
   }
 
+  // 続けて行う動きを、同時に動かすチェック。同時に動かせない組み合わせのときは、その理由を出す
+  function togetherHtml(obj, p) {
+    const cs = res.m && res.m.compiled[p[2]], no = obj.together && cs && cs.apart;
+    const note = no === 'type' ? '今は続けて動かしています。同時に動かせるのは「折る」「うら返す」「回す」だけです。'
+      : no ? '今は続けて動かしています。この組み合わせを同時に動かすと、紙がちぎれてしまいます。'
+        : obj.together && cs && cs.clash ? '同時に動かすと、途中で紙どうしがぶつかって見えることがあります。'
+          : '下の動きを、順にではなく同時に行います。できあがる形は変わりません。';
+    return `<div class="ef"><label class="check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${obj.together ? 'checked' : ''}> 同時に動かす</label>
+      <small${no ? ' class="ed-err"' : ''}>${note}</small></div>`;
+  }
+
   // ---- 手順をまとめる・分ける -------------------------------------------------
   // 2つの手順を「続けて行う」1手にする。描き込みと、前の手順のあとで名前を付け直す手順は、まとめられない
   const canJoin = (a, b) => !!a && !!b && a.type !== 'decorate' && b.type !== 'decorate' && !a.retag;
@@ -909,6 +921,7 @@
     if (a.flipBefore) { out.flipBefore = true; if (a.flipAxis) out.flipAxis = a.flipAxis; }
     if (a.text || b.text) out.text = [a, b].map((s) => s.text || O.Engine.autoText(s)).join('');
     if (b.retag) out.retag = b.retag;
+    if (a.together || b.together) out.together = true;
     return out;
   }
   // 「続けて行う」手順を、1つずつの手順に分ける

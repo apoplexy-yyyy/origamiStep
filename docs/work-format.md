@@ -158,6 +158,8 @@
 { "type": "sequence", "parts": [ { "type": "flip" }, { "type": "fold", "folds": [ … ] } ] }
 ```
 
+- `"together": true` を付けると、`parts` を順にではなく同時に動かします（できあがる形は同じ）。使えるのは `fold`・`flip`・`rotate` だけです。同時に動かすと紙がちぎれる組み合わせでは、続けて動かします
+
 ### decorate：顔などを描く
 
 ```json
