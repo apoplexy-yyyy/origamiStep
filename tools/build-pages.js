@@ -29,7 +29,7 @@ const CONTACT = {
 };
 
 // Cloudflare Turnstile（投稿フォームのロボット対策）のサイトキー。空のあいだは確認の欄を出さない
-const TURNSTILE_SITEKEY = '';
+const TURNSTILE_SITEKEY = '0x4AAAAAAG52CiP6OxbS5PTL';
 
 const WRITTEN = [];  // 作ったページ（公開用フォルダ dist/ に入れる）
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
