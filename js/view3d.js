@@ -20,6 +20,7 @@
     const cfg = m.finish3d;
     if (cfg.type === 'wings') return buildWings(m);
     if (cfg.type === 'pakupaku') return buildPaku(m);
+    if (cfg.type === 'fan') return buildFan(m);
     const st = m.states[m.states.length - 1];
     const ys = st.flatMap((f) => f.pts.map((p) => p[1]));
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -49,6 +50,7 @@
   function frame(v, t) {
     if (v.wings) return frameWings(v, t);
     if (v.paku) return framePaku(v, t);
+    if (v.fan) return frameFan(v, t);
     const cfg = v.cfg;
     const b = ease(Math.min(1, t / BLEND));
     // 胴体は最初から真下にぶら下げておく（真上から見ると線になるので、平らな図と見た目は同じ）
@@ -97,7 +99,8 @@
   // 完成した平らな図は横から見た姿。羽（wingTags のついた、腰の線 hinge より上の面）を
   // hinge を蝶番に、手前の羽は手前へ、奥の羽は奥へ回して広げる。胴体・首・尾はそのまま。
   // 面は剛体として回すだけで、前後は O.Rigid.analyze で3次元の奥行きから決める。
-  //   finish3d: { type: 'wings', hinge: y, wingTags: [...], spread: 度 }
+  //   finish3d: { type: 'wings', hinge: y, wingTags: [...], spread: 度,
+  //     flap: { amp: 羽ばたく幅（度）, period: 秒, tailTag, pivot, pull: 尾を引く角度 } }  … flap があれば、開いたあと羽ばたく
   const W_ELEV = 28;      // 見下ろす角度
   const W_YAW = 40;       // 回りこむ角度
 
@@ -147,7 +150,7 @@
     }
     // 表示枠：羽を広げた形の、中心からの3次元の距離の最大（カメラは中心まわりの回転だけなので、これで収まる）
     for (let k = 1; k <= 8; k++) {
-      const ang = (k / 8) * (cfg.spread || 80) * D;
+      const ang = (k / 8) * ((cfg.spread || 80) + (cfg.flap ? cfg.flap.amp : 0)) * D;
       for (const pl of polys) {
         if (!pl.plate) continue;
         const Rw = O.Rigid.axisRot([1, 0, 0], pl.plate === 1 ? -ang : ang);
@@ -164,7 +167,10 @@
   function frameWings(v, t) {
     const R3 = O.Rigid, cfg = v.cfg, [cx, cy] = v.c;
     const b = ease(Math.min(1, t / BLEND));
-    const spread = b * (cfg.spread || 80) * D;
+    // 羽ばたき：尾を引く（beat が +）と、左右の羽がいっしょに下がる
+    const flap = cfg.flap, beat = flap ? Math.sin(Math.max(0, t - BLEND) / flap.period * 2 * Math.PI) : 0;
+    const spread = (b * (cfg.spread || 80) + (flap ? beat * flap.amp : 0)) * D;
+    const tailRot = flap ? R3.axisRot([0, 0, 1], beat * flap.pull * D) : null;
     const elev = b * W_ELEV * D;
     const yaw = (b * W_YAW + Math.max(0, t - BLEND) * SPIN) * D;
     // カメラ：鉛直軸（y）まわりに yaw、そのあと上から見下ろすように x 軸まわりに傾ける
@@ -174,7 +180,11 @@
       1: R3.axisRot([1, 0, 0], -spread),   // 手前の羽：先が手前（+z）へ
       '-1': R3.axisRot([1, 0, 0], spread), // 奥の羽：先が奥へ
     };
-    const toView = (Rw, p) => {
+    const toView = (Rw, p, tail) => {
+      if (tail) {
+        const r = R3.matVec(tailRot, [p[0] - flap.pivot[0], p[1] - flap.pivot[1], 0]);
+        p = [r[0] + flap.pivot[0], r[1] + flap.pivot[1]];
+      }
       const q = R3.matVec(Rw, [p[0] - cx, p[1] - cfg.hinge, 0]);
       return R3.matVec(cam, [q[0], q[1] + cfg.hinge - cy, q[2]]);
     };
@@ -184,7 +194,7 @@
       const facing = n[2] >= 0;
       return {
         id: pl.id,
-        p3: pl.pts.map((p) => toView(Rw, p)),
+        p3: pl.pts.map((p) => toView(Rw, p, flap && !pl.plate && pl.tags.includes(flap.tailTag))),
         src: pl.src, rig: pl.plate,
         // 同じ平面に重なるときだけ使う順位：見ている側から数えた重なり順
         rank: facing ? pl.z : -pl.z,
@@ -197,6 +207,185 @@
     return items.map((it) => ({
       pts: it.p3.map((p) => [p[0] + cx, p[1] + cy]), face: it.face, z: it.z, shade: it.shade, src: it.src, rig: it.rig,
     }));
+  }
+
+  // ---- じゃばらの羽を開く（おりはつる）----------------------------------------
+  // できあがりは、足2本を上へ折ってじゃばらにした羽が、胴体の表とうらに重なっている。
+  // それぞれの羽を、折り目でつながった1枚の紙として開く（折り目は首の側の角に集まっているので扇になる）。
+  //   finish3d: { type: 'fan',
+  //     base: じゃばらに折る前の状態の番号, hinge: その状態での羽の付け根の高さ,
+  //     legs: 羽ごとの、その状態で表を向いている面のタグ, neckTag,
+  //     pleat: 折り目を開く角度, neck: 首を起こす角度 }
+  const F_ELEV = 34, F_YAW = 38;
+
+  function buildFan(m) {
+    const cfg = m.finish3d, G = O.G, R3 = O.Rigid, V = R3.V;
+    const last = m.states[m.states.length - 1], base = m.states[cfg.base];
+    const paper = last.map((f) => O.Engine.paperPts(f)), basePaper = base.map((f) => O.Engine.paperPts(f));
+    const inside = (P, p) => {
+      let a = false, b = false;
+      P.forEach((q, i) => { const s = G.side(p, q, P[(i + 1) % P.length]); if (s > 1e-9) a = true; if (s < -1e-9) b = true; });
+      return !(a && b);
+    };
+    const parent = paper.map((P) => { const c = G.centroid(P); return base[basePaper.findIndex((q) => inside(q, c))]; });
+    const isLeg = (p) => G.centroid(p.pts)[1] > cfg.hinge + 1e-6;
+    const js = O.Engine.joints(last).map((q) => Object.assign({ len: G.len(G.sub(q.seg[0], q.seg[1])) }, q)).sort((a, b) => b.len - a.len);
+    // 首を細くした折り目（首の側のふち）。羽の角もいっしょに折れているので、開くときに先に戻す
+    const nk = last.map((f, i) => i).filter((i) => !isLeg(parent[i]) && parent[i].tags.includes(cfg.neckTag));
+    const foot = nk.flatMap((i) => last[i].pts).reduce((a, p) => (p[0] > a[0] ? p : a));
+    const onCut = (q) => q.seg.every((p) => Math.abs(p[0] - foot[0]) < 0.008) || (!q.flat && Math.min(...q.seg.map((p) => p[0])) > foot[0] - 0.075 &&
+      Math.abs(q.seg[0][1] - q.seg[1][1]) > 1.5 * Math.abs(q.seg[0][0] - q.seg[1][0]));
+
+    // 足は紙が2枚重なっている。左右のまん中でつながっている方の1枚を使う
+    const sheet = (tags, face) => last.map((f, i) => i).filter((i) => isLeg(parent[i]) && parent[i].face === face && tags.some((t) => parent[i].tags.includes(t)));
+    const linked = (ids) => {
+      const set = new Set(ids.slice(0, 1));
+      for (let hit = true; hit;) {
+        hit = false;
+        for (const q of js) if (ids.includes(q.i) && ids.includes(q.j) && set.has(q.i) !== set.has(q.j)) { set.add(q.i); set.add(q.j); hit = true; }
+      }
+      return set.size === ids.length;
+    };
+    const fans = cfg.legs.map((tags) => {
+      const ids = [sheet(tags, 'front'), sheet(tags, 'back')].find(linked) || sheet(tags, 'front');
+      const own = js.filter((q) => ids.includes(q.i) && ids.includes(q.j));
+      // 付け根：じゃばらに折る前の形で、hinge の線の上にある辺がいちばん長い面
+      const at = (i) => {
+        const M = parent[i].m || O.Engine.ID;
+        return paper[i].map((p) => [0, 1].map((k) => M[0][k] + p[0] * (M[1][k] - M[0][k]) + p[1] * (M[2][k] - M[0][k])));
+      };
+      let root = null, seg = null, best = 0;
+      for (const i of ids) {
+        const B = at(i);
+        B.forEach((p, k) => {
+          const n = (k + 1) % B.length, q = B[n];
+          if (Math.abs(p[1] - cfg.hinge) > 1e-4 || Math.abs(q[1] - cfg.hinge) > 1e-4) return;
+          const L = Math.abs(p[0] - q[0]);
+          if (L > best) { best = L; root = i; seg = [last[i].pts[k], last[i].pts[n]]; }
+        });
+      }
+      const zs = ids.reduce((a, i) => a + last[i].z, 0) / ids.length;
+      const side = zs > (last.length - 1) / 2 ? 1 : -1;     // 1 = 手前の羽
+      // 付け根から、長い折り目を優先してたどる。首の側の角は、最後につなぐ
+      const tree = [], seen = new Set([root]);
+      for (const cut of [false, true]) {
+        for (let hit = true; hit;) {
+          hit = false;
+          for (const q of cut ? own.filter((c) => !c.flat && onCut(c)).concat(own) : own) {
+            if (seen.has(q.i) === seen.has(q.j) || (!cut && onCut(q) && !q.flat)) continue;
+            const a = seen.has(q.i) ? q.i : q.j, b = a === q.i ? q.j : q.i;
+            tree.push({ a, b, seg: q.seg, flat: q.flat, cut: cut && !q.flat && onCut(q), up: Math.sign(last[b].z - last[a].z) || 1 });
+            seen.add(b); hit = true;
+            break;
+          }
+        }
+      }
+      return { ids: [...seen], root, seg, side, tree };
+    });
+    const body = last.map((f, i) => i).filter((i) => !isLeg(parent[i]));
+    const isNeck = (i) => nk.includes(i);
+    const pivot = [foot[0] - 0.02, foot[1]];
+    const v = { fan: true, cfg, last, paper, fans, body, isNeck, pivot };
+
+    // 折り線 seg を軸に、線から離れた点 at が手前（+z）へ上がる向きに ang 回す変換
+    v.hinge = (T, sg, at, ang) => {
+      const u = V.norm(V.sub([sg[1][0], sg[1][1], 0], [sg[0][0], sg[0][1], 0]));
+      const lift = V.cross(u, [at[0] - sg[0][0], at[1] - sg[0][1], 0])[2];
+      const R = R3.axisRot(u, lift >= 0 ? ang : -ang), c = [sg[0][0], sg[0][1], 0];
+      // p → c + R(p − c) のあとに T
+      const d = V.sub(c, R3.matVec(R, c));
+      return { R: R3.matMul(T.R, R), d: V.add(T.d, R3.matVec(T.R, d)) };
+    };
+    v.apply = (T, p) => V.add(T.d, R3.matVec(T.R, [p[0], p[1], 0]));
+    const I = { R: R3.IDENT, d: [0, 0, 0] };
+    // 羽の形：cut = 角を戻す割合、pleat = 折り目を開く角度、swing = 付け根で外へ倒す角度
+    v.wingPose = (w, cut, pleat, swing) => {
+      const T = {};
+      T[w.root] = v.hinge(I, w.seg, G.centroid(last[w.root].pts), w.side * swing);
+      for (const e of w.tree) {
+        const ang = e.flat ? 0 : e.cut ? cut * Math.PI : pleat;
+        T[e.b] = ang ? v.hinge(T[e.a], e.seg, G.centroid(last[e.b].pts), e.up * ang) : T[e.a];
+      }
+      return T;
+    };
+    // 羽の先がいつも床（付け根の高さ）にあるように、倒す角度を決める
+    for (const w of fans) {
+      const ground = Math.max(w.seg[0][1], w.seg[1][1]);
+      let far = null, fd = 0;
+      for (const i of w.ids) for (const p of last[i].pts) { const d = Math.abs(p[0] - foot[0]); if (d > fd) { fd = d; far = [i, p]; } }
+      w.swing = [];
+      let prev = 0;
+      const N = 16;
+      for (let k = 0; k <= N; k++) {
+        const pl = (k / N) * cfg.pleat * D;
+        let bestS = prev, bv = Infinity;
+        for (let s = prev; s <= prev + 24 * D; s += 0.5 * D) {
+          const y = v.apply(v.wingPose(w, 1, pl, s)[far[0]], far[1])[1];
+          const e = Math.abs(y - ground);
+          if (e < bv - 1e-9) { bv = e; bestS = s; }
+        }
+        w.swing.push(k ? bestS : 0);
+        prev = w.swing[k];
+      }
+    }
+    // 表示枠：開いた形の、中心からの距離の最大
+    const bb = G.bbox(last.map((f) => f.pts));
+    v.c = [foot[0] - 0.1, (bb.y0 + bb.y1) / 2];
+    let r = 0;
+    for (const k of [0, 0.5, 1]) for (const it of fanItems(v, k)) for (const p of it.p) r = Math.max(r, V.len([p[0] - v.c[0], p[1] - v.c[1], p[2]]));
+    r *= 1.03;
+    v.box = { x0: v.c[0] - r, y0: v.c[1] - r * 0.95, x1: v.c[0] + r, y1: v.c[1] + r * 0.95 };
+    return v;
+  }
+
+  // b: 開きぐあい（0 = 平らなできあがり、1 = 開いた形）。模型の座標での面
+  function fanItems(v, b) {
+    const R3 = O.Rigid, V = R3.V, out = [];
+    const part = (a, z) => Math.max(0, Math.min(1, (b - a) / (z - a)));
+    const cut = ease(part(0, 0.45)), open = part(0.1, 1);
+    const turn = part(0.1, 1) * (v.cfg.neck || 0) * D;
+    const Rn = R3.axisRot([0, 0, 1], turn);
+    for (const i of v.body) {
+      const f = v.last[i], neck = v.isNeck(i);
+      const p = f.pts.map((q) => {
+        if (!neck) return [q[0], q[1], 0];
+        const r = R3.matVec(Rn, [q[0] - v.pivot[0], q[1] - v.pivot[1], 0]);
+        return [r[0] + v.pivot[0], r[1] + v.pivot[1], 0];
+      });
+      out.push({ i, p, n: [0, 0, 1], face: f.face, z: f.z, rig: neck ? 'neck' : 'body' });
+    }
+    v.fans.forEach((w, k) => {
+      const s = open * (w.swing.length - 1), s0 = Math.min(w.swing.length - 2, Math.floor(s));
+      const swing = w.swing[s0] + (w.swing[s0 + 1] - w.swing[s0]) * (s - s0);
+      const T = v.wingPose(w, cut, open * v.cfg.pleat * D, swing);
+      for (const i of w.ids) {
+        const f = v.last[i];
+        // 羽は紙が2枚重なっていて、外から見える面はどちらも色の面
+        out.push({ i, p: f.pts.map((q) => v.apply(T[i], q)), n: R3.matVec(T[i].R, [0, 0, 1]), root: R3.matVec(T[w.root].R, [0, 0, 1]), face: null, z: f.z, rig: 'w' + k + ':' + i });
+      }
+    });
+    return out;
+  }
+
+  function frameFan(v, t) {
+    const R3 = O.Rigid, V = R3.V;
+    const b = Math.min(1, t / (BLEND * 1.6)), e = ease(b);
+    const yaw = (e * F_YAW + Math.max(0, t - BLEND * 1.6) * SPIN) * D;
+    const cam = R3.matMul(R3.axisRot([1, 0, 0], -e * F_ELEV * D), R3.axisRot([0, 1, 0], yaw));
+    const items = fanItems(v, b < 1 ? 0.5 - Math.cos(b * Math.PI) / 2 : 1).map((q, id) => {
+      const nz = R3.matVec(cam, q.n)[2], rz = q.root ? R3.matVec(cam, q.root)[2] : nz;
+      return {
+        id, p3: q.p.map((p) => R3.matVec(cam, [p[0] - v.c[0], p[1] - v.c[1], p[2]])),
+        rank: rz >= 0 ? q.z : -q.z,
+        face: q.face ? (nz >= 0 ? q.face : q.face === 'front' ? 'back' : 'front') : 'front',
+        shade: Math.min(1, (1 - Math.abs(nz)) * 0.8), src: v.paper[q.i], rig: q.rig,
+      };
+    });
+    const res = R3.analyze(items, null);
+    return res.order.map((idx, z) => {
+      const it = items[idx];
+      return { pts: it.p3.map((p) => [p[0] + v.c[0], p[1] + v.c[1]]), face: it.face, z, shade: it.shade, src: it.src, rig: it.rig };
+    });
   }
 
   // ---- パクパク --------------------------------------------------------------
