@@ -407,6 +407,11 @@
       .map((q) => ({ step: { type: 'squash', to: rp(q.to) } }));
   }
 
+  // 袋を開いて角を出す：上に出ている袋から順にすすめる
+  function open(facets) {
+    return O.Engine.openSpots(facets).sort((x, y) => y.z - x.z).map((q) => ({ step: { type: 'open', at: rp(q.at) } }));
+  }
+
   // 折れるか：動く面があり、途中の形もこわれない。花弁折りは、左右のふちの下の層も一緒に動くこと
   function works(facets, step) {
     try {
@@ -488,7 +493,7 @@
   }
 
   function find(facets, type) {
-    const make = { collapse, reverse, petal, pull, squash }[type];
+    const make = { collapse, reverse, petal, pull, squash, open }[type];
     if (!make) return [];
     const list = [], seen = new Set();
     for (const c of make(facets, O.Engine.joints(facets))) {
