@@ -580,11 +580,23 @@ const adTopAfterApp = (list) => `${scriptTags(list)}
 
 ${AD_TOP}`;
 
+// Google アナリティクス。管理ページ（noindex）には入れない
+const GA_HEAD = `
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-MVDMVGFL79');
+  </script>`;
+
 function page({ file, title, desc, active, body, model, scripts, noindex, ads }) {
   const html = `<!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8">${noindex ? '' : GA_HEAD}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-adsense-account" content="ca-pub-7792739837807158">
   <title>${esc(title)}</title>
@@ -984,7 +996,7 @@ page({
 page({
   file: 'privacy.html',
   title: `プライバシーポリシー・免責事項 | ${SITE}`,
-  desc: `${SITE}のプライバシーポリシー（広告配信・Cookie の利用について）と免責事項です。`,
+  desc: `${SITE}のプライバシーポリシー（広告配信・アクセス解析・Cookie の利用について）と免責事項です。`,
   active: 'privacy',
   body: `    <nav class="crumbs" aria-label="現在地"><a href="index.html">トップ</a> › プライバシーポリシー・免責事項</nav>
     <section class="article">
@@ -997,7 +1009,8 @@ page({
       <p>Google による広告での Cookie の使用については、<a href="https://policies.google.com/technologies/ads?hl=ja" target="_blank" rel="noopener">Google のポリシーと規約（広告）</a>をご覧ください。</p>
 
       <h2>アクセス解析について</h2>
-      <p>当サイトでは、現在アクセス解析ツールは使用していません。導入する場合は、このページでお知らせします。</p>
+      <p>当サイトでは、どのページがどのくらい見られているかを知り、サイトをよくするために、Google のアクセス解析ツール「Google アナリティクス」を使用しています。Google アナリティクスは Cookie を使って、ご覧になったページ、参照元、お使いのブラウザや端末の種類、おおまかな地域などの情報を集め、Google に送ります。集めた情報から、運営者が個人を特定することはありません。</p>
+      <p>情報の使われ方は、<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a>をご覧ください。アクセス解析を止めたいときは、ブラウザの設定で Cookie を無効にするか、<a href="https://tools.google.com/dlpage/gaoptout?hl=ja" target="_blank" rel="noopener">Google アナリティクス オプトアウト アドオン</a>をお使いください。</p>
 
       <h2>ブラウザに保存する情報</h2>
       <p>アニメーションの「速さ」の設定を、次回も同じ速さで表示するために、お使いのブラウザ（localStorage）に保存しています。また、<a href="submit.html">作品の投稿ページ</a>で作っている途中の作品（下書き）も、同じくお使いのブラウザに保存します。これらの情報は、投稿ボタンを押すまで当サイトのサーバーには送信されません。</p>

@@ -308,6 +308,9 @@
       }
       return T;
     };
+    // 広げた羽が体（首の付け根）より前に出ないように、扇の要を首の付け根に合わせる。
+    // 首といっしょに折れていた角を戻すと、その分だけ要が前に出るので、羽を尾の側へずらす
+    v.front = foot[0];
     // 羽の先がいつも床（付け根の高さ）にあるように、倒す角度を決める
     for (const w of fans) {
       const ground = Math.max(w.seg[0][1], w.seg[1][1]);
@@ -358,10 +361,12 @@
       const s = open * (w.swing.length - 1), s0 = Math.min(w.swing.length - 2, Math.floor(s));
       const swing = w.swing[s0] + (w.swing[s0 + 1] - w.swing[s0]) * (s - s0);
       const T = v.wingPose(w, cut, open * v.cfg.pleat * D, swing);
+      let over = 0;
+      for (const i of w.ids) for (const q of v.last[i].pts) over = Math.max(over, v.apply(T[i], q)[0] - v.front);
       for (const i of w.ids) {
         const f = v.last[i];
         // 羽は紙が2枚重なっていて、外から見える面はどちらも色の面
-        out.push({ i, p: f.pts.map((q) => v.apply(T[i], q)), n: R3.matVec(T[i].R, [0, 0, 1]), root: R3.matVec(T[w.root].R, [0, 0, 1]), face: null, z: f.z, rig: 'w' + k + ':' + i });
+        out.push({ i, p: f.pts.map((q) => V.sub(v.apply(T[i], q), [over, 0, 0])), n: R3.matVec(T[i].R, [0, 0, 1]), root: R3.matVec(T[w.root].R, [0, 0, 1]), face: null, z: f.z, rig: 'w' + k + ':' + i });
       }
     });
     return out;
