@@ -7,9 +7,9 @@
     level: 3,
     color: '#d65a7c',
     description: '羽をたたんで休む姿の鶴。鶴の基本形から、じゃばらの羽を折って作ります。',
-    finishText: 'おりはつるのできあがり！ 首を少し起こし、両がわのじゃばらを扇のように広げると、羽を開いた姿になります。',
-    // 完成したら、首を起こし、表とうらのじゃばらの羽を扇のように開いて見せる
-    finish3d: { type: 'fan', base: 12, hinge: 1 - Math.SQRT2 / 4, legs: [['Q', 'Q2'], ['PR', 'PR2']], neckTag: 'wing2', pleat: 95, neck: 16, thumbT: 3.2 },
+    finishText: 'おりはつるのできあがり！ 首の下のほうを左右に少し開き、両がわのじゃばらを外へ広げると、羽を開いて立つ姿になります。',
+    // 完成したら、首を前へ起こして足元を左右に開き、その両わきからじゃばらの羽を広げて見せる
+    finish3d: { type: 'fan', base: 12, hinge: 1 - Math.SQRT2 / 4, legs: [['Q', 'Q2'], ['PR', 'PR2']], neckTag: 'wing2', spine: 0.5, pageTag: 'A', pleat: 62, neck: 12, chest: 42, thumbT: 3.2 },
     startFace: 'back', // 白い面を上にして始める
     paper: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
     steps: [

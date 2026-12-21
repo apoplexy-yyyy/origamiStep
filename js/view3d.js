@@ -215,8 +215,10 @@
   //   finish3d: { type: 'fan',
   //     base: じゃばらに折る前の状態の番号, hinge: その状態での羽の付け根の高さ,
   //     legs: 羽ごとの、その状態で表を向いている面のタグ, neckTag,
-  //     pleat: 折り目を開く角度, neck: 首を起こす角度 }
-  const F_ELEV = 34, F_YAW = 38;
+  //     spine: 首と尾の背（二つ折りの折り目）の x, pageTag: 二つ折りの片方だけに付いているタグ,
+  //     pleat: じゃばらの折り目を開く角度, neck: 首を前へ倒す角度, chest: 首を左右に開く角度 }
+  // 首も尾も、背で二つ折りになった紙。首は前へ、尾は後ろへ V字に開き、羽は開いた首の両わきの足元から出る
+  const F_ELEV = 26, F_YAW = -42;
 
   function buildFan(m) {
     const cfg = m.finish3d, G = O.G, R3 = O.Rigid, V = R3.V;
@@ -232,7 +234,7 @@
     const js = O.Engine.joints(last).map((q) => Object.assign({ len: G.len(G.sub(q.seg[0], q.seg[1])) }, q)).sort((a, b) => b.len - a.len);
     // 首を細くした折り目（首の側のふち）。羽の角もいっしょに折れているので、開くときに先に戻す
     const nk = last.map((f, i) => i).filter((i) => !isLeg(parent[i]) && parent[i].tags.includes(cfg.neckTag));
-    const foot = nk.flatMap((i) => last[i].pts).reduce((a, p) => (p[0] > a[0] ? p : a));
+    const foot = nk.flatMap((i) => last[i].pts).reduce((a, p) => (p[0] + p[1] > a[0] + a[1] ? p : a));   // いちばん右下（くちばしの先ではない）
     const onCut = (q) => q.seg.every((p) => Math.abs(p[0] - foot[0]) < 0.008) || (!q.flat && Math.min(...q.seg.map((p) => p[0])) > foot[0] - 0.075 &&
       Math.abs(q.seg[0][1] - q.seg[1][1]) > 1.5 * Math.abs(q.seg[0][0] - q.seg[1][0]));
 
@@ -283,9 +285,27 @@
       return { ids: [...seen], root, seg, side, tree };
     });
     const body = last.map((f, i) => i).filter((i) => !isLeg(parent[i]));
-    const isNeck = (i) => nk.includes(i);
-    const pivot = [foot[0] - 0.02, foot[1]];
-    const v = { fan: true, cfg, last, paper, fans, body, isNeck, pivot };
+    // 胴体の面を、首の側・尾の側と、手前・奥のページに分ける
+    const half = (i) => (G.centroid(parent[i].pts)[0] < 0.5 ? 'tail' : 'neck');
+    const key = (i) => half(i) + parent[i].tags.includes(cfg.pageTag);
+    const mean = {};
+    // 前後は、首の細いふちを折り重ねる前の状態の重なり順で決める（あとで裏返した回数が奇数なら逆）
+    const turned = m.steps.slice(cfg.base).filter((q) => q.type === 'flip' || q.flipBefore).length % 2 ? -1 : 1;
+    for (const i of body) (mean[key(i)] = mean[key(i)] || []).push(parent[i].z * turned);
+    for (const k of Object.keys(mean)) mean[k] = mean[k].reduce((a, b) => a + b, 0) / mean[k].length;
+    // 頭（最後の手順で折った先）は開かない
+    const hs = m.steps.length - 1, hf = m.steps[hs].folds[0], before = m.states[hs];
+    const isHead = (i) => {
+      const c = G.centroid(paper[i]), f = before.find((q) => inside(O.Engine.paperPts(q), c));
+      const M = f.m || O.Engine.ID, p = [0, 1].map((k) => M[0][k] + c[0] * (M[1][k] - M[0][k]) + c[1] * (M[2][k] - M[0][k]));
+      return G.side(p, hf.line[0], hf.line[1]) * G.side(hf.move, hf.line[0], hf.line[1]) > 0;
+    };
+    const page = {};
+    for (const i of body) {
+      const h = half(i);
+      page[i] = { neck: h === 'neck', side: mean[key(i)] >= mean[h + !parent[i].tags.includes(cfg.pageTag)] ? 1 : -1, head: h === 'neck' && isHead(i) };
+    }
+    const v = { fan: true, cfg, last, paper, fans, body, page, foot, rear: Math.min(...body.flatMap((i) => last[i].pts.map((p) => p[0]))) };
 
     // 折り線 seg を軸に、線から離れた点 at が手前（+z）へ上がる向きに ang 回す変換
     v.hinge = (T, sg, at, ang) => {
@@ -310,7 +330,6 @@
     };
     // 広げた羽が体（首の付け根）より前に出ないように、扇の要を首の付け根に合わせる。
     // 首といっしょに折れていた角を戻すと、その分だけ要が前に出るので、羽を尾の側へずらす
-    v.front = foot[0];
     // 羽の先がいつも床（付け根の高さ）にあるように、倒す角度を決める
     for (const w of fans) {
       const ground = Math.max(w.seg[0][1], w.seg[1][1]);
@@ -335,7 +354,7 @@
     const bb = G.bbox(last.map((f) => f.pts));
     v.c = [foot[0] - 0.1, (bb.y0 + bb.y1) / 2];
     let r = 0;
-    for (const k of [0, 0.5, 1]) for (const it of fanItems(v, k)) for (const p of it.p) r = Math.max(r, V.len([p[0] - v.c[0], p[1] - v.c[1], p[2]]));
+    for (const k of [1, 0.5, 0]) for (const it of fanItems(v, k)) for (const p of it.p) r = Math.max(r, V.len([p[0] - v.c[0], p[1] - v.c[1], p[2]]));
     r *= 1.03;
     v.box = { x0: v.c[0] - r, y0: v.c[1] - r * 0.95, x1: v.c[0] + r, y1: v.c[1] + r * 0.95 };
     return v;
@@ -346,27 +365,38 @@
     const R3 = O.Rigid, V = R3.V, out = [];
     const part = (a, z) => Math.max(0, Math.min(1, (b - a) / (z - a)));
     const cut = ease(part(0, 0.45)), open = part(0.1, 1);
-    const turn = part(0.1, 1) * (v.cfg.neck || 0) * D;
-    const Rn = R3.axisRot([0, 0, 1], turn);
+    const Rn = R3.axisRot([0, 0, 1], open * v.cfg.neck * D);
+    // 首を開く角度と、羽の付け根がまっすぐになるように決めた尾の開き。wide = 足元の開き（中心からの幅）
+    const spine = v.cfg.spine, chest = open * v.cfg.chest * D;
+    const wide = (v.foot[0] - spine) * Math.sin(chest), back = Math.asin(wide / (spine - v.rear));
+    const front = spine + (v.foot[0] - spine) * Math.cos(chest);
     for (const i of v.body) {
-      const f = v.last[i], neck = v.isNeck(i);
+      const f = v.last[i], g = v.page[i];
+      const Ry = R3.axisRot([0, 1, 0], g.neck ? -g.side * chest * (g.head ? 0 : 1) : g.side * back);
       const p = f.pts.map((q) => {
-        if (!neck) return [q[0], q[1], 0];
-        const r = R3.matVec(Rn, [q[0] - v.pivot[0], q[1] - v.pivot[1], 0]);
-        return [r[0] + v.pivot[0], r[1] + v.pivot[1], 0];
+        const r = R3.matVec(Ry, [q[0] - spine, q[1], 0]);
+        r[0] += spine;
+        if (!g.neck) return r;
+        // 首は、足元を中心に前へ倒す
+        const w = R3.matVec(Rn, [r[0] - front, r[1] - v.foot[1], r[2]]);
+        return [w[0] + front, w[1] + v.foot[1], w[2]];
       });
-      out.push({ i, p, n: [0, 0, 1], face: f.face, z: f.z, rig: neck ? 'neck' : 'body' });
+      const n = R3.matVec(Ry, [0, 0, 1]);
+      out.push({ i, p, n: g.neck ? R3.matVec(Rn, n) : n, face: f.face, z: f.z, rig: (g.neck ? 'neck' : 'tail') + g.side + (g.head ? 'h' : '') });
     }
     v.fans.forEach((w, k) => {
       const s = open * (w.swing.length - 1), s0 = Math.min(w.swing.length - 2, Math.floor(s));
       const swing = w.swing[s0] + (w.swing[s0 + 1] - w.swing[s0]) * (s - s0);
       const T = v.wingPose(w, cut, open * v.cfg.pleat * D, swing);
-      let over = 0;
-      for (const i of w.ids) for (const q of v.last[i].pts) over = Math.max(over, v.apply(T[i], q)[0] - v.front);
+      let tip = [-Infinity];
+      for (const i of w.ids) for (const q of v.last[i].pts) { const p = v.apply(T[i], q); if (p[0] > tip[0]) tip = p; }
+      // 開ききったとき、要が首の足元にぴったり重なるようにする（高さと横のずれは、開くにつれて少しずつ直す）
+      if (b === 1) w.gap = [v.foot[1] - tip[1], -tip[2]];
+      const gap = w.gap || [0, 0], over = Math.max(0, tip[0] - front);
       for (const i of w.ids) {
         const f = v.last[i];
         // 羽は紙が2枚重なっていて、外から見える面はどちらも色の面
-        out.push({ i, p: f.pts.map((q) => V.sub(v.apply(T[i], q), [over, 0, 0])), n: R3.matVec(T[i].R, [0, 0, 1]), root: R3.matVec(T[w.root].R, [0, 0, 1]), face: null, z: f.z, rig: 'w' + k + ':' + i });
+        out.push({ i, p: f.pts.map((q) => V.add(v.apply(T[i], q), [-over, open * gap[0], open * gap[1] + w.side * wide])), n: R3.matVec(T[i].R, [0, 0, 1]), root: R3.matVec(T[w.root].R, [0, 0, 1]), face: null, z: f.z, rig: 'w' + k + ':' + i });
       }
     });
     return out;
@@ -375,7 +405,7 @@
   function frameFan(v, t) {
     const R3 = O.Rigid, V = R3.V;
     const b = Math.min(1, t / (BLEND * 1.6)), e = ease(b);
-    const yaw = (e * F_YAW + Math.max(0, t - BLEND * 1.6) * SPIN) * D;
+    const yaw = (e * F_YAW - Math.max(0, t - BLEND * 1.6) * SPIN) * D;
     const cam = R3.matMul(R3.axisRot([1, 0, 0], -e * F_ELEV * D), R3.axisRot([0, 1, 0], yaw));
     const items = fanItems(v, b < 1 ? 0.5 - Math.cos(b * Math.PI) / 2 : 1).map((q, id) => {
       const nz = R3.matVec(cam, q.n)[2], rz = q.root ? R3.matVec(cam, q.root)[2] : nz;
