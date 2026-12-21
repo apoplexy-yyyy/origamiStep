@@ -485,7 +485,6 @@ const BASIC = [
 function header(active) {
   const nav = [
     ['index.html', 'トップ', 'top'],
-    ...MODELS.map((m) => [`${m.id}.html`, m.name, m.id]),
     ['submit.html', '作品を投稿', 'submit'],
     ['about.html', 'このサイトについて', 'about'],
   ];
@@ -496,7 +495,7 @@ function header(active) {
     </a>
     <span class="version">${VERSION.label}</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
-    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">works <span aria-hidden="true">↗</span></a>
+    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
     <nav class="site-nav" aria-label="サイト内">
 ${nav.map(([href, label, key]) => `      <a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('\n')}
     </nav>
