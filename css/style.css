@@ -95,7 +95,7 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .chip { font-size: 13px; padding: 2px 10px; border-radius: 999px; background: #eee6d8; color: #5b5248; white-space: nowrap; }
 .chip[data-kind=valley] { background: #dbe8ff; color: #1f4fb0; }
 .chip[data-kind=mountain] { background: #ffe3d3; color: #a63a07; }
-.chip[data-kind=mix] { background: #efe1ff; color: #5b2a9e; }
+.chip[data-kind=mix], .chip[data-kind=reverse] { background: #efe1ff; color: #5b2a9e; }
 .chip[data-kind=crease], .chip.crease { background: #e2f3e6; color: #24693a; }
 .chip[data-kind=flip], .chip[data-kind=flipfold] { background: #ece4ff; color: #5b21b6; }
 .chip[data-kind=rotate] { background: #d8f1ee; color: #0f5f58; }

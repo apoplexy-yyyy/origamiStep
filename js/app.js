@@ -139,7 +139,7 @@
     badge.dataset.kind = kind;
     badge.textContent = {
       valley: '谷折り', mountain: '山折り', crease: '折りすじ', flip: 'うら返す', rotate: '向きを変える',
-      mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', squash: '開いてつぶす', done: 'できあがり',
+      mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', squash: '開いてつぶす', reverse: '中割り折り', done: 'できあがり',
     }[kind];
     // 再生中は、どちらのボタンでも中断できるように押せる状態にする
     $('#btn-prev').disabled = i === 0 && !app.anim;
@@ -166,7 +166,7 @@
   }
 
   function stepKind(cs) {
-    if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull' || cs.type === 'squash') return cs.type;
+    if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull' || cs.type === 'squash' || cs.type === 'reverse') return cs.type;
     if (cs.type === 'sequence') return cs.parts.some((p) => p.type === 'flip') ? 'flipfold' : stepKind(cs.parts[cs.parts.length - 1]);
     const kinds = new Set((cs.folds || [cs]).map((f) => f.kind || 'valley'));
     return kinds.size > 1 ? 'mix' : [...kinds][0];
