@@ -3084,6 +3084,11 @@
   }
 
   function compileStep(facets, step) {
+    const c = compileRaw(facets, step);
+    settle(c, step);
+    return c;
+  }
+  function compileRaw(facets, step) {
     switch (step.type) {
       case 'sequence': return compileSequence(facets, step);
       case 'petal': return compilePetal(facets, step);
@@ -3097,6 +3102,98 @@
       case 'rotate': return compileRotate(facets, step);
       default: return compileFold(facets, step);
     }
+  }
+
+  // ---- 重なり順の確かめと直し（js/layers.js）--------------------------------
+  // 折り上がりの重なり順が、実物の紙でありうるかを確かめる。ありえなければ、ありうる順のうち、元の決め方にいちばん近いものに直す。
+  // step.front: [{ at:[x,y], paper:[x,y] }] … 折り上がりの点 at で、元の紙の点 paper を含む面がいちばん上に見える（ありうる順が複数あるときに選ぶ）
+  // 直せないときは c.layerIssue に入れる（紙が突き抜けている。折り線か、動かす層の指定が実物と違う）
+  const sameMotion = (P) => { const k = P.map((p) => JSON.stringify([p.ops, p.kind, p.sub, p.plate])), odd = P.map((p) => (reflectCount(p.ops || []) % 2 ? -1 : 1)); return (i, j) => (k[i] === k[j] ? odd[i] * Math.sign(P[i].zStart - P[j].zStart) : 0); };
+  const bothStill = (P) => (i, j) => (P[i].moved || P[j].moved ? 0 : Math.sign(P[i].zStart - P[j].zStart));
+  // front の指定を「どの面がどの面より上か」にする。合う面がなければエラー
+  function frontRule(post, front) {
+    const over = new Set();
+    for (const h of front || []) {
+      const here = post.map((_, i) => i).filter((i) => contains(post[i].pts, h.at));
+      const top = here.filter((i) => contains(origPoly(post[i]), h.paper) || G.len(G.sub(aff(post[i].m || ID, h.paper), h.at)) < 1e-4 && contains(origPoly(post[i]), affInv(post[i].m || ID, h.at)) && G.len(G.sub(affInv(post[i].m || ID, h.at), h.paper)) < 1e-3);
+      if (!top.length) throw new Error('重なり順の指定（front）：その点に、指定した紙がありません');
+      for (const j of here) if (!top.includes(j)) over.add(top[0] + '|' + j);
+    }
+    return (i, j) => (over.has(i + '|' + j) ? 1 : over.has(j + '|' + i) ? -1 : 0);
+  }
+  // ありうる重なり順の一覧（元の決め方に近い順）。いっしょに動く紙の順を保つものを先に考えるが、
+  // 元の決め方から大きく離れるときは、動く紙の中の順も変えてよいことにする（内側へ入る紙は、2枚の間で裏返しになる）
+  function layerOrders(c, front, max, known) {
+    const post = c.post, P = c.pieces, rule = frontRule(post, front), js = known ? known.js : O.Layers.joints(post), conditions = known ? known.conditions : O.Layers.conditions(post, js), area = known ? known.area : O.Layers.overlapPairs(post);
+    const prefer = (i, j) => Math.sign(post[i].z - post[j].z);
+    const sets = [];
+    for (const keep of [sameMotion(P), bothStill(P)]) {
+      let clash = false;
+      const fixed = (i, j) => { const a = keep(i, j), b = rule(i, j); if (a && b && a !== b) clash = true; return b || a; };
+      const r = O.Layers.solve(post, prefer, fixed, { max: max || 1, joints: js, conditions, area, nodes: known ? 400 : 8000 });
+      sets.push(clash ? [] : r);
+      if (r.length && !clash && r[0].cost < 0.01 && !(max > 1)) break;
+    }
+    const [a, b] = sets;
+    // front があるのに合う順がなければ、動かない紙の順も変えてよいことにする（折ったあとで形を整える手順。下にもぐった紙を表へ出すなど）
+    if (front && !a.length && !(b && b.length)) return O.Layers.solve(post, prefer, rule, { max: max || 1, joints: js, conditions, area, nodes: known ? 400 : 8000 });
+    if (max > 1) return a.concat(b || []).sort((x, y) => x.cost - y.cost);
+    return !b || !b.length || (a.length && a[0].cost < 2 * b[0].cost) ? a : b;
+  }
+  // 折り方は同じで、重なり方（表からの見え方）だけがちがう候補。それぞれ、選ぶための front の指定つき。
+  // 今の見え方（step.front。なければ自動）から、「この点で、下にある別の紙を表に出す」を1か所ずつ試す。
+  // 2か所以上を変えたいときは、選んだものを step.front に入れて、もう一度呼ぶ。
+  // 返り値：[{ front, post, cost }]（はじめが今の見え方。あとは元の決め方に近い順）
+  function layerChoices(facets, step, most) {
+    const s = Object.assign({}, step), had = step.front || []; delete s.front;
+    const c = compileRaw(facets, s), post = c.post, P = c.pieces;
+    if (!O.Layers || !post || !P || P.length !== post.length) return [];
+    const js = O.Layers.joints(post), known = { js, conditions: O.Layers.conditions(post, js), area: O.Layers.overlapPairs(post) };
+    const auto = layerOrders(c, had.length ? had : null, 1, known)[0];
+    if (!auto) return [];
+    const r6 = (p) => p.map((v) => +v.toFixed(6)), pts = [], seen = new Set();
+    // 見え方をくらべる点：面と、面どうしの重なりの、まん中。重なっている紙の組が同じ点は1つにまとめる
+    const put = (p) => { const h = post.map((_, i) => i).filter((i) => contains(post[i].pts, p)), k = h.join(); if (h.length > 1 && !seen.has(k)) { seen.add(k); pts.push({ p, h }); } };
+    post.forEach((f) => { if (Math.abs(G.area(f.pts)) > 1e-3) put(G.centroid(f.pts)); });
+    for (const [k, area] of Array.from(known.area).sort((x, y) => y[1] - x[1])) if (area > 1e-3) { const [i, j] = k.split('|').map(Number); put(G.centroid(O.Rigid.overlap2(post[i].pts, post[j].pts))); }
+    const topOf = (z) => pts.map(({ h }) => h.reduce((b, i) => (b < 0 || z[i] > z[b] ? i : b), -1));
+    const out = [{ front: had.length ? had : null, z: auto.z, cost: 0, top: topOf(auto.z) }], keys = new Set([out[0].top.join()]);
+    const tryIt = (front) => {
+      let r = null;
+      try { r = layerOrders(c, front, 1, known)[0]; } catch (e) { return null; }
+      if (!r) return null;
+      const top = topOf(r.z), key = top.join();
+      if (keys.has(key)) return null;
+      keys.add(key);
+      return { front, z: r.z, cost: r.cost, top };
+    };
+    const t0 = Date.now(), one = [], slow = () => Date.now() - t0 > 1500;   // 面が多いときも、待たせすぎない
+    pts.forEach(({ p, h }) => h.forEach((i) => {
+      if (slow() || i === out[0].top[pts.findIndex((q) => q.p === p)]) return;
+      const x = tryIt(had.concat({ at: r6(p), paper: r6(affInv(post[i].m || ID, p)) }));
+      if (x) one.push(x);
+    }));
+    one.sort((x, y) => x.cost - y.cost);
+    return out.concat(one).slice(0, most || 12)
+      .map((x) => ({ front: x.front, cost: x.cost, post: post.map((f, i) => Object.assign({}, f, { z: x.z[i] })) }));
+  }
+  function settle(c, step) {
+    if (!O.Layers || !c.post || !c.pieces || c.pieces.length !== c.post.length) return;
+    if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'together'].includes(c.type || step.type || 'fold')) return;
+    const bad = O.Layers.check(c.post);
+    if (!bad.length && !step.front) return;
+    const r = layerOrders(c, step.front, 1);
+    if (!r.length) {
+      if (step.front) throw new Error('重なり順の指定（front）：この見え方は、紙が突き抜けるので、ありえません');
+      c.layerIssue = { count: bad.length, at: (bad.find((b) => b.at) || {}).at || null };
+      return;
+    }
+    c.pieces.forEach((pc, i) => {
+      if (pc.zHold == null) pc.zHold = pc.moved && pc.kind === 'valley' && pc.zLift != null ? pc.zLift : pc.zStart;
+      pc.zEnd = r[0].z[i];
+      c.post[i].z = r[0].z[i];
+    });
+    c.layerFixed = bad.length;
   }
 
   // 作品データ全体をコンパイル：各手順の前後の状態を求めておく
@@ -3354,6 +3451,6 @@
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

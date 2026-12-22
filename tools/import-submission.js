@@ -51,7 +51,7 @@ function readRecord(args) {
 // エンジンを読みこむ（折れるかの確認と、決まった説明文に使う）
 function engine() {
   global.window = global;
-  for (const f of ['geometry', 'rigid', 'fold-engine', 'editor/autopage']) {
+  for (const f of ['geometry', 'rigid', 'layers', 'fold-engine', 'editor/autopage']) {
     // eslint-disable-next-line no-eval
     (0, eval)(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'));
   }

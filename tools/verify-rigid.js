@@ -4,7 +4,7 @@ global.window = global;
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
-for (const f of ['geometry', 'rigid', 'fold-engine', 'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/yakko', 'models/frog', 'models/nisoubune', 'models/damashibune', 'models/hakama', 'models/habatakutori', 'models/orihazuru']) {
+for (const f of ['geometry', 'rigid', 'layers', 'fold-engine', 'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/yakko', 'models/frog', 'models/nisoubune', 'models/damashibune', 'models/hakama', 'models/habatakutori', 'models/orihazuru']) {
   eval(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'));
 }
 const { Engine: E, Rigid: R3, G } = Origami;

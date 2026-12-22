@@ -629,7 +629,7 @@ ${ads ? AD_FIXED : scriptTags(scripts || [])}
   console.log('wrote', file);
 }
 
-const APP_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d',
+const APP_SCRIPTS = ['geometry', 'rigid', 'layers', 'fold-engine', 'renderer', 'view3d',
   'models/plane', 'models/kabuto', 'models/dog', 'models/cat', 'models/tulip', 'models/cup', 'models/pakupaku', 'models/crane', 'models/heart', 'models/rabbit', 'models/envelope', 'models/butterfly', 'models/lily', 'models/yakko', 'models/frog', 'models/nisoubune', 'models/damashibune', 'models/hakama', 'models/habatakutori', 'models/orihazuru', 'models/fish',
   ...SUBMITTED.map((sm) => 'models/' + sm.id), ...CONTRIB.map((w) => 'contrib/' + w.id), 'app']
   .filter((s) => !DRAFT.some((d) => s === 'models/' + d));
@@ -901,7 +901,7 @@ ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" c
 });
 
 // ---- 管理ページ（検索に出さない。どこからもリンクしない）--------------------
-const ADMIN_SCRIPTS = ['geometry', 'rigid', 'fold-engine', 'renderer', 'view3d', 'app', 'editor/autopage', 'editor/admin'];
+const ADMIN_SCRIPTS = ['geometry', 'rigid', 'layers', 'fold-engine', 'renderer', 'view3d', 'app', 'editor/autopage', 'editor/admin'];
 page({
   file: 'admin.html',
   title: `投稿の管理 | ${SITE}`,

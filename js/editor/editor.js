@@ -666,7 +666,8 @@
     const steps = doc.model.steps;
     ol.innerHTML = steps.map((s, i) => {
       const bad = res.errStep >= 0 && i >= res.errStep;
-      const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : '';
+      const thru = !bad && res.m.compiled[i] && res.m.compiled[i].layerIssue;
+      const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : thru ? '<span class="ed-err soft">紙が突き抜ける重なりになっています。折り線や、動かす紙の選び方を見直してください</span>' : '';
       return `<li class="${i === sel ? 'on' : ''}${bad ? ' bad' : ''}" data-i="${i}">
         <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(O.Engine.autoText(s))}</span>${msg}</button>
         <span class="ed-step-tools">
@@ -859,6 +860,25 @@
       return `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${c.pick ? c.pick.join(',') : ''}" aria-pressed="${on}"><svg data-draw="${pickDraws.length - 1}" aria-hidden="true"></svg><span>${c.name}</span>${looksSame(facets, c.st, box) ? '<small>中や裏で折れるので、表の見た目は同じ</small>' : ''}</button>`;
     }).join('')}</div><small>${f.hint}</small></div>`;
   }
+  // 重なり方の候補：同じ折り線でも、紙の前後がちがう折り上がりがいくつかありうる。絵から選ぶと front に入る
+  let layersAt = -1;      // 候補を開いている手順
+  const LAYER_TYPES = ['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull'];
+  function layersHtml(step) {
+    if (!LAYER_TYPES.includes(step.type) || (res.errStep >= 0 && res.errStep < sel)) return '';
+    const lab = '<span class="ef-label">重なり方（任意）</span>', auto = step.front ? '<button data-act="layerset" data-n="-1">自動にもどす</button>' : '';
+    if (layersAt !== sel) return `<div class="ef">${lab}<span class="ef-btns"><button data-act="layers">ほかの重なり方を見る</button>${auto}</span><small>${step.front ? '選んだ重なり方で折っています。' : '紙が突き抜けない順を、自動で選んでいます。'}図や実物と前後がちがうときは、ここで選べます。</small></div>`;
+    let list = [];
+    try { list = O.Engine.layerChoices(res.m.shown[sel], step); } catch (e) { list = []; }
+    if (list.length < 2) return `<div class="ef">${lab}<small>${list.length ? 'ほかに、ありうる重なり方はありません。' : 'この折り線では、紙が突き抜けない重なり方が見つかりません。折り線や、動かす紙の選び方を見直してください。'}</small>${auto}</div>`;
+    const box = G.bbox([].concat(...list.map((c) => c.post)).map((q) => q.pts));
+    layerList = list;
+    return `<div class="ef">${lab}<div class="pick-cards">${list.map((c, i) => {
+      const on = i === 0;
+      pickDraws.push({ facets: c.post, box });
+      return `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="layerset" data-n="${i}" aria-pressed="${on}"><svg data-draw="${pickDraws.length - 1}" aria-hidden="true"></svg><span>${i ? '候補' + i : step.front ? '今の形' : '自動'}</span></button>`;
+    }).join('')}</div>${auto}<small>どれも紙が突き抜けない重なり方です。図や実物に近いものを選ぶと、その形をもとに、次の候補が出ます。</small></div>`;
+  }
+  let layerList = [];
   function drawPicks(box) {
     box.querySelectorAll('svg[data-draw]').forEach((svg) => {
       const d = pickDraws[+svg.dataset.draw];
@@ -1008,7 +1028,7 @@
     const step = doc.model.steps[sel];
     const path = ['model', 'steps', sel];
     box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
-      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${joinHtml()}
+      ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${layersHtml(step)}${joinHtml()}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
@@ -1128,6 +1148,8 @@
         if (b.dataset.pick) (getAt(doc, folds) || []).forEach((_, k) => matchPick(folds.concat(k)));
         break;
       }
+      case 'layers': layersAt = sel; break;
+      case 'layerset': { const c = layerList[+b.dataset.n]; if (c && c.front) steps[sel].front = c.front; else delete steps[sel].front; showAfter = true; $('#ed-after').checked = true; break; }
       case 'mirror': { const m = mirrorFold(path, b.dataset.how); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
       case 'revnext': applyReverse(path, +b.dataset.n); active = null; break;
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;

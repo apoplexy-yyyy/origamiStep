@@ -42,6 +42,9 @@ function describe(facets) {
 const si = args.indexOf('--shape');
 const shapeOf = si >= 0 ? (args[si + 1] && !args[si + 1].startsWith('--') ? args[si + 1] : '*') : null;
 for (const w of works) {
+  w.compiled.compiled.forEach((c, i) => {
+    if ((c.parts && c.type === 'sequence' ? c.parts : [c]).some((p) => p.layerIssue)) problems.push(`contrib/${w.id}.json の手順${i + 1}：折り上がりで紙が突き抜けています。折り線や、動かす紙の選び方を見直してください`);
+  });
   console.log(`OK  contrib/${w.id}.json … 「${w.model.name}」${w.page.author ? `（投稿：${w.page.author}さん）` : ''}、${w.compiled.compiled.length} 手順、すべて折れます`);
   if (shapeOf === '*' || shapeOf === w.id) {
     w.compiled.shown.forEach((st, i) => {
