@@ -551,6 +551,9 @@
     if (subs.length !== 2 || !subs.every((sf) => sf.span)) return null;
     const near6 = (p, q) => G.len(G.sub(p, q)) < 1e-6;
     if (!subs[0].line.some((p) => subs[1].line.some((q) => near6(p, q)))) return null;
+    // 同じ直線の上の2本（両側を同じ線で折るなど）は、ふつうの折り
+    const dir = (sf) => G.norm(G.sub(sf.line[1], sf.line[0]));
+    if (Math.abs(G.cross(dir(subs[0]), dir(subs[1]))) < 1e-6) return null;
     const kindOf = (sf) => sf.kind || 'valley';
     // M は山折り、S は谷折り（同じ種類なら書いた順）
     const [M, S] = kindOf(subs[0]) === 'valley' && kindOf(subs[1]) === 'mountain' ? [subs[1], subs[0]] : subs;
@@ -3034,7 +3037,8 @@
       case 'fold': {
         const fs2 = step.folds || [step];
         if (fs2.length === 2 && fs2.every((f) => f.span) &&
-          fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6))) return pre + '図の山折り線と谷折り線で、同時にたたみます。';
+          fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6)) &&
+          Math.abs(G.cross(G.norm(G.sub(fs2[0].line[1], fs2[0].line[0])), G.norm(G.sub(fs2[1].line[1], fs2[1].line[0])))) > 1e-6) return pre + '図の山折り線と谷折り線で、同時にたたみます。';
         const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
         return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
       }
