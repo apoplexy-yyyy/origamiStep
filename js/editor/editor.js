@@ -498,8 +498,14 @@
         else out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${u * 1.6}" fill="#7c3aed"/>`);
       }
       if (hover) {
-        if (active.mode === 'e2e') out.push(`<line x1="${hover[0][0]}" y1="${hover[0][1]}" x2="${hover[1][0]}" y2="${hover[1][1]}" stroke="#7c3aed" stroke-width="4" opacity="0.4" vector-effect="non-scaling-stroke"/>`);
-        else out.push(`<circle cx="${hover[0]}" cy="${hover[1]}" r="${u * 1.8}" fill="none" stroke="#7c3aed" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+        if (active.mode === 'e2e' && !active.same) out.push(`<line x1="${hover[0][0]}" y1="${hover[0][1]}" x2="${hover[1][0]}" y2="${hover[1][1]}" stroke="#7c3aed" stroke-width="4" opacity="0.4" vector-effect="non-scaling-stroke"/>`);
+        else {
+          out.push(`<circle cx="${hover[0]}" cy="${hover[1]}" r="${u * 1.8}" fill="none" stroke="#7c3aed" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+          // いまの点の座標
+          const t = fmtPt(hover), right = hover[0] < vb.x + vb.w * 0.7;
+          const tx = hover[0] + (right ? u * 2.6 : -u * 2.6), ty = hover[1] + u * 4.6;
+          out.push(`<text x="${tx}" y="${ty}" font-size="${u * 3.2}" font-weight="700" text-anchor="${right ? 'start' : 'end'}" fill="#4c1d95" stroke="#fff" stroke-width="${u * 0.9}" paint-order="stroke">${t}</text>`);
+        }
       }
     }
     svg.innerHTML = out.join('');
@@ -530,7 +536,8 @@
       case 'two': return n === 0 ? '折り線が通る1つ目の点をクリック' : '2つ目の点をクリック';
       case 'span': return n === 0 ? '折り線の片方のはしをクリック' : 'もう片方のはしをクリック。線は2点の間だけになり、その先へはのびません';
       case 'p2p': return n === 0 ? '動かす点（重ねるもと）をクリック' : '重ねる先の点をクリック。2点のまん中を通る折り線になります';
-      case 'e2e': return n === 0 ? '動かす辺（折りすじ）をクリック' : '重ねる先の辺をクリック。2本の辺が重なる折り線になります';
+      case 'e2e': return active.same ? '同じ辺の上で折ります。折り線が通る点をクリックしてください（辺に直角な線になり、1つ目にクリックした側が動きます）'
+        : n === 0 ? '動かす辺（折りすじ）をクリック' : '重ねる先の辺をクリック。2本の辺が重なる折り線になります。同じ辺をもう一度クリックすると、その辺を自分に重ねて折ります';
       default: return '';
     }
   }
@@ -538,12 +545,22 @@
   function onCanvasMove(e) {
     if (!active) return;
     const p = svgPoint(e);
-    hover = active.mode === 'e2e' ? nearestSeg(p) : snapPoint(p);
+    hover = active.mode === 'e2e' && !active.same ? nearestSeg(p) : snapPoint(p);
     drawOverlay();
   }
   function onCanvasClick(e) {
     if (!active) return;
     const raw = svgPoint(e);
+    if (active.mode === 'e2e' && active.same) {
+      // 同じ辺を自分に重ねる：辺に直角で、選んだ点を通る折り線
+      const [a, b, c1] = active.pending[0], X = snapPoint(raw);
+      const d = G.norm(G.sub(b, a)), n = [-d[1], d[0]];
+      if (Math.abs(G.dot(G.sub(c1, X), d)) < 1e-6) return;   // 1つ目にクリックした所の真上では、動かす側が決まらない
+      const own = getAt(doc, active.path.slice(0, -1));
+      if (own) delete own.span;
+      // 動かす側の点は、1つ目にクリックした所と折り線の点のあいだ（辺のふちより紙の内側）
+      return finishPick(active.path, [G.sub(X, G.mul(n, 0.5)), G.add(X, G.mul(n, 0.5))].map(rp), G.lerp(c1, X, 0.5));
+    }
     if (active.mode === 'e2e') {
       const s = nearestSeg(raw);
       if (!s) return;
@@ -566,7 +583,13 @@
       moveAt = P;
     } else if (active.mode === 'e2e') {
       line = bisector(pend[0], pend[1]);
-      if (!line) { pend.pop(); return drawOverlay(); }
+      if (!line) {
+        // 同じ直線の上の辺：続けて、折り線が通る点を選んでもらう
+        pend.pop();
+        active.same = true;
+        hover = null;
+        return drawOverlay();
+      }
       moveAt = pend[0][2];
     }
     const own = getAt(doc, path.slice(0, -1));
