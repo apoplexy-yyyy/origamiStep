@@ -548,8 +548,22 @@
   //   動いた紙は、動かない紙の上に重なる。折り返しの回数が多い紙ほど上。あてはまらなければ null
   function spanSwing(facets, step) {
     const subs = step.folds || [step];
-    if (subs.length !== 2 || !subs.every((sf) => sf.span)) return null;
+    if (subs.length < 2 || !subs.every((sf) => sf.span)) return null;
     const near6 = (p, q) => G.len(G.sub(p, q)) < 1e-6;
+    if (subs.length > 2) {
+      // 3本以上：線どうしが端の点でつながっているときだけ、同時にたたむ
+      const touch = (a, b) => a.line.some((p) => b.line.some((q) => near6(p, q)));
+      const seen = new Set([0]);
+      for (let grew = true; grew;) {
+        grew = false;
+        subs.forEach((sf, i) => { if (!seen.has(i) && [...seen].some((j) => touch(sf, subs[j]))) { seen.add(i); grew = true; } });
+      }
+      if (seen.size !== subs.length) return null;
+      // 層を選んでいない線は、まずその点のすべての層、だめなら一番上の層だけを動かす
+      const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true);
+      if (r) return r;
+      throw new Error('この「2点の間の線」の組み合わせでは、平らにたためません。線が集まる点では、曲げる線の本数が偶数で、山と谷の数の差が2になるようにしてください');
+    }
     if (!subs[0].line.some((p) => subs[1].line.some((q) => near6(p, q)))) return null;
     // 同じ直線の上の2本（両側を同じ線で折るなど）は、ふつうの折り
     const dir = (sf) => G.norm(G.sub(sf.line[1], sf.line[0]));
@@ -557,18 +571,43 @@
     const kindOf = (sf) => sf.kind || 'valley';
     // M は山折り、S は谷折り（同じ種類なら書いた順）
     const [M, S] = kindOf(subs[0]) === 'valley' && kindOf(subs[1]) === 'mountain' ? [subs[1], subs[0]] : subs;
-    return trySwing(facets, M, S);
+    return trySwing(facets, [M, S], true);
   }
-  function trySwing(facets, M, S) {
-    const work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
-    try { markPicks(work, [M, S]); } catch (e) { return null; }
+  // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
+  function trySwing(facets, subs, pair, topOnly) {
+    const [M, S] = subs;
+    let base = facets;
+    if (!pair) {
+      // 線が面の中を通るときは、その面を線で2つに分けておく
+      for (const sf of subs) {
+        const [a, b] = sf.line, out = [];
+        for (const f of base) {
+          const crosses = Array.from({ length: 49 }, (_, k) => G.add(a, G.mul(G.sub(b, a), (k + 1) / 50)))
+            .some((p) => contains(f.pts, p));
+          const h = crosses ? halves(f, a, b, 1) : null;
+          if (h && h.mv && h.st) out.push(h.mv, h.st); else out.push(f);
+        }
+        base = out;
+      }
+    }
+    const work = base.map((f) => Object.assign(clone(f), { claim: -1 }));
+    try { markPicks(work, subs); } catch (e) { return null; }
+    if (!pair) {
+      for (const sf of subs) if (!sf.pick && sf.move) {
+        const hit = work.filter((f) => contains(f.pts, sf.move));
+        const top = Math.max(...hit.map((f) => f.z));
+        for (const f of hit) if (!topOnly || f.z === top) f.pk = (f.pk || []).concat([sf]);
+      }
+    }
     const R = (l) => ({ type: 'reflect', a: l[0], b: l[1] });
-    const H = S.line.map((p) => applyOps(p, [R(M.line)], 1));
     const segOf = (l) => { const L = G.len(G.sub(l[1], l[0])); return { l, a: l[0], L, d: G.mul(G.sub(l[1], l[0]), 1 / L) }; };
-    const cs = [segOf(M.line), segOf(S.line), segOf(H)];
+    const cs = subs.map((sf) => segOf(sf.line));
+    if (pair) cs.push(segOf(S.line.map((p) => applyOps(p, [R(M.line)], 1))));
+    const hIdx = pair ? 2 : -1;
+    const tol = pair ? 1e-6 : 1e-5;   // 3本以上は、手で入れた座標の誤差を少し許す
     const on = (c, seg) => seg.every((p) => {
       const t = G.dot(G.sub(p, c.a), c.d);
-      return Math.abs(G.cross(c.d, G.sub(p, c.a))) < 1e-6 && t > -1e-6 && t < c.L + 1e-6;
+      return Math.abs(G.cross(c.d, G.sub(p, c.a))) < tol && t > -tol && t < c.L + tol;
     });
     const js = joints(work);
     const which = (q) => cs.findIndex((c) => on(c, q.seg));
@@ -580,7 +619,7 @@
     for (let more = true; more;) {
       more = false;
       for (const q of js) {
-        if (which(q) !== 2 || mov.has(q.i) === mov.has(q.j)) continue;
+        if (which(q) !== hIdx || mov.has(q.i) === mov.has(q.j)) continue;
         spread(free, [mov.has(q.i) ? q.j : q.i], () => true).forEach((k) => mov.add(k));
         more = true;
       }
@@ -605,24 +644,37 @@
     // 行き先で、つながりが切れないこと
     for (const q of js) {
       const A = T.get(q.i), B = T.get(q.j);
-      if (!q.seg.every((p) => near(applyOps(p, A, 1), applyOps(p, B, 1)))) return null;
+      if (!q.seg.every((p) => G.len(G.sub(applyOps(p, A, 1), applyOps(p, B, 1))) < tol * 4)) return null;
     }
     const zs = work.map((f) => f.z), maxZ = Math.max(...zs);
     const ids = [...mov], lo = Math.min(...ids.map((i) => work[i].z)), span = Math.max(...ids.map((i) => work[i].z)) - lo + 1;
     const pieces = work.map((f, i) => ({
       pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null, sub: -1,
     }));
+    const minZ = Math.min(...zs);
+    const subOf = (op) => cs.findIndex((c) => op.a === c.l[0] && op.b === c.l[1]);
     for (const i of ids) {
       const pc = pieces[i], ops = T.get(i), frac = (work[i].z - lo) / span;
       if (!ops.length) return null;
-      pc.zEnd = maxZ + ops.length + (ops.length % 2 ? 1 - frac : frac) * 0.9;
-      pc.zLift = maxZ + 1 + frac * 0.9;   // 折っている前半は元の順のまま
       pc.ops = ops;
       pc.moved = true;
-      pc.kind = 'valley';
-      pc.sub = ops[0].a === M.line[0] && ops[0].b === M.line[1] ? 0 : 1;
-      const sf = pc.sub === 0 ? M : S;
-      if (sf.tag) pc.tags = pc.tags.concat([sf.tag]);
+      if (pair) {
+        pc.zEnd = maxZ + ops.length + (ops.length % 2 ? 1 - frac : frac) * 0.9;
+        pc.zLift = maxZ + 1 + frac * 0.9;   // 折っている前半は元の順のまま
+        pc.kind = 'valley';
+        pc.sub = subOf(ops[0]) === 0 ? 0 : 1;
+      } else {
+        // 動かない紙に近い側の線（最後に足した折り返し）が山なら下へ、谷なら上へ重ねる
+        const near = subs[subOf(ops[ops.length - 1])];
+        const up = (near.kind || 'valley') !== 'mountain';
+        const f2 = ops.length % 2 ? 1 - frac : frac;
+        pc.zEnd = up ? maxZ + ops.length + f2 * 0.9 : minZ - ops.length - (1 - f2) * 0.9;
+        pc.zLift = up ? maxZ + 1 + frac * 0.9 : null;
+        pc.kind = up ? 'valley' : 'mountain';
+        pc.sub = subOf(ops[0]);
+      }
+      const sf = subs[pc.sub];
+      if (sf && sf.tag) pc.tags = pc.tags.concat([sf.tag]);
     }
     // 2回折り返す紙（青）の角のうち、1回だけ折り返す紙（その下の層や緑）とつながっている角は、
     // 動きの途中も相手の紙と同じ動きをさせる（つなぎ目が離れないように）
@@ -630,7 +682,7 @@
     for (const q of js) {
       for (const [i, j] of [[q.i, q.j], [q.j, q.i]]) {
         const A = pieces[i], B = pieces[j];
-        if (!A.moved || A.ops.length < 2 || B.ops.length !== 1) continue;
+        if (!A.moved || A.ops.length < 2 || !B.moved || B.ops.length >= A.ops.length || (pair && B.ops.length !== 1)) continue;
         for (const p of q.seg) {
           const k = A.pts.findIndex((x) => nearP(x, p));
           if (k < 0) continue;
@@ -656,7 +708,7 @@
         }
       }
     }
-    const guides = [[M, 0], [S, 1]].map(([sf, k]) => sf.noGuide ? null
+    const guides = subs.map((sf, k) => sf.noGuide ? null
       : foldGuide(pieces.filter((p) => p.moved && p.sub === k), sf, kindOf2(sf), 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
   }
