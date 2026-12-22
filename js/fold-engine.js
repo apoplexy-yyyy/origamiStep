@@ -1753,6 +1753,11 @@
     const kin = collapseKin(creases, work, fixed, rise) || petalKin(creases, pieces, fixed);
     if (kin) {
       pieces.forEach((pc, i) => { pc.id = i; pc.plate = kin.plateOf ? kin.plateOf(pc) : 'S' + kin.sectorOf(G.centroid(pc.pts)); });
+      // 倒れてくる先（T）は、内側へ入った左右の紙（X）の上に重なる（同じ高さだと、左右で重なりが違ってしまう）
+      if (kin.two) {
+        for (const pc of pieces) if (/^SX/.test(pc.plate)) pc.zEnd -= (n + 1) / 2;
+        cstep.post = finish(pieces);
+      }
       cstep.kin = kin;
       // 畳み終わりが、平らに畳んだ形と合うことを確かめてから使う
       const end = collapsePose(cstep, Math.PI * (1 - 1e-5));
@@ -1908,7 +1913,7 @@
       for (const c of creases) {
         const d = G.sub(c.b, c.a), u = G.dot(G.sub(V, c.a), d) / G.dot(d, d);
         if (Math.abs(G.cross(c.d, G.sub(V, c.a))) > 1e-5 || u < -1e-5 || u > 1 + 1e-5) continue;
-        for (const e of [c.a, c.b]) if (!near(e, V) && !rs.some((r) => Math.abs(r.t - ang(G.sub(e, V))) < 1e-5)) rs.push({ t: ang(G.sub(e, V)), d: G.norm(G.sub(e, V)) });
+        for (const e of [c.a, c.b]) if (!near(e, V) && !rs.some((r) => Math.abs(r.t - ang(G.sub(e, V))) < 1e-5)) rs.push({ t: ang(G.sub(e, V)), d: G.norm(G.sub(e, V)), kind: c.kind });
       }
       return rs.sort((x, y) => x.t - y.t);
     };
@@ -1932,7 +1937,7 @@
         // 点 p が、光線 a から b へ（step の向きに）回る間にあるか
         const turn = (from, to) => { const x = (ang(to) - ang(from) + 4 * Math.PI) % (2 * Math.PI); return step === 1 ? x : (2 * Math.PI - x) % (2 * Math.PI); };
         const inside = (p, a, b) => { const x = turn(a, G.sub(p, V)); return x > 1e-9 && x < (turn(a, b) || 2 * Math.PI) - 1e-9; };
-        return { V, r, inside };
+        return { V, r, inside, mk: rays[(hi + 2 * step) % 4].kind };
       });
       if (corners.some((c) => !c)) continue;
       const axis = p3(G.norm(G.sub(H.b, H.a)));
@@ -1957,11 +1962,22 @@
       const dir = Math.sign(R3.matVec(R3.axisRot(axis, 0.1), p3(away))[2]) * up || 1;
       const reach = Math.max(...pieces.filter((pc, i) => guess[i] === 'ST').flatMap((pc) => pc.pts.map((p) => Math.abs(G.side(p, H.a, H.b)))));
       const cam = -Math.sign(G.dot(R3.matVec(R3.axisRot(axis, 0.1), [0, 0, up]), away)) || 1;
-      const sides = corners.map((c, k) => ({ V: p3(c.V), b: p3(c.r[1]), m: p3(c.r[2]), t: p3(c.r[3]), cb: G.dot(c.r[1], c.r[2]), ct: G.dot(c.r[3], c.r[2]), sigma: 1, k: H.a === corners[0].V ? k : 1 - k }));
+      const sides = corners.map((c, k) => ({ V: p3(c.V), b: p3(c.r[1]), m: p3(c.r[2]), t: p3(c.r[3]), cb: G.dot(c.r[1], c.r[2]), ct: G.dot(c.r[3], c.r[2]), mk: c.mk, sigma: 1, k: H.a === corners[0].V ? k : 1 - k }));
       const names = ['SF', 'ST', 'SX0', 'SY0', 'SX1', 'SY1'];
       const kin = { two: true, P: p3(G.lerp(H.a, H.b, 0.5)), A: p3(H.a), axis, dir, cam, up, reach, away, sides, base: 'F', top: 'T' };
       // 左右の解（sigma）の組ごとに、どの面も、どれかの板の畳み終わりの位置に合うか
-      for (const sg of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      // 解は2つある。m の折り方（山なら Y が X の奥へ、谷なら手前へ）に合う方を先に試す（左右で同じ動きになる）
+      const pref = sides.map((sd) => {
+        for (const sg of [1, -1]) {
+          sd.sigma = sg;
+          const th = 0.3 * Math.PI, t = R3.matVec(R3.axisRot(axis, dir * th), sd.t), u = petalEdge(sd, t);
+          const nX = R3.matVec(R3.frameRot(sd.b, sd.m, sd.b, u), [0, 0, 1]);
+          const y = R3.matVec(R3.frameRot(sd.t, sd.m, t, u), V3.norm(V3.add(sd.m, sd.t)));
+          if (Math.sign(V3.dot(y, nX)) === (sd.mk === 'mountain' ? -1 : 1)) return sg;
+        }
+        return 1;
+      });
+      for (const sg of [[pref[0], pref[1]], [pref[0], -pref[1]], [-pref[0], pref[1]], [-pref[0], -pref[1]]]) {
         sides.forEach((sd, i) => { sd.sigma = sg[i]; });
         const probe = { kin, pieces: [] };
         const fitsOn = (pc, name) => {
