@@ -1599,6 +1599,8 @@
       }
       if (skip.size) parts = split(skip);
     }
+    // 座標の誤差でできた、面積がほぼ 0 の細い切れはしは捨てる（ちがう折り線をまたいでつながり、畳めないと判定してしまうので）
+    parts = parts.filter((x) => Math.abs(G.area(x.f.pts)) > 1e-6);
     const work = parts.map((x) => x.f);
 
     // となりどうし（元の紙で辺を共有し、今もその辺が重なっている）と、その辺がどの折りすじの上か
