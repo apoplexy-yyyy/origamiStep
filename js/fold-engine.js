@@ -621,9 +621,27 @@
       const sf = pc.sub === 0 ? M : S;
       if (sf.tag) pc.tags = pc.tags.concat([sf.tag]);
     }
+    // 動きは2段：前半は山折りの線で回す紙だけ、後半は谷折りの線で回す紙だけを動かす。
+    // どちらの段でも、いっしょに回る紙どうしは同じ動きをするので、つながったまま離れない
+    const isS = (op) => op.a === S.line[0] && op.b === S.line[1];
+    let phased = true;
+    for (const i of ids) {
+      const pc = pieces[i], ops = pc.ops, k = ops.findIndex(isS);
+      const o1 = k < 0 ? ops : ops.slice(0, k), o2 = k < 0 ? [] : ops.slice(k);
+      if (o2.some((op) => !isS(op))) phased = false;
+      pc.ph = [o1, o2];
+    }
+    if (phased) {
+      const fr = (i) => (work[i].z - lo) / span;
+      for (const i of ids) {
+        const pc = pieces[i];
+        pc.zMid = maxZ + 1 + (pc.ph[0].length % 2 ? 1 - fr(i) : fr(i)) * 0.9;
+        pc.zLift2 = maxZ + 3 + (pc.ph[0].length % 2 ? 1 - fr(i) : fr(i)) * 0.9;
+      }
+    }
     const guides = [[M, 0], [S, 1]].map(([sf, k]) => sf.noGuide ? null
       : foldGuide(pieces.filter((p) => p.moved && p.sub === k), sf, kindOf2(sf), 'fold'));
-    return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
+    return { pieces, post: finish(pieces), guides: guides.filter(Boolean), phased };
   }
   const kindOf2 = (sf) => sf.kind || 'valley';
 
@@ -2944,6 +2962,24 @@
           face: e > 0.5 ? flipFace(pc.face) : pc.face,
           z: e > 0.5 ? 1000 - pc.zStart : 1000 + pc.zStart,
           shade: 1 - Math.abs(Math.cos(Math.PI * e)),
+        };
+      });
+    }
+    if (cstep.phased) {
+      // 2段の動き（2点の間の線2本でたたむ）：前半は1段めの折り返し、後半は2段めの折り返し
+      const view = viewOf(cstep), first = t < 0.5, u = ease(first ? t * 2 : t * 2 - 1);
+      return cstep.pieces.map((pc) => {
+        if (!pc.moved) return { pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 };
+        const [o1, o2] = pc.ph, ops = first ? o1 : o2;
+        const base = first ? pc.pts : pc.pts.map((p) => applyOps(p, o1, 1));
+        const face0 = !first && reflectCount(o1) % 2 ? flipFace(pc.face) : pc.face;
+        if (!ops.length) return { pts: base, face: face0, z: first ? pc.zStart : pc.zEnd, shade: 0 };
+        const pts = base.map((p) => { const r = opsWithLift(p, ops, u, 1); return project(r.q, r.h, view); });
+        return {
+          pts,
+          face: reflectCount(ops) % 2 && u > 0.5 ? flipFace(face0) : face0,
+          z: u <= 0.5 ? (first ? pc.zLift : pc.zLift2) : (first ? pc.zMid : pc.zEnd),
+          shade: 1 - Math.abs(Math.cos(Math.PI * u)),
         };
       });
     }
