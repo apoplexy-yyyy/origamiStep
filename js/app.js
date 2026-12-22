@@ -578,6 +578,57 @@
     b.addEventListener('click', () => { if (!held) fn(); held = false; });
   }
 
+  // 今の図（#stage）を PNG にして、クリップボードへコピーする（投稿エディタのプレビュー）
+  function stageBlob() {
+    const svg = $('#stage'), vb = svg.viewBox.baseVal, size = 1200;
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('width', size);
+    clone.setAttribute('height', Math.round(size * (vb && vb.width ? vb.height / vb.width : 1)));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = +clone.getAttribute('width');
+        cv.height = +clone.getAttribute('height');
+        const ctx = cv.getContext('2d');
+        // 背景は図の台と同じ色で塗る（透明のままだと、貼り付け先によっては黒くなる）
+        const bg = getComputedStyle(svg.closest('.stage-wrap') || svg).backgroundColor;
+        ctx.fillStyle = !bg || /rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? '#efe7d8' : bg;
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        cv.toBlob((b) => (b ? resolve(b) : reject(new Error('png'))), 'image/png');
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('svg')); };
+      img.src = url;
+    });
+  }
+  async function copyStageImage(btn) {
+    const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+    const say = (t) => { btn.textContent = t; clearTimeout(btn.sayTimer); btn.sayTimer = setTimeout(() => { btn.textContent = label; }, 1800); };
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) throw new Error('clipboard');
+      // Safari では、クリックのその場で write を呼ぶ必要があるので、画像は Promise のまま渡す
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': stageBlob() })]);
+      say('✓ コピーしました');
+    } catch (err) {
+      // コピーが許されないブラウザでは、画像を保存する
+      try {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await stageBlob());
+        a.download = 'origami-step.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        say('コピーできないため、画像を保存しました');
+      } catch (e2) {
+        say('コピーできませんでした');
+      }
+    }
+  }
+
   // 手順ビューア（#stage とボタン類）を使えるようにする。作品ページのほか、投稿エディタのプレビューや管理ページでも使う
   let viewerReady = false;
   function setupViewer() {
@@ -594,6 +645,7 @@
     holdable($('#btn-frame-next'), () => stepFrame(1));
     document.querySelectorAll('[name=repeat]').forEach((r) => r.addEventListener('change', (e) => setRepeat(e.target.value)));
     $('#btn-again').addEventListener('click', () => { restart(); setAuto(true); });
+    if ($('#btn-copy-img')) $('#btn-copy-img').addEventListener('click', (e) => copyStageImage(e.currentTarget));
     app.speed = loadSpeed();
     document.querySelectorAll('[name=speed]').forEach((r) => {
       r.checked = r.value === app.speed;

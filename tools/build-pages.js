@@ -874,7 +874,8 @@ page({
 
       <h2>3. アニメーションで確かめる</h2>
       <p><button id="ed-preview" class="btn primary">プレビューを再生する</button> <span id="ed-preview-msg" class="ed-err"></span></p>
-${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" class="viewer" hidden>')}
+${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" class="viewer" hidden>')
+  .replace('          <div class="speed repeat"', '          <div class="controls sub">\n            <button id="btn-copy-img" class="btn ghost" title="今の図を画像（PNG）にして、クリップボードにコピーします">⧉ 画像をコピー</button>\n          </div>\n          <div class="speed repeat"')}
 
       <h2>4. 投稿する</h2>
       <div class="article ed-rules">
