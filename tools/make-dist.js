@@ -20,10 +20,11 @@ const copy = (rel) => {
 };
 for (const f of pages) copy(f);
 copy('ads.txt');
+copy('sitemap.xml');
 copy('icon.svg');
 copy('_headers');
 copy('.well-known/appmikke-verification.txt');  // アプリみっけ！の所有確認
 fs.cpSync(path.join(root, 'css'), path.join(dist, 'css'), { recursive: true });
 for (const s of scripts) copy(`js/${s}.js`);
 
-console.log(`dist/ に ${pages.length} ページ、${scripts.length} 個のスクリプト、css/、ads.txt、icon.svg、_headers をまとめました`);
+console.log(`dist/ に ${pages.length} ページ、${scripts.length} 個のスクリプト、css/、ads.txt、sitemap.xml、icon.svg、_headers をまとめました`);

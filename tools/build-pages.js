@@ -592,6 +592,9 @@ const GA_HEAD = `
     gtag('config', 'G-MVDMVGFL79');
   </script>`;
 
+// サイトマップ（sitemap.xml）に載せる URL。管理ページ（noindex）は載せない
+const SITEMAP = [];
+
 function page({ file, title, desc, active, body, model, scripts, noindex, ads }) {
   const html = `<!DOCTYPE html>
 <html lang="ja">
@@ -626,6 +629,7 @@ ${ads ? AD_FIXED : scriptTags(scripts || [])}
 `;
   fs.writeFileSync(path.join(root, file), html);
   WRITTEN.push(file);
+  if (!noindex) SITEMAP.push(pageUrl(file));
   console.log('wrote', file);
 }
 
@@ -1042,5 +1046,12 @@ page({
       <p class="note">制定：${YEAR}年12月</p>
     </section>`,
 });
+
+fs.writeFileSync(path.join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${SITEMAP.map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}
+</urlset>
+`);
+console.log('wrote', 'sitemap.xml');
 
 module.exports = { pages: WRITTEN, scripts: Array.from(new Set(APP_SCRIPTS.concat(EDITOR_SCRIPTS, ADMIN_SCRIPTS))) };
