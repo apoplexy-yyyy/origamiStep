@@ -1739,8 +1739,30 @@
     } catch (err) { return null; }
     if (r.apart || r.type !== 'together') return null;
     // 重なりの順は、動きの途中も、できあがりの順（袋ごとに開く）で決める
+    // 開いた先（T3）へ移る紙は、2回折り返すかわりに、台に平らについたまま角のまわりを回る（写真のように、下にくっついて開く）
+    const spin = r.pieces.map((pc, i) => {
+      const o = [0, 0], ex = [1, 0], ey = [0, 1];
+      const to = (q) => aff(r.post[i].m || ID, affInv(pc.m || ID, q));
+      const q0 = to(o), a = G.sub(to(ex), q0), b = G.sub(to(ey), q0);
+      if (a[0] * b[1] - a[1] * b[0] < 0) return null;
+      const ang = Math.atan2(a[1], a[0]);
+      if (Math.abs(ang) < 1e-6) return null;
+      // 回転の中心 c：c = q0 + L c  →  (I - L) c = q0
+      const m00 = 1 - a[0], m01 = -b[0], m10 = -a[1], m11 = 1 - b[1], det = m00 * m11 - m01 * m10;
+      const c = [(q0[0] * m11 - m01 * q0[1]) / det, (m00 * q0[1] - m10 * q0[0]) / det];
+      return { ang, c };
+    });
     const pose0 = r.poseAt;
-    r.poseAt = (t) => pose0(t).map((it) => Object.assign(it, { at: it.pc.zEnd, with: 'sq' + it.id }));
+    r.poseAt = (t) => pose0(t).map((it, i) => {
+      const sp = spin[i];
+      if (sp) {
+        const th = sp.ang * ease(Math.max(0, Math.min(1, t))), co = Math.cos(th), si = Math.sin(th);
+        const R = [[co, -si, 0], [si, co, 0], [0, 0, 1]];
+        const T = { R, d: [sp.c[0] - (co * sp.c[0] - si * sp.c[1]), sp.c[1] - (si * sp.c[0] + co * sp.c[1]), 0] };
+        Object.assign(it, { T, R, p3: it.pc.pts.map((p) => mv3(T, p)) });
+      }
+      return Object.assign(it, { at: t < 0.5 ? it.pc.zStart : it.pc.zEnd, with: 'sq' + it.id });
+    });
     r.squashPull = true;
     // 矢印：三角から、開いて広がる先へ（折り線は、外へ倒す線だけ）
     r.guides = sps.map((sp) => ({ type: 'line', seg: sp.L2, kind: 'valley', mode: 'fold', arrow: [G.lerp(sp.at, sp.to, 0.05), G.lerp(sp.at, sp.to, 0.95)] }));
