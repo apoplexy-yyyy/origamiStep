@@ -1768,7 +1768,8 @@
         const pts = r.pieces[i].pts, far = pts.reduce((k, p, n) => (G.len(G.sub(p, sp.c)) > G.len(G.sub(pts[k], sp.c)) ? n : k), 0);
         const tip = q.seg[1 - e];
         if (G.len(G.sub(pts[far], tip)) < 1e-6) continue;
-        return { o, piv: q.seg[e], tip, far: pts[far] };
+        const xo = r.pieces[o].pts.find((p) => q.seg.every((s_) => G.len(G.sub(s_, p)) > 1e-6));
+        return { o, piv: q.seg[e], tip, far: pts[far], xo };
       }
       return null;
     });
@@ -1836,6 +1837,23 @@
           k++;
         }
       }
+      // 立ち上がる紙のもう1つの角・その先・すべる角を結ぶ三角も、動きの途中だけ現れる紙（折り始めと折り終わりでは線につぶれる）
+      const done = new Set();
+      hinge.forEach((h, i) => {
+        if (!h || !h.xo) return;
+        const X = pose[h.o], Y = pose[i];
+        const c = mv3(X.T, h.xo), a = mv3(X.T, h.tip), f = mv3(Y.T, h.far);
+        const key = [c, a, f].map((p) => p.map((v) => Math.round(v * 1e4) + 0).join(',')).join('|');
+        if (done.has(key)) return;
+        done.add(key);
+        if (V3.len(V3.cross(V3.sub(a, c), V3.sub(f, c))) < 1e-7) return;
+        // 袋の内側の面なので、白い面（うら）を見せる。かげは面の傾きから付ける
+        const nz = Math.abs(V3.norm(V3.cross(V3.sub(a, c), V3.sub(f, c)))[2]);
+        const tilt = Math.acos(Math.min(1, nz)), R = [[1, 0, 0], [0, Math.cos(tilt), -Math.sin(tilt)], [0, Math.sin(tilt), Math.cos(tilt)]];
+        const pc = { id: base + k, pts: [c, a, f].map((p) => [p[0], p[1]]), face: 'back', tags: [], zStart: Y.pc.zStart, zEnd: Y.pc.zEnd, moved: true, plate: 'seam' + k };
+        pose.push({ id: base + k, pc, R, T: Y.T, p3: [c, a, f], at: Math.min(X.at, Y.at) - 0.5, with: 'seam' + k });
+        k++;
+      });
       return pose;
     };
     r.squashPull = true;
