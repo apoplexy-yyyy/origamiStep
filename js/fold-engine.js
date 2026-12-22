@@ -1763,6 +1763,41 @@
       }
       return Object.assign(it, { at: t < 0.5 ? it.pc.zStart : it.pc.zEnd, with: 'sq' + it.id });
     });
+    // 平らに回る紙と、立ち上がる紙のつなぎ目は、動きの途中で離れる。本当はそこで紙が曲がってつながっているので、
+    // 離れた折りすじのあいだを紙（つなぎの面）で埋める
+    const seams = joints(r.pieces.map((pc) => ({ pts: pc.pts, face: pc.face, z: pc.zStart, m: pc.m, tags: pc.tags })))
+      .filter((q) => spin[q.i] || spin[q.j]);
+    const pose1 = r.poseAt, base = r.pieces.length;
+    r.poseAt = (t) => {
+      const pose = pose1(t);
+      let k = 0;
+      for (const q of seams) {
+        const A = pose[q.i], B = pose[q.j];
+        const a = q.seg.map((p) => mv3(A.T, p)), b = q.seg.map((p) => mv3(B.T, p));
+        const gap = Math.max(...a.map((p, e) => O.Rigid.V.len(O.Rigid.V.sub(p, b[e]))));
+        if (gap < 1e-4) continue;
+        const own = spin[q.i] ? A : B;   // 色と向きは、平らに回る紙（曲がっていく紙）にそろえる
+        let tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]];
+        // 立ち上がる紙のふちから、平らに回る紙の遠い角までは、紙が曲がって面になっている（その面と、角の付け根のすき間も埋める）
+        if (spin[q.i] !== spin[q.j]) {
+          const [X, Y, ax, ay] = spin[q.i] ? [B, A, b, a] : [A, B, a, b];
+          const third = (it) => it.pc.pts.findIndex((p) => q.seg.every((s) => G.len(G.sub(s, p)) > 1e-6));
+          const fixed = ax.findIndex((p, e) => O.Rigid.V.len(O.Rigid.V.sub(p, ay[e])) < 1e-6);
+          const kx = third(X), ky = third(Y);
+          if (fixed >= 0 && kx >= 0 && ky >= 0) {
+            const tip = ax[1 - fixed], yTip = ay[1 - fixed];
+            tris.push([ax[fixed], tip, Y.p3[ky]], [X.p3[kx], tip, yTip]);
+          }
+        }
+        tris = tris.filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
+        for (const p3 of tris) {
+          const pc = { id: base + k, pts: p3.map((p) => [p[0], p[1]]), face: own.pc.face, tags: [], zStart: own.pc.zStart, zEnd: own.pc.zEnd, moved: true, plate: 'seam' + k };
+          pose.push({ id: base + k, pc, R: own.R, T: own.T, p3, at: (A.at + B.at) / 2, with: 'seam' + k });
+          k++;
+        }
+      }
+      return pose;
+    };
     r.squashPull = true;
     // 矢印：三角から、開いて広がる先へ（折り線は、外へ倒す線だけ）
     r.guides = sps.map((sp) => ({ type: 'line', seg: sp.L2, kind: 'valley', mode: 'fold', arrow: [G.lerp(sp.at, sp.to, 0.05), G.lerp(sp.at, sp.to, 0.95)] }));
