@@ -269,6 +269,13 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ef.check { flex-direction: row; align-items: center; font-weight: 400; }
 .ef.geom { padding: 8px 10px; border: 1px dashed #cfc3ad; border-radius: 10px; background: #fffdf8; }
 .ef.geom.on { border: 2px solid #7c3aed; background: #f6f0ff; }
+/* 未指定の項目は背景を濃くして目立たせる */
+.ef.geom.empty { background: #f1e3c6; border-color: #c9a96a; }
+.ef.geom.empty .val { color: #8a5a00; font-weight: 700; }
+.ef.empty > input, .ef.empty > textarea, .ef.empty > select { background: #f6ead2; }
+/* マウスを乗せている項目 */
+.ef.geom.hl { outline: 2px solid #1d4ed8; outline-offset: 1px; }
+.ef-item.hl { border-left-color: #1d4ed8; }
 .ef .val { font-family: ui-monospace, Consolas, monospace; font-weight: 400; font-size: 13px; color: #5b5248; }
 .ef-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .ef-btns button, .ef-item-head button, .ef-mirror button, .ef-add, .ed-form > details button, .ed-row button {

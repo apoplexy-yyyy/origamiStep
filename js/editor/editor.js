@@ -299,7 +299,7 @@
 
   // ---- 図（クリックで点・線を指定）-------------------------------------------
   let renderer = null;
-  let snaps = [], segs = [], hover = null;
+  let snaps = [], segs = [], hover = null, hl = null;   // hl：マウスを乗せている項目のパス（その点・線を目立たせる）
   let gridDiv = 4, grid = { lines: [], pts: [] };   // グリッド：紙の辺を gridDiv 等分した点を、たてよこに延長したもの（0 = なし）
   function contains(poly, p) {
     let s = 0;
@@ -477,13 +477,18 @@
       walkGeom(step, ['model', 'steps', sel], (kind, v, path, label, seg) => {
         if (path[path.length - 1] === 'side' && !(active && samePath(active.path, path))) return;   // 中割りの足の側は、線から決まるので出さない
         const on = active && samePath(active.path, path);
-        const col = on ? '#7c3aed' : '#0f766e';
+        const lit = !on && hl && underPath(path, hl);          // マウスを乗せている項目の点・線
+        const dim = !on && hl && !lit;
+        const col = on ? '#7c3aed' : lit ? '#1d4ed8' : '#0f766e';
+        const op = dim ? 0.18 : lit ? 0.95 : 0.5;
         if (kind === 'line') {
           const [a, b] = v, d = G.norm(G.sub(b, a)), L = seg ? 0 : vb.w * 2;
-          out.push(`<line x1="${a[0] - d[0] * L}" y1="${a[1] - d[1] * L}" x2="${b[0] + d[0] * L}" y2="${b[1] + d[1] * L}" stroke="${col}" stroke-width="${on ? 3 : 1.6}" opacity="0.5" vector-effect="non-scaling-stroke"/>`);
+          if (lit) out.push(`<line x1="${a[0] - d[0] * L}" y1="${a[1] - d[1] * L}" x2="${b[0] + d[0] * L}" y2="${b[1] + d[1] * L}" stroke="#fff" stroke-width="7" opacity="0.8" vector-effect="non-scaling-stroke"/>`);
+          out.push(`<line x1="${a[0] - d[0] * L}" y1="${a[1] - d[1] * L}" x2="${b[0] + d[0] * L}" y2="${b[1] + d[1] * L}" stroke="${col}" stroke-width="${on ? 3 : lit ? 3.5 : 1.6}" opacity="${op}" vector-effect="non-scaling-stroke"/>`);
+          if (lit) for (const q of [a, b]) out.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${u * 1.1}" fill="${col}" vector-effect="non-scaling-stroke"/>`);
         } else {
-          out.push(`<circle cx="${v[0]}" cy="${v[1]}" r="${u * 1.4}" fill="#fff" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
-          out.push(`<text x="${v[0] + u * 2}" y="${v[1] - u * 1.6}" font-size="${u * 3.2}" fill="${col}" font-weight="700">${esc(label)}</text>`);
+          out.push(`<circle cx="${v[0]}" cy="${v[1]}" r="${u * (lit ? 2 : 1.4)}" fill="${lit ? col : '#fff'}" stroke="${col}" stroke-width="${lit ? 3 : 2}" opacity="${dim ? 0.3 : 1}" vector-effect="non-scaling-stroke"/>`);
+          out.push(`<text x="${v[0] + u * 2}" y="${v[1] - u * 1.6}" font-size="${u * 3.2}" fill="${col}" font-weight="700" opacity="${dim ? 0.3 : 1}">${esc(label)}</text>`);
         }
       });
     }
@@ -667,18 +672,18 @@
     const hint = f.hint ? `<small>${esc(f.hint)}</small>` : '';
     switch (f.t) {
       case 'text':
-        return `<label class="ef">${lab}<textarea data-path="${P(p)}" rows="2" maxlength="300">${esc(v)}</textarea>${hint}</label>`;
+        return `<label class="ef${v ? '' : ' empty'}">${lab}<textarea data-path="${P(p)}" rows="2" maxlength="300">${esc(v)}</textarea>${hint}</label>`;
       case 'tagname':
-        return `<label class="ef">${lab}<input type="text" data-path="${P(p)}" data-commit="1" value="${esc(v)}" maxlength="20">${hint}</label>`;
+        return `<label class="ef${v ? '' : ' empty'}">${lab}<input type="text" data-path="${P(p)}" data-commit="1" value="${esc(v)}" maxlength="20">${hint}</label>`;
       case 'bool':
         return `<label class="ef check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
       case 'select':
         return `<label class="ef">${lab}<select data-path="${P(p)}" data-kind="${f.num ? 'num' : 'str'}">${f.opts.map(([val, t]) => `<option value="${val}" ${String(v) === String(val) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
       case 'point':
-        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v) : '未指定'}</span>
+        return `<div class="ef geom${on ? ' on' : ''}${v ? '' : ' empty'}" data-hl="${P(p)}">${lab}<span class="val">${v ? fmtPt(v) : '未指定'}</span>
           <span class="ef-btns"><button data-act="pick" data-mode="point" data-path="${P(p)}">${on ? '指定中…' : '図で指定'}</button>${v && !f.req ? `<button data-act="clear" data-path="${P(p)}">消す</button>` : ''}</span>${hint}</div>`;
       case 'line':
-        return `<div class="ef geom${on ? ' on' : ''}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) + (f.span && obj.span ? ' の間' : '') : '未指定'}</span>
+        return `<div class="ef geom${on ? ' on' : ''}${v ? '' : ' empty'}" data-hl="${P(p)}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) + (f.span && obj.span ? ' の間' : '') : '未指定'}</span>
           <span class="ef-btns">
             <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">${f.segment ? '両はしの点を指定' : '2点を通る線'}</button>${f.segment ? '' : `${f.span ? `
             <button data-act="pick" data-mode="span" data-path="${P(p)}" class="${on && active.mode === 'span' ? 'cur' : ''}">2点の間の線</button>` : ''}
@@ -697,20 +702,20 @@
       case 'tag1': {
         // 名前を1つ選ぶ（重ねる位置の基準など）
         const all = Array.from(new Set(knownTags(stepIndex).concat(v ? [v] : [])));
-        return `<label class="ef">${lab}<select data-path="${P(p)}" data-kind="str"><option value="">（指定なし）</option>${all.map((t) => `<option value="${esc(t)}" ${v === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${all.length ? hint : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>'}</label>`;
+        return `<label class="ef${v ? '' : ' empty'}">${lab}<select data-path="${P(p)}" data-kind="str"><option value="">（指定なし）</option>${all.map((t) => `<option value="${esc(t)}" ${v === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${all.length ? hint : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>'}</label>`;
       }
       case 'pick': return pickHtml(f, obj, p, lab);
       case 'together': return togetherHtml(obj, p);
       case 'list': {
         const items = v || [];
-        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item">
+        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${items.map((it, i) => `<div class="ef-item" data-hl="${P(p.concat(i))}">
           <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
           ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}${f.k === 'folds' ? mirrorHtml(p.concat(i)) : ''}</div>`).join('')}
           ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' || f.k === 'creases' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
       }
       case 'parts': {
         const parts = v || [];
-        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${parts.map((pt, i) => `<div class="ef-item">
+        return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${parts.map((pt, i) => `<div class="ef-item" data-hl="${P(p.concat(i))}">
           <div class="ef-item-head">動き ${i + 1}
             <select data-act="parttype" data-path="${P(p.concat(i))}">${Object.keys(TYPES).filter((t) => t !== 'sequence' && t !== 'decorate').map((t) => `<option value="${t}" ${pt.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select>
             ${parts.length > 1 ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
@@ -725,7 +730,7 @@
           const body = mk.type === 'dot'
             ? ptF('at', '位置') + fieldHtml({ k: 'r', t: 'select', label: '大きさ', num: true, opts: [[0.012, '小'], [0.02, '中'], [0.03, '大']] }, mk, mp, stepIndex)
             : ptF('from', 'はじめ') + ptF('to', 'おわり') + fieldHtml({ k: 'width', t: 'select', label: '太さ', num: true, opts: [[1.5, '細い'], [2.5, 'ふつう'], [4, '太い']] }, mk, mp, stepIndex);
-          return `<div class="ef-item"><div class="ef-item-head">${mk.type === 'dot' ? '点（目・鼻など）' : '線（口・ひげなど）'} ${i + 1}<button data-act="rm" data-path="${P(mp)}">削除</button></div>
+          return `<div class="ef-item" data-hl="${P(mp)}"><div class="ef-item-head">${mk.type === 'dot' ? '点（目・鼻など）' : '線（口・ひげなど）'} ${i + 1}<button data-act="rm" data-path="${P(mp)}">削除</button></div>
             ${body}${fieldHtml({ k: 'color', t: 'select', label: '色', opts: [['#2b2b2b', '黒'], ['#c2410c', '赤茶'], ['#ffffff', '白']] }, mk, mp, stepIndex)}</div>`;
         }).join('')}
           <button class="ef-add" data-act="add" data-path="${P(p)}" data-new="dot">＋ 点を追加</button>
@@ -1311,6 +1316,19 @@
     form.addEventListener('input', onFormInput);
     form.addEventListener('change', onFormChange);
     form.addEventListener('click', onClick);
+    // 項目にマウスを乗せると、その点・線を図で目立たせる（いちばん内側の項目）
+    form.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-hl]');
+      const p = el ? JSON.parse(el.dataset.hl) : null;
+      if (samePath(p, hl) || (!p && !hl)) return;
+      for (const x of form.querySelectorAll('.hl')) x.classList.remove('hl');
+      if (el) el.classList.add('hl');
+      hl = p; drawOverlay();
+    });
+    form.addEventListener('mouseleave', () => {
+      for (const x of form.querySelectorAll('.hl')) x.classList.remove('hl');
+      if (hl) { hl = null; drawOverlay(); }
+    });
     $('#ed-steps').addEventListener('click', onClick);
     const over = $('#ed-over');
     over.addEventListener('pointermove', onCanvasMove);
