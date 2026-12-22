@@ -22,6 +22,7 @@ for (const f of pages) copy(f);
 copy('ads.txt');
 copy('icon.svg');
 copy('_headers');
+copy('.well-known/appmikke-verification.txt');  // アプリみっけ！の所有確認
 fs.cpSync(path.join(root, 'css'), path.join(dist, 'css'), { recursive: true });
 for (const s of scripts) copy(`js/${s}.js`);
 
