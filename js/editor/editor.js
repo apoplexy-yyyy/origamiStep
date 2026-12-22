@@ -29,6 +29,13 @@
     { k: 'tag', t: 'tagname', label: 'この部分の名前（任意）', hint: '名前を付けておくと、あとの手順で「この部分だけ」を選べます' },
     { k: 'only', t: 'tags', label: '名前で選ぶ：この部分だけ動かす', adv: true },
     { k: 'except', t: 'tags', label: '名前で選ぶ：この部分は動かさない', adv: true },
+    { k: 'clip', t: 'list', label: '動かす範囲を線で区切る（任意）', itemLabel: '区切り線', adv: true,
+      item: [
+        { k: 'line', t: 'line', label: '区切り線', req: true, hint: 'この線の向こう側の紙は、折り線の動く側にあっても動かしません' },
+        { k: 'keep', t: 'point', label: '動かす側の点', req: true, hint: '区切り線のどちら側を動かすか。動かす紙の上をクリック' },
+      ] },
+    { k: 'zAbove', t: 'tag1', label: '折ったあと、この部分のすぐ上に重ねる', hint: '中割りのように、2枚のあいだへ差しこむときに使います', adv: true },
+    { k: 'zBelow', t: 'tag1', label: '折ったあと、この部分のすぐ下に重ねる', adv: true },
   ];
   const CREASE_ITEM = [
     { k: 'line', t: 'line', span: true, label: '折りすじの線', req: true },
@@ -198,6 +205,8 @@
     else o[path[path.length - 1]] = v;
   }
   const samePath = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+  // a が b そのものか、b の下の項目（区切り線の点など）か
+  const underPath = (a, b) => !!a && !!b && a.length >= b.length && samePath(a.slice(0, b.length), b);
 
   // 空の項目を取り除いて、エンジンに渡せる形にする
   function clean(v) {
@@ -685,6 +694,11 @@
           : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>';
         return `<div class="ef">${lab}<div class="tags">${body}</div>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
       }
+      case 'tag1': {
+        // 名前を1つ選ぶ（重ねる位置の基準など）
+        const all = Array.from(new Set(knownTags(stepIndex).concat(v ? [v] : [])));
+        return `<label class="ef">${lab}<select data-path="${P(p)}" data-kind="str"><option value="">（指定なし）</option>${all.map((t) => `<option value="${esc(t)}" ${v === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${all.length ? hint : '<small>前の手順で「部分の名前」を付けると、ここで選べます。</small>'}</label>`;
+      }
       case 'pick': return pickHtml(f, obj, p, lab);
       case 'together': return togetherHtml(obj, p);
       case 'list': {
@@ -723,7 +737,7 @@
   function fieldsHtml(fields, obj, path, stepIndex) {
     const basic = fields.filter((f) => !f.adv), adv = fields.filter((f) => f.adv);
     return basic.map((f) => fieldHtml(f, obj, path, stepIndex)).join('') +
-      (adv.length ? `<details class="ef-adv"${adv.some((f) => (f.t === 'tags' && obj[f.k] && obj[f.k].length) || (active && samePath(active.path, path.concat(f.k)))) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
+      (adv.length ? `<details class="ef-adv"${adv.some((f) => ((f.t === 'tags' || f.t === 'list') && obj[f.k] && obj[f.k].length) || (f.t === 'tag1' && obj[f.k]) || (active && underPath(active.path, path.concat(f.k)))) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
   }
 
   // 重なった層を、折る側でくっついているまとまりに分ける（折り線がまだなら1枚ずつ）
