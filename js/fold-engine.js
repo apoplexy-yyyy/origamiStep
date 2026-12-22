@@ -1752,21 +1752,61 @@
       const c = [(q0[0] * m11 - m01 * q0[1]) / det, (m00 * q0[1] - m10 * q0[0]) / det];
       return { ang, c };
     });
-    const pose0 = r.poseAt;
-    r.poseAt = (t) => pose0(t).map((it, i) => {
-      const sp = spin[i];
-      if (sp) {
-        const th = sp.ang * ease(Math.max(0, Math.min(1, t))), co = Math.cos(th), si = Math.sin(th);
-        const R = [[co, -si, 0], [si, co, 0], [0, 0, 1]];
-        const T = { R, d: [sp.c[0] - (co * sp.c[0] - si * sp.c[1]), sp.c[1] - (si * sp.c[0] + co * sp.c[1]), 0] };
-        Object.assign(it, { T, R, p3: it.pc.pts.map((p) => mv3(T, p)) });
-      }
-      return Object.assign(it, { at: t < 0.5 ? it.pc.zStart : it.pc.zEnd, with: 'sq' + it.id });
-    });
-    // 平らに回る紙と、立ち上がる紙のつなぎ目は、動きの途中で離れる。本当はそこで紙が曲がってつながっているので、
-    // 離れた折りすじのあいだを紙（つなぎの面）で埋める
+    // 平らに回る紙と、立ち上がる紙のつなぎ目（折りすじ）
     const seams = joints(r.pieces.map((pc) => ({ pts: pc.pts, face: pc.face, z: pc.zStart, m: pc.m, tags: pc.tags })))
       .filter((q) => spin[q.i] || spin[q.j]);
+    // 回る紙が、立ち上がる紙と、回る中心（角）を通る折りすじでつながっていれば、その折りすじでつながったまま動かす：
+    // 角は止まったまま、折りすじの先は立ち上がる紙といっしょに持ち上がり、残りの角は台の上をすべる（紙の形は変わらない）
+    const V3 = O.Rigid.V;
+    const hinge = spin.map((sp, i) => {
+      if (!sp) return null;
+      for (const q of seams) {
+        const o = q.i === i ? q.j : q.j === i ? q.i : -1;
+        if (o < 0 || spin[o] || !r.pieces[o].moved) continue;
+        const e = q.seg.findIndex((p) => G.len(G.sub(p, sp.c)) < 1e-6);
+        if (e < 0) continue;
+        const pts = r.pieces[i].pts, far = pts.reduce((k, p, n) => (G.len(G.sub(p, sp.c)) > G.len(G.sub(pts[k], sp.c)) ? n : k), 0);
+        const tip = q.seg[1 - e];
+        if (G.len(G.sub(pts[far], tip)) < 1e-6) continue;
+        return { o, piv: q.seg[e], tip, far: pts[far] };
+      }
+      return null;
+    });
+    const frameOf = (a, b, c) => {
+      const e1 = V3.norm(V3.sub(b, a)), w = V3.sub(c, a), e2 = V3.norm(V3.sub(w, V3.mul(e1, V3.dot(w, e1))));
+      return [e1, e2, V3.cross(e1, e2)];
+    };
+    const pose0 = r.poseAt;
+    r.poseAt = (t) => {
+      const pose = pose0(t).map((it, i) => {
+        const sp = spin[i];
+        if (sp) {
+          const th = sp.ang * ease(Math.max(0, Math.min(1, t))), co = Math.cos(th), si = Math.sin(th);
+          const R = [[co, -si, 0], [si, co, 0], [0, 0, 1]];
+          const T = { R, d: [sp.c[0] - (co * sp.c[0] - si * sp.c[1]), sp.c[1] - (si * sp.c[0] + co * sp.c[1]), 0] };
+          Object.assign(it, { T, R, p3: it.pc.pts.map((p) => mv3(T, p)) });
+        }
+        return Object.assign(it, { at: t < 0.5 ? it.pc.zStart : it.pc.zEnd, with: 'sq' + it.id });
+      });
+      pose.forEach((it, i) => {
+        const h = hinge[i];
+        if (!h) return;
+        const P = [h.piv[0], h.piv[1], 0], A = mv3(pose[h.o].T, h.tip), C = mv3(it.T, h.far);
+        // 紙は少したわむ：もとの三角 (piv, tip, far) を、(P, A, C) へ移す1次の写像で、紙の各点を動かす
+        const e1 = G.sub(h.tip, h.piv), e2 = G.sub(h.far, h.piv), det = e1[0] * e2[1] - e1[1] * e2[0];
+        const f1 = V3.sub(A, P), f2 = V3.sub(C, P);
+        // 紙の点 p = piv + a e1 + b e2  →  P + a f1 + b f2
+        const inv = [[e2[1] / det, -e2[0] / det], [-e1[1] / det, e1[0] / det]];
+        const M = [0, 1, 2].map((k) => [f1[k] * inv[0][0] + f2[k] * inv[1][0], f1[k] * inv[0][1] + f2[k] * inv[1][1], k === 2 ? 1 : 0]);
+        const T = { R: M, d: V3.sub(P, O.Rigid.matVec(M, [h.piv[0], h.piv[1], 0])) };
+        // 面の向き（表裏・かげ）は、もとの三角から今の三角への回転で決める
+        const F0 = frameOf(P, [h.tip[0], h.tip[1], 0], [h.far[0], h.far[1], 0]), F1 = frameOf(P, A, C);
+        const R = [0, 1, 2].map((r_) => [0, 1, 2].map((c_) => F1.reduce((s_, f, k) => s_ + f[r_] * F0[k][c_], 0)));
+        Object.assign(it, { T, R, p3: it.pc.pts.map((p) => mv3(T, p)) });
+      });
+      return pose;
+    };
+    // それでも離れるつなぎ目は、本当はそこで紙が曲がってつながっているので、離れた折りすじのあいだを紙（つなぎの面）で埋める
     const pose1 = r.poseAt, base = r.pieces.length;
     r.poseAt = (t) => {
       const pose = pose1(t);
