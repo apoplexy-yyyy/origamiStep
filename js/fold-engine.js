@@ -1538,7 +1538,69 @@
     return out;
   }
 
+  // 紙の中の点に、折りすじが奇数本（3本など）しか集まっていないと、平らに畳めない。
+  // 実際の紙では、足りない1本は折りながら自然にできるので、その線を足してから畳む。
+  // 足す線の向きは、まわりの角を1つおきに足すと 180° になる向き（候補はふつう3つ）。
+  // 線は、その点から紙のふちまで引く。山・谷は、山と谷の本数の差が2になるほう。
+  // 候補の組み合わせを、短い線から順に試し、畳めた最初のものを使う。足した線も、図に折りすじとして出す
   function compileCollapse(facets, step) {
+    const given = (step.creases || []).filter((c) => c.line);
+    const covered = (p) => facets.some((f) => contains(f.pts, p));
+    const inside = (p) => Array.from({ length: 16 }, (_, k) => k * Math.PI / 8).every((t) => covered([p[0] + 1e-4 * Math.cos(t), p[1] + 1e-4 * Math.sin(t)]));
+    const nearP = (p, q) => G.len(G.sub(p, q)) < 1e-6;
+    const verts = [];
+    for (const c of given) for (const p of c.line) if (!verts.some((q) => nearP(p, q))) verts.push(p);
+    const ang = (v) => (Math.atan2(v[1], v[0]) + 2 * Math.PI) % (2 * Math.PI);
+    const choices = [];
+    for (const V of verts) {
+      if (!inside(V)) continue;
+      const rays = [];
+      for (const c of given) {
+        const [a, b] = c.line, d = G.sub(b, a), L = G.len(d);
+        const u = G.dot(G.sub(V, a), d) / (L * L), off = Math.abs(G.cross(G.mul(d, 1 / L), G.sub(V, a)));
+        if (off > 1e-6 || u < -1e-6 || u > 1 + 1e-6) continue;
+        if (u > 1e-6) rays.push({ t: ang(G.sub(a, V)), kind: c.kind || 'valley' });
+        if (u < 1 - 1e-6) rays.push({ t: ang(G.sub(b, V)), kind: c.kind || 'valley' });
+      }
+      if (rays.length % 2 === 0) continue;
+      rays.sort((x, y) => x.t - y.t);
+      const n = rays.length, sec = rays.map((r, i) => ((rays[(i + 1) % n].t - r.t) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI);
+      const m = rays.filter((r) => r.kind === 'mountain').length, kind = Math.abs(m + 1 - (n - m)) === 2 ? 'mountain' : 'valley';
+      const opts = [];
+      for (let k = 0; k < n; k++) {
+        // 区間 k を x と sec[k]−x に分けたときの、1つおきの角の和（x について1次）
+        const alt = (x) => { const s2 = sec.slice(0, k).concat([x, sec[k] - x], sec.slice(k + 1)); return s2.filter((_, i) => i % 2 === 0).reduce((p, q) => p + q, 0); };
+        const f0 = alt(0), f1 = alt(sec[k]);
+        if (Math.abs(f1 - f0) < 1e-12) continue;
+        const x = (Math.PI - f0) / (f1 - f0) * sec[k];
+        if (x < 1e-3 || x > sec[k] - 1e-3) continue;
+        const t = rays[k].t + x, d = [Math.cos(t), Math.sin(t)];
+        // 紙のふちまで延ばす
+        let lo = 0, hi = 1e-3;
+        while (hi < 3 && covered(G.add(V, G.mul(d, hi)))) { lo = hi; hi += 2e-3; }
+        for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (covered(G.add(V, G.mul(d, mid)))) lo = mid; else hi = mid; }
+        if (lo < 1e-3) continue;
+        opts.push({ line: [V, G.add(V, G.mul(d, lo))], kind, auto: true });
+      }
+      // 短い線から試す（自然にできる折りすじは、近くのふちで止まる）
+      if (opts.length) choices.push(opts.sort((p, q) => G.len(G.sub(p.line[1], V)) - G.len(G.sub(q.line[1], V))));
+    }
+    if (!choices.length || choices.length > 4) return collapseCore(facets, step);
+    let first = null;
+    const pick = (i, acc) => {
+      if (i === choices.length) {
+        try { return collapseCore(facets, Object.assign({}, step, { creases: given.concat(acc) })); } catch (e) { first = first || e; return null; }
+      }
+      for (const o of choices[i]) { const r = pick(i + 1, acc.concat([o])); if (r) return r; }
+      return null;
+    };
+    // 足さなくても畳めるなら、足さない
+    try { return collapseCore(facets, step); } catch (e) { first = e; }
+    const r = pick(0, []);
+    if (r) return r;
+    throw first;
+  }
+  function collapseCore(facets, step) {
     const creases = (step.creases || []).map((c) => {
       const [a, b] = c.line;
       const L = G.len(G.sub(b, a));
