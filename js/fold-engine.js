@@ -541,78 +541,95 @@
   }
 
   // ---- fold ---------------------------------------------------------------
-  // 2点の間の線2本（端の点を共有）でする中割り：
-  //   一方（M）の線で、選んだ束を線の向こうへ折り返す。もう一方（S）の線は、束の中の折れ（背）が折り返された先。
-  //   束は背で開き、手前の半分は M の線でつながる相手のすぐ下へ、奥の半分は相手のすぐ上へ入る（中の順は保つ）。
-  //   あてはまらなければ null（ふつうの折りとして扱う）
-  function spanTuck(facets, step) {
+  // 2点の間の線2本（端の点 V を共有）で、同時にたたむ：
+  //   2本目（S）の動く側の紙は S で折り返す。1本目（M）の動く側の紙は、M で折り返したうえで、さらに S で折り返す
+  //   （赤の上に、緑が裏向きに、青が表向きに重なる）。
+  //   M の向こうへ移る紙が、もとの折れ（S を M で折り返した線 H）で下の層とつながっていれば、その層も M で折り返す。
+  //   動いた紙は、動かない紙の上に重なる。折り返しの回数が多い紙ほど上。あてはまらなければ null
+  function spanSwing(facets, step) {
     const subs = step.folds || [step];
     if (subs.length !== 2 || !subs.every((sf) => sf.span)) return null;
     const near6 = (p, q) => G.len(G.sub(p, q)) < 1e-6;
     if (!subs[0].line.some((p) => subs[1].line.some((q) => near6(p, q)))) return null;
-    for (const [M, S] of [[subs[0], subs[1]], [subs[1], subs[0]]]) {
-      const r = tryTuck(facets, M, S);
-      if (r) return r;
-    }
-    return null;
+    const kindOf = (sf) => sf.kind || 'valley';
+    // M は山折り、S は谷折り（同じ種類なら書いた順）
+    const [M, S] = kindOf(subs[0]) === 'valley' && kindOf(subs[1]) === 'mountain' ? [subs[1], subs[0]] : subs;
+    return trySwing(facets, M, S);
   }
-  function tryTuck(facets, M, S) {
-    let work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
-    try { markPicks(work, [M]); work = claimSpan(work, M, 0); } catch (e) { return null; }
-    const pack = work.map((f, i) => i).filter((i) => work[i].claim === 0);
-    if (!pack.length) return null;
-    const [ma, mb] = M.line;
-    const refl = (p) => applyOps(p, [{ type: 'reflect', a: ma, b: mb }], 1);
-    const [sa, sb] = S.line.map(refl);
-    const L = G.len(G.sub(sb, sa)), d = G.norm(G.sub(sb, sa));
-    const onSeg = (seg, a, b, len, dir) => seg.every((p) => Math.abs(G.side(p, a, b)) < 1e-6) &&
-      seg.every((p) => { const t = G.dot(G.sub(p, a), dir); return t > -1e-6 && t < len + 1e-6; });
-    const inPack = new Set(pack);
+  function trySwing(facets, M, S) {
+    const work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
+    try { markPicks(work, [M, S]); } catch (e) { return null; }
+    const R = (l) => ({ type: 'reflect', a: l[0], b: l[1] });
+    const H = S.line.map((p) => applyOps(p, [R(M.line)], 1));
+    const segOf = (l) => { const L = G.len(G.sub(l[1], l[0])); return { l, a: l[0], L, d: G.mul(G.sub(l[1], l[0]), 1 / L) }; };
+    const cs = [segOf(M.line), segOf(S.line), segOf(H)];
+    const on = (c, seg) => seg.every((p) => {
+      const t = G.dot(G.sub(p, c.a), c.d);
+      return Math.abs(G.cross(c.d, G.sub(p, c.a))) < 1e-6 && t > -1e-6 && t < c.L + 1e-6;
+    });
     const js = joints(work);
-    const spine = (q) => inPack.has(q.i) && inPack.has(q.j) && onSeg(q.seg, sa, sb, L, d);
-    if (!js.some(spine)) return null;
-    // 背で分ける：いちばん上の面の側が手前の半分
-    const top = pack.reduce((a, b) => (work[b].z > work[a].z ? b : a));
-    const front = spread(js.filter((q) => inPack.has(q.i) && inPack.has(q.j) && !spine(q)), [top], () => true);
-    const back = pack.filter((i) => !front.has(i));
-    if (!back.length) return null;
-    // M の線でつながる、動かない相手
-    const ML = G.len(G.sub(mb, ma)), md = G.norm(G.sub(mb, ma));
-    const partners = (set) => js.filter((q) => (set.has(q.i) !== set.has(q.j)) && !inPack.has(set.has(q.i) ? q.j : q.i) &&
-      onSeg(q.seg, ma, mb, ML, md)).map((q) => work[set.has(q.i) ? q.j : q.i].z);
-    const pf = partners(front), pb = partners(new Set(back));
-    if (!pf.length || !pb.length) return null;
+    const which = (q) => cs.findIndex((c) => on(c, q.seg));
+    const free = js.filter((q) => which(q) < 0);
+    const seeds = work.map((f, i) => i).filter((i) => work[i].pk);
+    if (!seeds.length) return null;
+    const mov = spread(free, seeds, () => true);
+    // H の上で動く紙とつながっている層も動く
+    for (let more = true; more;) {
+      more = false;
+      for (const q of js) {
+        if (which(q) !== 2 || mov.has(q.i) === mov.has(q.j)) continue;
+        spread(free, [mov.has(q.i) ? q.j : q.i], () => true).forEach((k) => mov.add(k));
+        more = true;
+      }
+    }
+    if (mov.size === work.length) return null;
+    // 動かない紙から、折り線をまたぐたびに、その線での折り返しを先に足す（近いほうから順に決める）
+    const T = new Map();
+    work.forEach((f, i) => { if (!mov.has(i)) T.set(i, []); });
+    for (let grew = true; grew;) {
+      grew = false;
+      const next = new Map();
+      for (const q of js) {
+        if (T.has(q.i) === T.has(q.j)) continue;
+        const [k, u] = T.has(q.i) ? [q.i, q.j] : [q.j, q.i];
+        const w = which(q);
+        const ops = w < 0 ? T.get(k) : [R(cs[w].l)].concat(T.get(k));
+        if (!next.has(u) || ops.length < next.get(u).length) next.set(u, ops);
+      }
+      next.forEach((ops, u) => { T.set(u, ops); grew = true; });
+    }
+    if (T.size !== work.length) return null;
+    // 行き先で、つながりが切れないこと
+    for (const q of js) {
+      const A = T.get(q.i), B = T.get(q.j);
+      if (!q.seg.every((p) => near(applyOps(p, A, 1), applyOps(p, B, 1)))) return null;
+    }
     const zs = work.map((f) => f.z), maxZ = Math.max(...zs);
-    const pz = pack.map((i) => work[i].z), plo = Math.min(...pz), pspan = Math.max(...pz) - plo + 1;
-    const pieces = work.map((f) => ({
+    const ids = [...mov], lo = Math.min(...ids.map((i) => work[i].z)), span = Math.max(...ids.map((i) => work[i].z)) - lo + 1;
+    const pieces = work.map((f, i) => ({
       pts: f.pts, face: f.face, tags: f.tags, m: f.m, zStart: f.z, zEnd: f.z, ops: [], moved: false, kind: null, sub: -1,
     }));
-    const place = (ids, base) => {
-      const z = ids.map((i) => work[i].z), lo = Math.min(...z), span = Math.max(...z) - lo + 1;
-      for (const i of ids) {
-        const pc = pieces[i], frac = (work[i].z - lo) / span;
-        pc.zEnd = base + 0.1 + frac * 0.8;
-        pc.zLift = maxZ + 1 + ((work[i].z - plo) / pspan) * 0.9;   // 折っている前半は束の元の順のまま
-        pc.ops = [{ type: 'reflect', a: ma, b: mb }];
-        pc.moved = true;
-        pc.kind = 'valley';
-        pc.sub = 0;
-        if (M.tag) pc.tags = pc.tags.concat([M.tag]);
-      }
-    };
-    place([...front], Math.min(...pf) - 1);
-    place(back, Math.max(...pb));
-    const moved = pieces.filter((p) => p.moved);
-    const guides = [
-      M.noGuide ? null : foldGuide(moved, M, M.kind || 'mountain', 'fold'),
-      S.noGuide ? null : foldGuide(moved, Object.assign({}, S, { arrowFrom: [0, 0], arrowTo: [0, 0] }), S.kind || 'valley', 'fold'),
-    ];
+    for (const i of ids) {
+      const pc = pieces[i], ops = T.get(i), frac = (work[i].z - lo) / span;
+      if (!ops.length) return null;
+      pc.zEnd = maxZ + ops.length + (ops.length % 2 ? 1 - frac : frac) * 0.9;
+      pc.zLift = maxZ + 1 + frac * 0.9;   // 折っている前半は元の順のまま
+      pc.ops = ops;
+      pc.moved = true;
+      pc.kind = 'valley';
+      pc.sub = ops[0].a === M.line[0] && ops[0].b === M.line[1] ? 0 : 1;
+      const sf = pc.sub === 0 ? M : S;
+      if (sf.tag) pc.tags = pc.tags.concat([sf.tag]);
+    }
+    const guides = [[M, 0], [S, 1]].map(([sf, k]) => sf.noGuide ? null
+      : foldGuide(pieces.filter((p) => p.moved && p.sub === k), sf, kindOf2(sf), 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
   }
+  const kindOf2 = (sf) => sf.kind || 'valley';
 
   function compileFold(facets, step) {
-    const tuck = spanTuck(facets, step);
-    if (tuck) return tuck;
+    const swing = spanSwing(facets, step);
+    if (swing) return swing;
     const subs = step.folds || [step];
     let work = facets.map((f) => Object.assign(clone(f), { claim: -1 }));
     markPicks(work, subs);
@@ -2985,7 +3002,7 @@
       case 'fold': {
         const fs2 = step.folds || [step];
         if (fs2.length === 2 && fs2.every((f) => f.span) &&
-          fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6))) return pre + '中割りのように内側へ折りこみます。';
+          fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6))) return pre + '図の山折り線と谷折り線で、同時にたたみます。';
         const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
         return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
       }
