@@ -1758,8 +1758,11 @@
     // 回る紙が、立ち上がる紙と、回る中心（角）を通る折りすじでつながっていれば、その折りすじでつながったまま動かす：
     // 角は止まったまま、折りすじの先は立ち上がる紙といっしょに持ち上がり、残りの角は台の上をすべる（紙の形は変わらない）
     const V3 = O.Rigid.V;
+    // ただし、動かない層の下にある紙は持ち上がれないので、台についたまま平らに回すだけにする
+    const under = (i) => r.pieces.some((pc, j) => !pc.moved && pc.zStart > r.pieces[i].zStart && O.Rigid.overlap2(pc.pts, r.pieces[i].pts).length >= 3 &&
+      Math.abs(G.area(O.Rigid.overlap2(pc.pts, r.pieces[i].pts))) > 1e-6);
     const hinge = spin.map((sp, i) => {
-      if (!sp) return null;
+      if (!sp || under(i)) return null;
       for (const q of seams) {
         const o = q.i === i ? q.j : q.j === i ? q.i : -1;
         if (o < 0 || spin[o] || !r.pieces[o].moved) continue;
@@ -1768,8 +1771,7 @@
         const pts = r.pieces[i].pts, far = pts.reduce((k, p, n) => (G.len(G.sub(p, sp.c)) > G.len(G.sub(pts[k], sp.c)) ? n : k), 0);
         const tip = q.seg[1 - e];
         if (G.len(G.sub(pts[far], tip)) < 1e-6) continue;
-        const xo = r.pieces[o].pts.find((p) => q.seg.every((s_) => G.len(G.sub(s_, p)) > 1e-6));
-        return { o, piv: q.seg[e], tip, far: pts[far], xo };
+        return { o, piv: q.seg[e], tip, far: pts[far] };
       }
       return null;
     });
@@ -1818,42 +1820,13 @@
         const gap = Math.max(...a.map((p, e) => O.Rigid.V.len(O.Rigid.V.sub(p, b[e]))));
         if (gap < 1e-4) continue;
         const own = spin[q.i] ? A : B;   // 色と向きは、平らに回る紙（曲がっていく紙）にそろえる
-        let tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]];
-        // 立ち上がる紙の角と、平らに回る紙の2つの角のあいだは、紙が曲がって面になっている（その面と、角の付け根のすき間も埋める）
-        if (spin[q.i] !== spin[q.j]) {
-          const [X, Y, ax, ay] = spin[q.i] ? [B, A, b, a] : [A, B, a, b];
-          const third = (it) => it.pc.pts.findIndex((p) => q.seg.every((s) => G.len(G.sub(s, p)) > 1e-6));
-          const fixed = ax.findIndex((p, e) => O.Rigid.V.len(O.Rigid.V.sub(p, ay[e])) < 1e-6);
-          const kx = third(X), ky = third(Y);
-          if (fixed >= 0 && kx >= 0 && ky >= 0) {
-            const tip = ax[1 - fixed], yTip = ay[1 - fixed];
-            tris.push([tip, yTip, Y.p3[ky]], [X.p3[kx], tip, yTip]);
-          }
-        }
-        tris = tris.filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
+        const tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]].filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
         for (const p3 of tris) {
           const pc = { id: base + k, pts: p3.map((p) => [p[0], p[1]]), face: own.pc.face, tags: [], zStart: own.pc.zStart, zEnd: own.pc.zEnd, moved: true, plate: 'seam' + k };
           pose.push({ id: base + k, pc, R: own.R, T: own.T, p3, at: (A.at + B.at) / 2, with: 'seam' + k });
           k++;
         }
       }
-      // 立ち上がる紙のもう1つの角・その先・すべる角を結ぶ三角も、動きの途中だけ現れる紙（折り始めと折り終わりでは線につぶれる）
-      const done = new Set();
-      hinge.forEach((h, i) => {
-        if (!h || !h.xo) return;
-        const X = pose[h.o], Y = pose[i];
-        const c = mv3(X.T, h.xo), a = mv3(X.T, h.tip), f = mv3(Y.T, h.far);
-        const key = [c, a, f].map((p) => p.map((v) => Math.round(v * 1e4) + 0).join(',')).join('|');
-        if (done.has(key)) return;
-        done.add(key);
-        if (V3.len(V3.cross(V3.sub(a, c), V3.sub(f, c))) < 1e-7) return;
-        // 袋の内側の面なので、白い面（うら）を見せる。かげは面の傾きから付ける
-        const nz = Math.abs(V3.norm(V3.cross(V3.sub(a, c), V3.sub(f, c)))[2]);
-        const tilt = Math.acos(Math.min(1, nz)), R = [[1, 0, 0], [0, Math.cos(tilt), -Math.sin(tilt)], [0, Math.sin(tilt), Math.cos(tilt)]];
-        const pc = { id: base + k, pts: [c, a, f].map((p) => [p[0], p[1]]), face: 'back', tags: [], zStart: Y.pc.zStart, zEnd: Y.pc.zEnd, moved: true, plate: 'seam' + k };
-        pose.push({ id: base + k, pc, R, T: Y.T, p3: [c, a, f], at: Math.min(X.at, Y.at) - 0.5, with: 'seam' + k });
-        k++;
-      });
       return pose;
     };
     r.squashPull = true;
