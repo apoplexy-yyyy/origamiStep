@@ -270,6 +270,9 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ef.geom { padding: 8px 10px; border: 1px dashed #cfc3ad; border-radius: 10px; background: #fffdf8; }
 .ef.geom.on { border: 2px solid #7c3aed; background: #f6f0ff; }
 /* 未指定の項目は背景を濃くして目立たせる */
+.pick-plain { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-plain button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid #cfc3ad; background: #fff; cursor: pointer; }
+.pick-plain button.on { border: 2px solid #7c3aed; background: #f6f0ff; font-weight: 700; }
 .ef.geom.empty { background: #f1e3c6; border-color: #c9a96a; }
 .ef.geom.empty .val { color: #8a5a00; font-weight: 700; }
 .ef.empty > input, .ef.empty > textarea, .ef.empty > select { background: #f6ead2; }

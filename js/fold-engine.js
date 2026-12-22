@@ -546,6 +546,7 @@
   //   （赤の上に、緑が裏向きに、青が表向きに重なる）。
   //   M の向こうへ移る紙が、もとの折れ（S を M で折り返した線 H）で下の層とつながっていれば、その層も M で折り返す。
   //   動いた紙は、動かない紙の上に重なる。折り返しの回数が多い紙ほど上。あてはまらなければ null
+  let swingFail = null;   // 3本以上で同時にたためなかった理由
   function spanSwing(facets, step) {
     const subs = step.folds || [step];
     if (subs.length < 2 || !subs.every((sf) => sf.span)) return null;
@@ -562,7 +563,28 @@
       // 層を選んでいない線は、まずその点のすべての層、だめなら一番上の層だけを動かす
       const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true);
       if (r) return r;
-      throw new Error('この「2点の間の線」の組み合わせでは、平らにたためません。線が集まる点では、曲げる線の本数が偶数で、山と谷の数の差が2になるようにしてください');
+      const why = swingFail;
+      // たためなかったときは、指定のまちがいから先に知らせる
+      const name = (k) => `折り${k + 1}`;
+      const onAny = (p, j) => { const [a, b] = subs[j].line, d = G.sub(b, a), L = G.len(d), t = G.dot(G.sub(p, a), d) / (L * L);
+        return Math.abs(G.cross(G.mul(d, 1 / L), G.sub(p, a))) < 1e-4 && t > -1e-4 && t < 1 + 1e-4; };
+      const tips = [];
+      subs.forEach((sf, k) => {
+        if (!sf.move) return;
+        if (!facets.some((f) => contains(f.pts, sf.move))) throw new Error(`${name(k)}の「動かす側の点」が、紙の上にありません`);
+        const j = subs.findIndex((_, j) => onAny(sf.move, j));
+        if (j >= 0) tips.push(`${name(k)}の「動かす側の点」が${j === k ? 'その折り線' : name(j) + 'の折り線'}の上にあり、どちらの紙を動かすか決まりません。線から少し離れた、動かしたい紙の内側の点にしてください`);
+      });
+      const noPick = subs.map((sf, k) => (sf.move && !sf.pick ? name(k) : null)).filter(Boolean);
+      if (noPick.length && why && why.code !== 'none') tips.unshift(`${noPick.join('・')}は「どの紙を折るか（動かす層）」を選んでいないので、その場所の層を全部曲げています。曲げたい層だけを選んでください`);
+      const head = !why ? 'この「2点の間の線」の組み合わせでは、平らにたためません。'
+        : why.code === 'all' ? '動かす紙が、折り線をまたがずに動かさない紙までつながってしまい、紙全体が動いてしまいます。'
+        : why.code === 'none' ? '動かす紙が見つかりません。「動かす側の点」と「どの紙を折るか」を見直してください。'
+        : `折り線が集まる所${why.at ? `（${why.at.map((v) => v.toFixed(3)).join(', ')} のあたり）` : ''}で、紙が平らに重なりません。`;
+      if (!tips.length) tips.push(why && why.code === 'cross'
+        ? '線の向きを見直してください。1つの点で曲げる線（前の手で折った所を開く線も数える）は偶数本で、山と谷の数の差が2になる必要があります'
+        : '折り線と「どの紙を折るか」を見直してください');
+      throw new Error(head + tips.map((t, i) => (tips.length > 1 ? `(${i + 1}) ` : '') + t).join('。') + '。');
     }
     if (!subs[0].line.some((p) => subs[1].line.some((q) => near6(p, q)))) return null;
     // 同じ直線の上の2本（両側を同じ線で折るなど）は、ふつうの折り
@@ -575,6 +597,8 @@
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
   function trySwing(facets, subs, pair, topOnly) {
+    if (!topOnly) swingFail = null;
+    const fail = (code, at) => { if (!pair && (!swingFail || topOnly)) swingFail = { code, at }; return null; };
     const [M, S] = subs;
     let base = facets;
     // 層を選んだ線は、選んだ層（同じ高さの面）だけを曲げる
@@ -626,7 +650,7 @@
       (!zsets[k] || zsets[k].has(work[q.i].z) || zsets[k].has(work[q.j].z)));
     const free = js.filter((q) => which(q) < 0);
     const seeds = work.map((f, i) => i).filter((i) => work[i].pk);
-    if (!seeds.length) return null;
+    if (!seeds.length) return fail('none');
     const mov = spread(free, seeds, () => true);
     // H の上で動く紙とつながっている層も動く
     for (let more = true; more;) {
@@ -637,7 +661,7 @@
         more = true;
       }
     }
-    if (mov.size === work.length) return null;
+    if (mov.size === work.length) return fail('all');
     // 動かない紙から、折り線をまたぐたびに、その線での折り返しを先に足す（近いほうから順に決める）
     const T = new Map();
     work.forEach((f, i) => { if (!mov.has(i)) T.set(i, []); });
@@ -653,11 +677,11 @@
       }
       next.forEach((ops, u) => { T.set(u, ops); grew = true; });
     }
-    if (T.size !== work.length) return null;
+    if (T.size !== work.length) return fail('cross');
     // 行き先で、つながりが切れないこと
     for (const q of js) {
       const A = T.get(q.i), B = T.get(q.j);
-      if (!q.seg.every((p) => G.len(G.sub(applyOps(p, A, 1), applyOps(p, B, 1))) < tol * 4)) return null;
+      if (!q.seg.every((p) => G.len(G.sub(applyOps(p, A, 1), applyOps(p, B, 1))) < tol * 4)) return fail('cross', q.seg[0]);
     }
     const zs = work.map((f) => f.z), maxZ = Math.max(...zs);
     const ids = [...mov], lo = Math.min(...ids.map((i) => work[i].z)), span = Math.max(...ids.map((i) => work[i].z)) - lo + 1;

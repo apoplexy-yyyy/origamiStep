@@ -842,6 +842,14 @@
     const now = foldedWith(facets, path, obj.pick && obj.pick.length ? obj.pick : null);
     const nowKey = now && stateKey(now);
     if (now && !seen.has(nowKey)) put({ pick: obj.pick, name: '今の指定' });
+    if (cards.length < 2 && n > 1 && !cards.length) {
+      // 手順がまだ折れないので絵は出せない：点の場所の層を、上から数えて選べるようにする
+      const cur = obj.pick && obj.pick.length ? obj.pick.join(',') : '';
+      const opts = [['', 'ぜんぶの層']].concat(Array.from({ length: n }, (_, i) => [String(i), `上から${i + 1}枚目だけ`]))
+        .concat(n > 2 ? Array.from({ length: n - 2 }, (_, i) => [Array.from({ length: i + 2 }, (_, k) => k).join(','), `上から1〜${i + 2}枚目`]) : []);
+      return `<div class="ef">${lab}<div class="pick-plain">${opts.map(([v, t]) => `<button type="button" class="${v === cur ? 'on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>
+        <small>この手順はまだ折れないので、折ったあとの絵は出せません。「動かす側の点」の場所に重なっている ${n} 枚を上から数えて、曲げたい層を選んでください（選ばないと、ぜんぶの層を曲げます）。</small></div>`;
+    }
     if (cards.length < 2) return note('折る側の紙はぜんぶつながっているので、まとめて折ります。');
     // 絵の大きさと位置をそろえて、くらべやすくする
     const box = G.bbox([].concat(facets, ...cards.map((c) => c.st)).map((q) => q.pts));
@@ -932,7 +940,7 @@
   // 折り線と点が決まったら、その点の紙ぜんぶを選んでおく
   function matchPick(path) {
     const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
-    if (!it || !Array.isArray(list) || path[path.length - 2] !== 'folds' || it.pick || it.only || !it.line || !it.move) return;
+    if (!it || !Array.isArray(list) || path[path.length - 2] !== 'folds' || it.pick || it.only || it.span || !it.line || !it.move) return;   // 2点の間の線は、選ばない＝その線でぜんぶの層を曲げる、のまま
     if (!list.some((x) => x !== it && x.pick && x.pick.length)) return;
     try { const n = layerCount(facetsBefore(path), it.at || it.move); if (n) it.pick = Array.from({ length: n }, (_, i) => i); } catch (e) { /* 前の手順が未完成 */ }
   }
