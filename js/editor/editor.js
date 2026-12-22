@@ -878,9 +878,11 @@
   // 折り path を、反対側にうつしたもの。つくれなければ null（線が未指定・線が対称・もう追加ずみ など）
   //   how … 'lr' 左右反対（まん中の縦線でうつす）／ 'ud' 上下反対（まん中の横線でうつす）
   //         'pt' 点対称（まん中の点を中心に、180°回した位置へうつす）
+  //         'd1' 斜め＼（左上と右下を結ぶ線）・'d2' 斜め／（右上と左下を結ぶ線）で反対の位置へうつす
   //         'fb' 裏表反対（同じ場所の、うら側から同じ枚数の紙を、反対の向きへ折る）
   const MIRRORS = [['lr', '左右', 'まん中の縦線で、左右反対の位置'], ['ud', '上下', 'まん中の横線で、上下反対の位置'],
-    ['pt', '点対称', 'まん中の点を中心に、180°回した位置'], ['fb', '裏表', '同じ場所の、うら側の紙']];
+    ['pt', '点対称', 'まん中の点を中心に、180°回した位置'], ['d1', '斜め＼', '左上と右下を結ぶ斜めの線で、反対の位置'],
+    ['d2', '斜め／', '右上と左下を結ぶ斜めの線で、反対の位置'], ['fb', '裏表', '同じ場所の、うら側の紙']];
   const sameLine = (a, b) => [0, 1].every((k) => Math.abs(G.side(a[k], b[0], b[1])) < 1e-3);
   function mirrorFold(path, how) {
     const it = getAt(doc, path), list = getAt(doc, path.slice(0, -1));
@@ -899,7 +901,12 @@
   }
   function mirroredFold(facets, it, how) {
     const bb = G.bbox(facets.map((f) => f.pts)), r12 = (v) => Math.round(v * 1e12) / 1e12;
-    const mir = (p) => [how === 'ud' ? p[0] : r12(bb.x0 + bb.x1 - p[0]), how === 'lr' ? p[1] : r12(bb.y0 + bb.y1 - p[1])];
+    const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+    // 斜めは、今の形の外わくが正方形のときだけ（長方形では斜めにうつすと形からはみ出る）
+    if ((how === 'd1' || how === 'd2') && Math.abs((bb.x1 - bb.x0) - (bb.y1 - bb.y0)) > 1e-6) return null;
+    const mir = (p) => how === 'd1' ? [r12(cx + p[1] - cy), r12(cy + p[0] - cx)]
+      : how === 'd2' ? [r12(cx - (p[1] - cy)), r12(cy - (p[0] - cx))]
+        : [how === 'ud' ? p[0] : r12(bb.x0 + bb.x1 - p[0]), how === 'lr' ? p[1] : r12(bb.y0 + bb.y1 - p[1])];
     const line = it.line.map(mir);
     const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
     if (it.at) out.at = mir(it.at);
@@ -933,6 +940,8 @@
     for (const [how] of MIRRORS) made[how] = mirrorFold(path, how);
     // 横・縦の線では、点対称が上下・左右と同じ折りになるので出さない
     if (made.pt && ['lr', 'ud'].some((k) => made[k] && sameLine(made.pt.line, made[k].line))) made.pt = null;
+    // 斜めも、ほかのボタンと同じ線になるなら出さない（例：斜めの線に直角な線では、斜め＼と点対称が同じ）
+    for (const d of ['d1', 'd2']) if (made[d] && ['lr', 'ud', 'pt', 'd1'].some((k) => k !== d && made[k] && sameLine(made[d].line, made[k].line))) made[d] = null;
     const able = MIRRORS.filter(([how]) => made[how]);
     return able.length ? `<div class="ef-mirror">反対側にも追加：${able.map(([how, label, hint]) => `<button title="${hint}" data-act="mirror" data-how="${how}" data-path="${esc(JSON.stringify(path))}">${label}</button>`).join('')}</div>` : '';
   }
