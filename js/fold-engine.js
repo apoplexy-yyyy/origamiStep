@@ -577,15 +577,27 @@
   function trySwing(facets, subs, pair, topOnly) {
     const [M, S] = subs;
     let base = facets;
+    // 層を選んだ線は、選んだ層（同じ高さの面）だけを曲げる
+    const zsetOf = (sf) => {
+      if (pair || !sf.pick) return null;
+      const at = sf.at || sf.move;
+      if (!at) return null;
+      const zs = Array.from(new Set(facets.filter((f) => contains(f.pts, at)).map((f) => f.z))).sort((x, y) => y - x);
+      return new Set(sf.pick.map((i) => zs[i]).filter((z) => z !== undefined));
+    };
+    const zsets = subs.map(zsetOf);
     if (!pair) {
       // 線が面の中を通るときは、その面を線で2つに分けておく
-      for (const sf of subs) {
+      for (const [k, sf] of subs.entries()) {
         const [a, b] = sf.line, out = [];
         for (const f of base) {
+          if (zsets[k] && !zsets[k].has(f.z)) { out.push(f); continue; }
           const crosses = Array.from({ length: 49 }, (_, k) => G.add(a, G.mul(G.sub(b, a), (k + 1) / 50)))
             .some((p) => contains(f.pts, p));
           const h = crosses ? halves(f, a, b, 1) : null;
-          if (h && h.mv && h.st) out.push(h.mv, h.st); else out.push(f);
+          // 座標の誤差でできる細い切れはしは作らない
+          const big = (g) => g && Math.abs(G.area(g.pts)) > 1e-5;
+          if (big(h && h.mv) && big(h && h.st)) out.push(h.mv, h.st); else out.push(f);
         }
         base = out;
       }
@@ -610,7 +622,8 @@
       return Math.abs(G.cross(c.d, G.sub(p, c.a))) < tol && t > -tol && t < c.L + tol;
     });
     const js = joints(work);
-    const which = (q) => cs.findIndex((c) => on(c, q.seg));
+    const which = (q) => cs.findIndex((c, k) => on(c, q.seg) &&
+      (!zsets[k] || zsets[k].has(work[q.i].z) || zsets[k].has(work[q.j].z)));
     const free = js.filter((q) => which(q) < 0);
     const seeds = work.map((f, i) => i).filter((i) => work[i].pk);
     if (!seeds.length) return null;
