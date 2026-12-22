@@ -84,7 +84,9 @@
 
   // A と B の前後関係：+1 = A が手前、-1 = B が手前、0 = 重ならない
   // mixed: 重なりの中で前後が入れ替わる（＝どこかで突き抜けている）
-  function relation(A, B) {
+  // tol：これより奥行きの差が小さければ同じ平面とみなす（ふだんは TOL_Z）
+  function relation(A, B, tol) {
+    tol = tol || TOL_Z;
     const ov = overlap2(A.p2, B.p2);
     if (!ov.length || Math.abs(G.area(ov)) < 1e-9) return { rel: 0 };
     const c = G.centroid(ov);
@@ -102,8 +104,8 @@
     for (const [x, y] of samples) {
       const za = depthAt(A.pl, x, y), zb = depthAt(B.pl, x, y);
       if (za == null || zb == null) continue;
-      let s = Math.abs(za - zb) < TOL_Z ? tie : za > zb ? 1 : -1;
-      if (Math.abs(za - zb) < TOL_Z && tie === 0) zfight = true;
+      let s = Math.abs(za - zb) < tol ? tie : za > zb ? 1 : -1;
+      if (Math.abs(za - zb) < tol && tie === 0) zfight = true;
       if (s > 0) pos++; else if (s < 0) neg++;
     }
     if (!pos && !neg) return { rel: 0, zfight };
@@ -156,7 +158,7 @@
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const A = items[i], B = items[j];
-        const r = relation(A, B);
+        const r = relation(A, B, opts.tol);
         if (r.rel > 0) { above[j].push(i); indeg[i]++; }
         else if (r.rel < 0) { above[i].push(j); indeg[j]++; }
         if (r.rel) {

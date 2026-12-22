@@ -1293,7 +1293,10 @@
       it.rank = it.at != null ? it.at : late && cstep.endRanked ? it.pc.zEnd : it.pc.zStart;
       tagGroup(it);
     }
-    const res = O.Rigid.analyze(pose, cstep.adjSet, { check: !!(opts && opts.check) });
+    // 長い角を細くする畳む（kin.two）は、畳み終わり近くで、先と左右の紙がほとんど同じ平面に並ぶ。
+    // 奥行きの差がごく小さいと、座標の丸めで前後が入れ替わるので、その差は「同じ平面」として重なり順（rank）で決める
+    const tol = cstep.kin && cstep.kin.two ? 1e-4 : undefined;
+    const res = O.Rigid.analyze(pose, cstep.adjSet, { check: !!(opts && opts.check), tol });
     const view = viewOf(cstep);
     const hits = new Set();
     for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
