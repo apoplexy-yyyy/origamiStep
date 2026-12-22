@@ -1778,7 +1778,7 @@
         if (gap < 1e-4) continue;
         const own = spin[q.i] ? A : B;   // 色と向きは、平らに回る紙（曲がっていく紙）にそろえる
         let tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]];
-        // 立ち上がる紙のふちから、平らに回る紙の遠い角までは、紙が曲がって面になっている（その面と、角の付け根のすき間も埋める）
+        // 立ち上がる紙の角と、平らに回る紙の2つの角のあいだは、紙が曲がって面になっている（その面と、角の付け根のすき間も埋める）
         if (spin[q.i] !== spin[q.j]) {
           const [X, Y, ax, ay] = spin[q.i] ? [B, A, b, a] : [A, B, a, b];
           const third = (it) => it.pc.pts.findIndex((p) => q.seg.every((s) => G.len(G.sub(s, p)) > 1e-6));
@@ -1786,7 +1786,7 @@
           const kx = third(X), ky = third(Y);
           if (fixed >= 0 && kx >= 0 && ky >= 0) {
             const tip = ax[1 - fixed], yTip = ay[1 - fixed];
-            tris.push([ax[fixed], tip, Y.p3[ky]], [X.p3[kx], tip, yTip]);
+            tris.push([tip, yTip, Y.p3[ky]], [X.p3[kx], tip, yTip]);
           }
         }
         tris = tris.filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
