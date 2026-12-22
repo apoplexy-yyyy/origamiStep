@@ -13,19 +13,19 @@
   function saveSpeed(v) {
     try { localStorage.setItem(SPEED_KEY, v); } catch (e) { /* 保存できない環境では覚えない */ }
   }
-  const ARROWS_KEY = 'origami-step.arrows';
-  // 矢印を表示するか（ブラウザに保存。はじめは表示する）
-  function loadArrows() {
-    try { return localStorage.getItem(ARROWS_KEY) !== 'off'; } catch (e) { return true; }
+  // 矢印・折り線を表示するか（ブラウザに保存。はじめは表示する）
+  const SHOW = { arrows: '矢印', lines: '折り線' };
+  function loadShow(k) {
+    try { return localStorage.getItem('origami-step.' + k) !== 'off'; } catch (e) { return true; }
   }
-  function setArrows(on) {
-    const b = $('#btn-arrows');
-    app.renderer.opts.arrows = on;
+  function setShow(k, on) {
+    const b = $('#btn-' + k);
+    app.renderer.opts[k] = on;
     app.dirty = true;
-    b.textContent = on ? '矢印：表示' : '矢印：非表示';
+    b.textContent = `${SHOW[k]}：${on ? '表示' : '非表示'}`;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on);
-    try { localStorage.setItem(ARROWS_KEY, on ? 'on' : 'off'); } catch (e) { /* 保存できない環境では覚えない */ }
+    try { localStorage.setItem('origami-step.' + k, on ? 'on' : 'off'); } catch (e) { /* 保存できない環境では覚えない */ }
   }
   const KIND_LABEL = { valley: '谷折り', mountain: '山折り' };
   // URL に ?debug を付けると、花弁折りの交差判定（赤く表示・コンソールに記録）と段階ごとの停止ボタンが出る
@@ -660,9 +660,9 @@
     document.querySelectorAll('[name=repeat]').forEach((r) => r.addEventListener('change', (e) => setRepeat(e.target.value)));
     $('#btn-again').addEventListener('click', () => { restart(); setAuto(true); });
     if ($('#btn-copy-img')) $('#btn-copy-img').addEventListener('click', (e) => copyStageImage(e.currentTarget));
-    if ($('#btn-arrows')) {
-      setArrows(loadArrows());
-      $('#btn-arrows').addEventListener('click', () => setArrows(!app.renderer.opts.arrows));
+    for (const k of Object.keys(SHOW)) if ($('#btn-' + k)) {
+      setShow(k, loadShow(k));
+      $('#btn-' + k).addEventListener('click', () => setShow(k, !app.renderer.opts[k]));
     }
     app.speed = loadSpeed();
     document.querySelectorAll('[name=speed]').forEach((r) => {

@@ -787,8 +787,17 @@
       // 同時に折るほかの折りも、決まっているものは折った絵にする
       folds = step.folds.map((x) => (x === own ? me : clean(x))).filter((x) => x === me || (x.line && (x.move || x.whole)));
     }
-    try { return O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { return null; }
+    // 同じ紙を同じように折った結果は、使い回す（ほかの欄を直すたびに、同じ計算をくり返さない）
+    if (!foldedOf.has(facets)) foldedOf.set(facets, new Map());
+    const memo = foldedOf.get(facets), key = JSON.stringify(folds);
+    if (!memo.has(key)) {
+      let post = null;
+      try { post = O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { /* 折れない */ }
+      memo.set(key, post);
+    }
+    return memo.get(key);
   }
+  const foldedOf = new WeakMap();
   const stateKey = (st) => st.map((q) => q.pts.map((p) => p.map((v) => (Math.round(v * 1e4) / 1e4 + 0).toFixed(4)).join()).join(' ') + q.face + q.z).sort().join('|');
   // 表から見える絵が同じか（格子の点ごとに、一番上の紙とその向きをくらべる）
   function looksSame(A, B, box) {
@@ -829,6 +838,7 @@
     if (!facets) return note('前の手順を直すと選べます。');
     const n = layerCount(facets, at);
     if (!n) return note('「動かす側の点」が紙の上にありません。');
+    if (picksLater && !foldedOf.has(facets)) { picksWait = true; return note('折ったあとの絵を作っています…'); }
     const seen = new Set(), cards = [];
     const put = (c) => {
       const st = foldedWith(facets, path, c.pick);
@@ -1018,9 +1028,12 @@
     return b.length ? `<div class="ef ed-join"><span class="ef-btns">${b.join('')}</span></div>` : '';
   }
 
+  // 読み込んだとき・手順を選んだときは、紙のえらび方の絵（まだ作っていなければ）をあとまわしにして、先に画面を出す
+  let picksLater = true, picksWait = false;
   function renderForm() {
     const box = $('#ed-form');
     pickDraws = [];
+    picksWait = false;
     if (sel < 0 || sel >= doc.model.steps.length) {
       box.innerHTML = '<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>';
       return;
@@ -1036,6 +1049,8 @@
       </details>
       ${sel < doc.model.steps.length - 1 ? `<button class="ed-delfrom" data-act="delfrom" data-i="${sel}">この手順以降をすべて消す（手順 ${sel + 1}〜${doc.model.steps.length}）</button>` : ''}`;
     drawPicks(box);
+    picksLater = false;
+    if (picksWait) requestAnimationFrame(() => setTimeout(() => { if (picksWait) renderForm(); }, 0));
   }
 
   function renderMeta() {
@@ -1124,7 +1139,7 @@
     const i = +b.dataset.i;
     const path = b.dataset.path ? JSON.parse(b.dataset.path) : null;
     switch (act) {
-      case 'select': sel = i; active = null; showAfter = false; $('#ed-after').checked = false; break;
+      case 'select': sel = i; picksLater = true; active = null; showAfter = false; $('#ed-after').checked = false; break;
       case 'up': [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; sel = i - 1; break;
       case 'down': [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; sel = i + 1; break;
       case 'dup': steps.splice(i + 1, 0, JSON.parse(JSON.stringify(steps[i]))); sel = i + 1; break;
@@ -1269,6 +1284,7 @@
   }
   function importJson(file) {
     const fr = new FileReader();
+    picksLater = true;
     fr.onload = () => {
       try {
         const d = JSON.parse(fr.result);

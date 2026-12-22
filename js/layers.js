@@ -133,9 +133,9 @@
   }
 
   // 今の重なり順（z）で、破れている条件の一覧。空なら、実物の紙でありうる順
-  function check(facets, js) {
+  function check(facets, js, conds) {
     const up = (i, j) => Math.sign(facets[i].z - facets[j].z);
-    const bad = conditions(facets, js || joints(facets)).filter((c) => c.vars.reduce((s, [i, j]) => s * up(i, j), 1) < 0);
+    const bad = (conds || conditions(facets, js || joints(facets))).filter((c) => c.vars.reduce((s, [i, j]) => s * up(i, j), 1) < 0);
     // 同じ順位のまま重なっている組
     for (const k of overlapPairs(facets).keys()) { const [i, j] = k.split('|').map(Number); if (!up(i, j)) bad.push({ type: 'same', vars: [[i, j]] }); }
     return bad;
@@ -151,7 +151,7 @@
     const js = opts.joints || joints(facets), n = facets.length;
     const area = opts.area || overlapPairs(facets), ids = new Map(), pairs = [];
     const idOf = (i, j) => {
-      const k = i < j ? i + '|' + j : j + '|' + i;
+      const k = i < j ? i * n + j : j * n + i;
       if (!ids.has(k)) { ids.set(k, pairs.length); pairs.push(i < j ? [i, j] : [j, i]); }
       return ids.get(k);
     };
@@ -187,56 +187,63 @@
     const nb = facets.map(() => new Set());
     for (const [i, j] of pairs) nb[i].add(j);
     for (const [i, j] of pairs) for (const k of nb[j]) if (nb[i].has(k)) {
-      const [a, b, c] = [idOf(i, j), idOf(j, k), idOf(i, k)].map((x) => cls[x]);
+      const a = cls[ids.get(i * n + j)], b = cls[ids.get(j * n + k)], c = cls[ids.get(i * n + k)];
       tri.push({ r: [a[0], b[0], c[0]], s: [a[1], b[1], -c[1]] });      // i>j, j>k, k>i の3つがそろって同じにならない
     }
     const uses = new Map();
     const use = (r, c) => { if (!uses.has(r)) uses.set(r, []); uses.get(r).push(c); };
     const seen = new Set();
     for (const c of xs.concat(tri)) {
-      const key = c.r.join() + '/' + [].concat(c.s).join();
+      const q = c.r, w = c.s, M = m + 1;
+      const key = q.length === 3 ? ((q[0] * M + q[1]) * M + q[2]) * 8 + (w[0] > 0 ? 4 : 0) + (w[1] > 0 ? 2 : 0) + (w[2] > 0 ? 1 : 0) : q.join() + '/' + w;
       if (seen.has(key)) continue;
       seen.add(key);
-      new Set(c.r).forEach((r) => use(r, c));
+      for (let i = 0; i < q.length; i++) if (q.indexOf(q[i]) === i) use(q[i], c);
     }
-    const val = new Map([[0, 1]]), trail = [];
+    // 答え（0 = まだ、+1／-1）。何万回も読み書きするので、数の配列にする
+    const val = new Int8Array(m + 1), trail = [];
+    val[0] = 1;
     const set = (r0, v0) => {
       const todo = [[r0, v0]];
       while (todo.length) {
         const [r, v] = todo.pop();
-        if (val.has(r)) { if (val.get(r) !== v) return false; continue; }
-        val.set(r, v); trail.push(r);
-        for (const c of uses.get(r) || []) if (!force(c, todo)) return false;
+        if (val[r]) { if (val[r] !== v) return false; continue; }
+        val[r] = v; trail.push(r);
+        const cs = uses.get(r);
+        if (cs) for (let k = 0; k < cs.length; k++) if (!force(cs[k], todo)) return false;
       }
       return true;
     };
     const force = (c, todo) => {
-      const free = c.r.filter((r) => !val.has(r)), one = new Set(free);
-      if (one.size > 1) return true;
+      const R = c.r;
+      let free = 0, count = 0;     // まだ決まっていない組と、その出てくる回数（2種類以上なら、まだ何も言えない）
+      for (let i = 0; i < R.length; i++) if (!val[R[i]]) { if (!count) free = R[i]; else if (R[i] !== free) return true; count++; }
       if (!Array.isArray(c.s)) {
-        const p = c.r.reduce((s, r) => s * (val.has(r) ? val.get(r) : 1), c.s);
-        if (!free.length) return p > 0;
-        if (free.length % 2) todo.push([free[0], p]); else if (p < 0) return false;
+        let p = c.s;
+        for (let i = 0; i < R.length; i++) if (val[R[i]]) p *= val[R[i]];
+        if (!count) return p > 0;
+        if (count % 2) todo.push([free, p]); else if (p < 0) return false;
         return true;
       }
-      const bad = (x) => { const w = c.r.map((r, i) => c.s[i] * (val.has(r) ? val.get(r) : x)); return w[0] === w[1] && w[1] === w[2]; };
-      if (!free.length) return !bad(0);
+      const S = c.s, bad = (x) => { const w = S[0] * (val[R[0]] || x); return w === S[1] * (val[R[1]] || x) && w === S[2] * (val[R[2]] || x); };
+      if (!count) return !bad(0);
       const p = bad(1), q = bad(-1);
       if (p && q) return false;
-      if (p) todo.push([free[0], -1]); else if (q) todo.push([free[0], 1]);
+      if (p) todo.push([free, -1]); else if (q) todo.push([free, 1]);
       return true;
     };
-    const undo = (to) => { while (trail.length > to) val.delete(trail.pop()); };
+    const undo = (to) => { while (trail.length > to) val[trail.pop()] = 0; };
     const first = [];
     for (const c of uses.get(0) || []) if (!force(c, first)) return none;
     for (const [r, v] of first) if (!set(r, v)) return none;
     const vars = Array.from(cost.keys()).filter((r) => r !== 0).sort((a, b) => Math.abs(cost.get(b)) - Math.abs(cost.get(a)));
-    const price = () => vars.reduce((s, r) => s + (val.has(r) && val.get(r) * cost.get(r) < 0 ? Math.abs(cost.get(r)) : 0), 0);
+    const costs = vars.map((r) => cost.get(r));
+    const price = () => { let s = 0; for (let k = 0; k < vars.length; k++) if (val[vars[k]] * costs[k] < 0) s += Math.abs(costs[k]); return s; };
     // 前後の関係から、1列の順位にする（ひとめぐりしていたら null）。決まらないところは、元の順位（opts.order があればその値）の小さい方から
     const low = (i) => (opts.order ? opts.order[i] : facets[i].z);
     const rank = () => {
       const up = facets.map(() => []), deg = new Array(n).fill(0), z = new Array(n);
-      pairs.forEach(([i, j], k) => { const v = val.get(cls[k][0]) * cls[k][1], [lo, hi] = v > 0 ? [j, i] : [i, j]; up[lo].push(hi); deg[hi]++; });
+      pairs.forEach(([i, j], k) => { const v = val[cls[k][0]] * cls[k][1], [lo, hi] = v > 0 ? [j, i] : [i, j]; up[lo].push(hi); deg[hi]++; });
       const left = new Set(facets.map((_, i) => i));
       for (let r = 0; r < n; r++) {
         let b = -1;
@@ -253,7 +260,7 @@
     const go = (k) => {
       if (++nodes > opts.nodes) return;
       if (price() >= worst()) return;
-      while (k < vars.length && val.has(vars[k])) k++;
+      while (k < vars.length && val[vars[k]]) k++;
       if (k === vars.length) {
         const z = rank();
         if (!z) return;

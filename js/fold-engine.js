@@ -171,6 +171,13 @@
   // A と B が元の紙で共有している辺（元の座標の区間）の一覧
   function sharedSegs(A, B) {
     const pa = origPoly(A), pb = origPoly(B), segs = [];
+    // 離れている面どうしは、調べるまでもない
+    for (const k of [0, 1]) {
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const p of pa) { if (p[k] < a0) a0 = p[k]; if (p[k] > a1) a1 = p[k]; }
+      for (const p of pb) { if (p[k] < b0) b0 = p[k]; if (p[k] > b1) b1 = p[k]; }
+      if (a1 < b0 - 1e-4 || b1 < a0 - 1e-4) return segs;
+    }
     for (let i = 0; i < pa.length; i++) {
       const p = pa[i], q = pa[(i + 1) % pa.length];
       const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
@@ -3123,8 +3130,8 @@
   }
   // ありうる重なり順の一覧（元の決め方に近い順）。いっしょに動く紙の順を保つものを先に考えるが、
   // 元の決め方から大きく離れるときは、動く紙の中の順も変えてよいことにする（内側へ入る紙は、2枚の間で裏返しになる）
-  function layerOrders(c, front, max, known) {
-    const post = c.post, P = c.pieces, rule = frontRule(post, front), js = known ? known.js : O.Layers.joints(post), conditions = known ? known.conditions : O.Layers.conditions(post, js), area = known ? known.area : O.Layers.overlapPairs(post);
+  function layerOrders(c, front, max, known, had) {
+    const post = c.post, P = c.pieces, rule = frontRule(post, front), js = known ? known.js : had ? had.js : O.Layers.joints(post), conditions = known ? known.conditions : had ? had.conditions : O.Layers.conditions(post, js), area = known ? known.area : O.Layers.overlapPairs(post);
     const prefer = (i, j) => Math.sign(post[i].z - post[j].z);
     // 長い角を細くする畳む（kin.two）では、左右の紙（SX）が、動かない紙（SF）の手前をかすめて入る。折り上がりで重ならない組は、その前後に合わせる
     const top = c.kin && c.kin.two ? Math.max(...P.map((p, i) => (p.plate === 'SF' ? post[i].z : -Infinity))) : 0;
@@ -3183,9 +3190,10 @@
   function settle(c, step) {
     if (!O.Layers || !c.post || !c.pieces || c.pieces.length !== c.post.length) return;
     if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'together'].includes(c.type || step.type || 'fold')) return;
-    const bad = O.Layers.check(c.post);
+    const js = O.Layers.joints(c.post), had = { js, conditions: O.Layers.conditions(c.post, js) };
+    const bad = O.Layers.check(c.post, js, had.conditions);
     if (!bad.length && !step.front) return;
-    const r = layerOrders(c, step.front, 1);
+    const r = layerOrders(c, step.front, 1, null, had);
     if (!r.length) {
       if (step.front) throw new Error('重なり順の指定（front）：この見え方は、紙が突き抜けるので、ありえません');
       c.layerIssue = { count: bad.length, at: (bad.find((b) => b.at) || {}).at || null };
@@ -3204,13 +3212,26 @@
   }
 
   // 作品データ全体をコンパイル：各手順の前後の状態を求めておく
+  // 前に組み立てた手順は、はじめから続けて同じところまで、その結果を使い回す（読み込み・1か所の変更・プレビューを速くする）
+  let chain = { key: '', steps: [] };
   function compileModel(model) {
     const paper = model.paper || [[0, 0], [1, 0], [1, 1], [0, 1]];
     const states = [[{ pts: paper, face: model.startFace || 'front', z: 0, tags: [], m: ID }]];
     // shown[i]: 手順 i+1 を待っている間に表示する状態。
     // flipBefore の手順は、前の手順が終わったあと（手順と手順の間）に裏返してから表示する
     const shown = [];
+    const key = JSON.stringify([paper, model.startFace || 'front']), old = chain.key === key ? chain.steps : [], now = { key, steps: [] };
+    let same = true;
+    chain = now;
     const steps = model.steps.map((step, i) => {
+      const id = JSON.stringify(step);
+      same = same && !!old[i] && old[i].id === id;
+      if (same) {
+        now.steps.push(old[i]);
+        shown.push(old[i].start);
+        states.push(old[i].post);
+        return Object.assign({}, step, old[i].c);
+      }
       try {
         let start = states[i];
         let pre = null;
@@ -3230,6 +3251,7 @@
           unghost(c.post, joints(c.post).filter((q) => !q.flat).map((q) => q.seg.map((p) => affInv(c.post[q.i].m || ID, p))));
         }
         states.push(c.post);
+        now.steps.push({ id, start, post: c.post, c });
         return Object.assign({}, step, c);
       } catch (e) {
         throw new Error(`${model.id} 手順${i + 1}: ${e.message}`);

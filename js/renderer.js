@@ -69,7 +69,7 @@
   class Renderer {
     constructor(svg, opts) {
       this.svg = svg;
-      this.opts = Object.assign({ pad: 0.3, guides: true, arrows: true, shadow: true }, opts || {});
+      this.opts = Object.assign({ pad: 0.3, guides: true, arrows: true, lines: true, shadow: true }, opts || {});
       this.color = '#e05a47';
       this.vb = null;
       this.vbTarget = null;
@@ -219,7 +219,7 @@
         const valley = g.kind !== 'mountain';
         const color = valley ? '#1f6feb' : '#d9480f';
         const dash = valley ? '7 5' : '10 4 2 4 2 4';
-        if (g.seg) {
+        if (g.seg && this.opts.lines) {
           const [a, b] = g.seg;
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity="0.7" vector-effect="non-scaling-stroke"/>`);
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${color}" stroke-width="2.4" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke"/>`);
