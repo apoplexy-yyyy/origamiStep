@@ -1756,9 +1756,21 @@
     const kin = collapseKin(creases, work, fixed, rise) || petalKin(creases, pieces, fixed);
     if (kin) {
       pieces.forEach((pc, i) => { pc.id = i; pc.plate = kin.plateOf ? kin.plateOf(pc) : 'S' + kin.sectorOf(G.centroid(pc.pts)); });
-      // 倒れてくる先（T）は、内側へ入った左右の紙（X）の上に重なる（同じ高さだと、左右で重なりが違ってしまう）
+      // 重なり順：先（T）＞ 先の裏へ折りこまれる紙（Y）＞ 内側へ入った左右の紙（X）＞ 本体
       if (kin.two) {
-        for (const pc of pieces) if (/^SX/.test(pc.plate)) pc.zEnd -= (n + 1) / 2;
+        // 内側へ入った左右の紙（X）は、折り返したつなぎ目の紙のすぐ上に入り、その上に重なっている紙（角の小さい三角など）の下にもぐる
+        const isX = (i) => /^SX/.test(pieces[i].plate);
+        let base = -Infinity, lo = Infinity;
+        pieces.forEach((pc, i) => {
+          if (!isX(i)) return;
+          lo = Math.min(lo, pc.zEnd);
+          for (const { j } of adj[i]) if (pieces[j].plate === 'SF') base = Math.max(base, pieces[j].zStart);
+        });
+        if (base > -Infinity) pieces.forEach((pc, i) => { if (isX(i)) pc.zEnd = base + 0.5 + 0.4 * (pc.zEnd - lo) / (2 * n + 2); });
+        else for (const pc of pieces) if (/^SX/.test(pc.plate)) pc.zEnd -= (n + 1) / 2;
+        // 先（T）の裏へ折りこまれる紙（Y）は、先のすぐ下に入る（本体の下へ回りこむと、先とのつなぎ目で紙が交差する）
+        const ti = pieces.findIndex((pc) => pc.plate === 'ST'), hT = ti < 0 ? 0 : h[ti], sg = Math.sign(hT) || 1;
+        pieces.forEach((pc, i) => { if (/^SY/.test(pc.plate)) pc.zEnd += (hT - h[i]) * (n + 1) - sg * (n + 1) / 4; });
         cstep.post = finish(pieces);
       }
       cstep.kin = kin;
