@@ -1820,7 +1820,19 @@
         const gap = Math.max(...a.map((p, e) => O.Rigid.V.len(O.Rigid.V.sub(p, b[e]))));
         if (gap < 1e-4) continue;
         const own = spin[q.i] ? A : B;   // 色と向きは、平らに回る紙（曲がっていく紙）にそろえる
-        const tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]].filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
+        let tris = [[a[0], a[1], b[1]], [a[0], b[1], b[0]]];
+        // 台についたまま回る紙と、立ち上がる紙の、角（回る中心）を通るつなぎ目：
+        // あいだに見えるのは、立ち上がる紙のもう1つの角（中心 C）・回る中心・回る紙の角を結ぶ、台の上の三角
+        const yi = spin[q.i] ? q.i : spin[q.j] ? q.j : -1, xi = yi === q.i ? q.j : q.i;
+        if (yi >= 0 && !spin[xi] && r.pieces[xi].moved) {
+          const e = q.seg.findIndex((p) => G.len(G.sub(p, spin[yi].c)) < 1e-6);
+          const xo = r.pieces[xi].pts.find((p) => q.seg.every((s_) => G.len(G.sub(s_, p)) > 1e-6));
+          if (e >= 0 && xo) {
+            const Y = pose[yi], X = pose[xi], c0 = mv3(X.T, xo);
+            tris = [[[c0[0], c0[1], 0], [spin[yi].c[0], spin[yi].c[1], 0], mv3(Y.T, q.seg[1 - e])]];
+          }
+        }
+        tris = tris.filter((tr) => O.Rigid.V.len(O.Rigid.V.cross(O.Rigid.V.sub(tr[1], tr[0]), O.Rigid.V.sub(tr[2], tr[0]))) > 1e-7);
         for (const p3 of tris) {
           const pc = { id: base + k, pts: p3.map((p) => [p[0], p[1]]), face: own.pc.face, tags: [], zStart: own.pc.zStart, zEnd: own.pc.zEnd, moved: true, plate: 'seam' + k };
           pose.push({ id: base + k, pc, R: own.R, T: own.T, p3, at: (A.at + B.at) / 2, with: 'seam' + k });
