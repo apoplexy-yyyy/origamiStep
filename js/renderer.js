@@ -69,7 +69,7 @@
   class Renderer {
     constructor(svg, opts) {
       this.svg = svg;
-      this.opts = Object.assign({ pad: 0.3, guides: true, shadow: true }, opts || {});
+      this.opts = Object.assign({ pad: 0.3, guides: true, arrows: true, shadow: true }, opts || {});
       this.color = '#e05a47';
       this.vb = null;
       this.vbTarget = null;
@@ -224,16 +224,16 @@
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity="0.7" vector-effect="non-scaling-stroke"/>`);
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${color}" stroke-width="2.4" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke"/>`);
         }
-        if (g.arrow) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, color, !valley, g.mode === 'crease'));
+        if (g.arrow && this.opts.arrows) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, color, !valley, g.mode === 'crease'));
       } else if (g.type === 'flip') {
         const bb = g.bbox;
         const cx = (bb.x0 + bb.x1) / 2;
         const w = Math.max(bb.x1 - bb.x0, 0.2);
         const y = bb.y1 + u * 5;
         const from = [cx - w * 0.3, y], to = [cx + w * 0.3, y];
-        out.push(this.arrowSvg(from, to, u, '#7c3aed', false, true, 0.45));
+        if (this.opts.arrows) out.push(this.arrowSvg(from, to, u, '#7c3aed', false, true, 0.45));
         out.push(`<text x="${fmt(cx)}" y="${fmt(y + u * 8.5)}" font-size="${fmt(u * 4.2)}" text-anchor="middle" fill="#7c3aed" font-weight="700">うら返す</text>`);
-      } else if (g.type === 'rotate') {
+      } else if (g.type === 'rotate' && this.opts.arrows) {
         const bb = g.bbox;
         const c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];
         const r = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0) * 0.62;
