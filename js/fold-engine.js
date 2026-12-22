@@ -1683,7 +1683,109 @@
   }
   const near5 = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-5;
 
+  // 引き出す：ほかの形で引き出せないときは、三角の袋を開いてつぶす形（squash-pull）を探す
   function compilePull(facets, step) {
+    try { return compilePullBase(facets, step); } catch (e) {
+      const pts = (step.pulls || []).map((p) => p.at).filter(Boolean);
+      if (!pts.length) throw e;
+      const got = [];
+      for (const p of pts) {
+        const sp = squashPullSpots(facets, p).filter((q) => !got.includes(q) && q.near(p) <= 0.03).sort((x, y) => x.near(p) - y.near(p))[0];
+        if (!sp) throw e;
+        got.push(sp);
+      }
+      const r = squashPullStep(facets, got, step);
+      if (!r) throw e;
+      return r;
+    }
+  }
+  // 三角の袋：三角 ABC の辺のうち2本 L1・L2 を使う。L1 で中の紙を開きながら、L2 で外へ倒すと、
+  // 中の紙が L2 の向こうへ広がって、三角が倍の大きさにつぶれる。
+  // 2つの折りを同時に動かすことで表す（together）。そのまま倒すだけ・開くだけになる組み合わせは除く
+  function squashPullStep(facets, sps, step) {
+    const f1 = sps.map((sp) => sp.f1), f2 = sps.map((sp) => sp.f2);
+    const seq = { type: 'sequence', together: true, parts: [{ type: 'fold', folds: f1 }, { type: 'fold', folds: f2 }] };
+    let r;
+    try { r = compileSequence(facets, seq); } catch (err) { return null; }
+    if (r.type !== 'together') return null;
+    r.squashPull = true;
+    // 矢印：三角から、開いて広がる先へ（折り線は、外へ倒す線だけ）
+    r.guides = sps.map((sp) => ({ type: 'line', seg: sp.L2, kind: 'valley', mode: 'fold', arrow: [G.lerp(sp.at, sp.to, 0.05), G.lerp(sp.at, sp.to, 0.95)] }));
+    if (step.tag) r.post.forEach((f) => { if (f.moved && !f.tags.includes(step.tag)) f.tags.push(step.tag); });
+    return r;
+  }
+  // at を指定すると、その点を含む（近い）三角だけを調べる
+  const squashCache = new WeakMap();
+  function squashPullSpots(facets, at) {
+    // 同じ形を何度も調べないように、ぜんぶの三角の結果を覚えておく
+    if (!squashCache.has(facets)) squashCache.set(facets, squashPullSearch(facets));
+    const all = squashCache.get(facets);
+    return at ? all.filter((sp) => sp.near(at) <= 0.03) : all;
+  }
+  function squashPullSearch(facets, at) {
+    const js = joints(facets).filter((q) => !q.flat && G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3);
+    const segs = [];
+    for (const q of js) if (!segs.some((s) => (near5(s[0], q.seg[0]) && near5(s[1], q.seg[1])) || (near5(s[0], q.seg[1]) && near5(s[1], q.seg[0])))) segs.push(q.seg);
+    const has = (a, b) => segs.some((s) => (near5(s[0], a) && near5(s[1], b)) || (near5(s[0], b) && near5(s[1], a)));
+    const tris = [], seen = new Set(), key = (t) => t.map((p) => p.map((v) => Math.round(v * 1e4)).join()).sort().join('|');
+    for (const s of segs) for (const t of segs) {
+      if (s === t) continue;
+      for (const B of s) for (const B2 of t) {
+        if (!near5(B, B2)) continue;
+        const A = near5(s[0], B) ? s[1] : s[0], C = near5(t[0], B) ? t[1] : t[0];
+        if (!has(A, C) || Math.abs(G.area([A, B, C])) < 1e-4) continue;
+        const k = key([A, B, C]);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const T = [A, B, C], g = G.centroid(T);
+        if (at && !contains(T, at) && G.len(G.sub(at, g)) > 0.03) continue;
+        tris.push(T);
+      }
+    }
+    const out = [];
+    const refl = (p, l) => applyOps(p, [{ type: 'reflect', a: l[0], b: l[1] }], 1);
+    const inside = (P, c) => contains(P, c);
+    for (const T of tris) {
+      const g = G.centroid(T), area = Math.abs(G.area(T));
+      const sides = [[T[0], T[1]], [T[1], T[2]], [T[2], T[0]]];
+      let found = null;
+      for (const L1 of sides) for (const L2 of sides) {
+        if (found || L1 === L2) continue;
+        // 倒した先 T2 と、その隣に開く T3（L1 の像で T2 を折り返した三角）
+        const T2 = T.map((p) => refl(p, L2)), L1b = L1.map((p) => refl(p, L2)), T3 = T2.map((p) => refl(p, L1b));
+        for (const span of [true, false]) for (const g1 of pickGroups(facets, L1, g) || []) {
+          if (found) break;
+          const a = { kind: 'valley', line: L1, move: g, pick: g1 };
+          if (span) a.span = true;
+          let post1;
+          try { post1 = compileFold(facets, { type: 'fold', folds: [a] }).post; } catch (e) { continue; }
+          for (const g2 of pickGroups(post1, L2, g) || []) {
+            const b = { kind: 'valley', line: L2, move: g, pick: g2 };
+            let post2;
+            try { post2 = compileFold(post1, { type: 'fold', folds: [b] }).post; } catch (e) { continue; }
+            // 動いた紙は、ぜんぶ T2 か T3 に入り、T3 にも T2 にも紙があること（三角が倍の大きさにつぶれた形）
+            let in2 = 0, in3 = 0, bad = false;
+            for (const f of post2) {
+              if (Math.abs(G.area(f.pts)) < 1e-6) continue;
+              const o = G.centroid(origPoly(f)), was = facets.find((h) => contains(origPoly(h), o));
+              if (was && near5(aff(was.m || ID, o), aff(f.m || ID, o))) continue;
+              const c = G.centroid(f.pts);
+              if (inside(T2, c)) in2++; else if (inside(T3, c)) in3++; else { bad = true; break; }
+            }
+            if (bad || !in2 || !in3) continue;
+            let r;
+            try { r = compileSequence(facets, { type: 'sequence', together: true, parts: [{ type: 'fold', folds: [a] }, { type: 'fold', folds: [b] }] }); } catch (e) { continue; }
+            if (r.type !== 'together') continue;
+            found = { at: g, tri: T, f1: a, f2: b, area, L2, to: G.centroid(T3), near: (p) => (contains(T, p) ? 0 : G.len(G.sub(p, g))) };
+            break;
+          }
+        }
+      }
+      if (found) out.push(found);
+    }
+    return out;
+  }
+  function compilePullBase(facets, step) {
     const pts = (step.pulls || []).map((p) => p.at).filter(Boolean);
     if (!pts.length) throw new Error('引き出す：引き出す所の点がありません');
     const all = pullSpots(facets);
@@ -2662,12 +2764,14 @@
       }
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
-      case 'sequence': case 'together': return pre + (step.together && !step.apart && flipCount(step.parts) > 1 ? unflipSteps(step.parts) : step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
+      case 'together': if (step.squashPull) return pre + '角をつまんで外へ引き出し、平らにつぶします。';
+      // fallthrough
+      case 'sequence': return pre + (step.together && !step.apart && flipCount(step.parts) > 1 ? unflipSteps(step.parts) : step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
     }
   }
 
-  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { autoText, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

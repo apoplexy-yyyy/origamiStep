@@ -397,6 +397,20 @@
       if (y) out.push({ step: { type: 'pull', pulls: [x, y].sort((p, q) => p.O[0] - q.O[0]).map(at) } });
       out.push({ step: { type: 'pull', pulls: [at(x)] } });
     }
+    // 三角の袋を開いてつぶす形。左右に同じ大きさの三角があれば、2つ同時を先にすすめる
+    // （上の候補のうち、ほかの形では引き出せず、三角をつぶす形になってしまうものは除く）
+    const real = out.filter((c) => { try { return !O.Engine.compileStep(facets, c.step).squashPull; } catch (e) { return true; } });
+    out.length = 0;
+    out.push(...real);
+    {
+      const sq = O.Engine.squashPullSpots(facets).sort((x, y) => x.at[0] - y.at[0]);
+      const used = new Set();
+      sq.forEach((x, i) => {
+        const j = sq.findIndex((q, k) => k > i && !used.has(k) && Math.abs(q.area - x.area) < 1e-6 && Math.abs(q.at[1] - x.at[1]) < 1e-4);
+        if (j >= 0 && !used.has(i)) { used.add(j); out.push({ step: { type: 'pull', pulls: [x, sq[j]].map((q) => ({ at: rp(q.at) })) } }); }
+      });
+      sq.forEach((x) => out.push({ step: { type: 'pull', pulls: [{ at: rp(x.at) }] } }));
+    }
     return out;
   }
 
