@@ -1706,8 +1706,41 @@
     const f1 = sps.map((sp) => sp.f1), f2 = sps.map((sp) => sp.f2);
     const seq = { type: 'sequence', together: true, parts: [{ type: 'fold', folds: f1 }, { type: 'fold', folds: f2 }] };
     let r;
-    try { r = compileSequence(facets, seq); } catch (err) { return null; }
-    if (r.type !== 'together') return null;
+    try {
+      const chain = chainParts(facets, seq);
+      // 2つの折りで表すと、袋どうしの上下が逆になってしまう。本当は、袋ごとに開くだけなので、
+      // 袋どうしの上下はもとのまま。袋の中の紙は、外へ倒した側（T2）では1回返るので逆、開いた先（T3）ではもとの順
+      const jsAll = joints(facets);
+      for (const sp of sps) {
+        const refl = (p, l) => applyOps(p, [{ type: 'reflect', a: l[0], b: l[1] }], 1);
+        const T2 = sp.tri.map((p) => refl(p, sp.L2)), L1b = sp.f1.line.map((p) => refl(p, sp.L2)), T3 = T2.map((p) => refl(p, L1b));
+        const items = [];
+        chain.post.forEach((f, i) => {
+          const o = G.centroid(origPoly(f)), w = facets.findIndex((h) => contains(origPoly(h), o));
+          if (w < 0 || near5(aff(facets[w].m || ID, o), aff(f.m || ID, o))) return;
+          const c = G.centroid(f.pts), area = contains(T2, c) ? 2 : contains(T3, c) ? 3 : 0;
+          if (area) items.push({ i, w, area });
+        });
+        // 袋：動いた紙どうしの、外へ倒す線の上ではないつながり
+        const ws = new Set(items.map((x) => x.w)), root = new Map([...ws].map((w) => [w, w]));
+        const find = (x) => (root.get(x) === x ? x : (root.set(x, find(root.get(x))), root.get(x)));
+        const onL2 = (seg) => seg.every((p) => Math.abs(G.cross(G.norm(G.sub(sp.L2[1], sp.L2[0])), G.sub(p, sp.L2[0]))) < 1e-6);
+        for (const q of jsAll) if (ws.has(q.i) && ws.has(q.j) && !onL2(q.seg)) root.set(find(q.i), find(q.j));
+        const top = new Map();
+        for (const w of ws) top.set(find(w), Math.max(top.get(find(w)) ?? -Infinity, facets[w].z));
+        for (const area of [2, 3]) {
+          const xs = items.filter((x) => x.area === area);
+          const zs = xs.map((x) => chain.post[x.i].z).sort((p, q) => p - q);
+          const key = (x) => top.get(find(x.w)) * 1e4 + (area === 2 ? -1 : 1) * facets[x.w].z;
+          xs.sort((p, q) => key(p) - key(q)).forEach((x, k) => { chain.post[x.i].z = zs[k]; });
+        }
+      }
+      r = compileTogether(facets, chain);
+    } catch (err) { return null; }
+    if (r.apart || r.type !== 'together') return null;
+    // 重なりの順は、動きの途中も、できあがりの順（袋ごとに開く）で決める
+    const pose0 = r.poseAt;
+    r.poseAt = (t) => pose0(t).map((it) => Object.assign(it, { at: it.pc.zEnd, with: 'sq' + it.id }));
     r.squashPull = true;
     // 矢印：三角から、開いて広がる先へ（折り線は、外へ倒す線だけ）
     r.guides = sps.map((sp) => ({ type: 'line', seg: sp.L2, kind: 'valley', mode: 'fold', arrow: [G.lerp(sp.at, sp.to, 0.05), G.lerp(sp.at, sp.to, 0.95)] }));

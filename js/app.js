@@ -166,6 +166,7 @@
   }
 
   function stepKind(cs) {
+    if (cs.squashPull) return 'pull';
     if (cs.type === 'crease' || cs.type === 'flip' || cs.type === 'rotate' || cs.type === 'decorate' || cs.type === 'collapse' || cs.type === 'pull' || cs.type === 'squash' || cs.type === 'reverse') return cs.type;
     if (cs.type === 'sequence' || cs.type === 'together') {
       const acts = cs.acts || cs.parts;
