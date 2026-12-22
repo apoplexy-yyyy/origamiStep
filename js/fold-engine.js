@@ -1779,12 +1779,45 @@
       const e1 = V3.norm(V3.sub(b, a)), w = V3.sub(c, a), e2 = V3.norm(V3.sub(w, V3.mul(e1, V3.dot(w, e1))));
       return [e1, e2, V3.cross(e1, e2)];
     };
+    // 台についたまま回る紙（持ち上がらない紙）の角は、立ち上がる紙のふち（もう1つの角 → 先の角）の上をすべるように回す
+    const fit = spin.map((sp, i) => {
+      if (!sp || hinge[i]) return null;
+      for (const q of seams) {
+        const o = q.i === i ? q.j : q.j === i ? q.i : -1;
+        if (o < 0 || spin[o] || !r.pieces[o].moved) continue;
+        const e = q.seg.findIndex((p) => G.len(G.sub(p, sp.c)) < 1e-6);
+        const xo = r.pieces[o].pts.find((p) => q.seg.every((s_) => G.len(G.sub(s_, p)) > 1e-6));
+        if (e >= 0 && xo) return { o, tip: q.seg[1 - e], xo };
+      }
+      return null;
+    });
+    const angleAt = (pose, t) => {
+      const out = new Map();
+      fit.forEach((f, i) => {
+        if (!f) return;
+        const sp = spin[i], key = sp.c.map((v) => v.toFixed(6)).join(','), rr = G.len(G.sub(f.tip, sp.c));
+        const a3 = mv3(pose[f.o].T, f.tip), c3 = mv3(pose[f.o].T, f.xo), a = [a3[0], a3[1]], c = [c3[0], c3[1]];
+        // c → a の線分の上で、回る中心から rr の点
+        const d = G.sub(a, c), w = G.sub(c, sp.c), A2 = d[0] * d[0] + d[1] * d[1], B2 = 2 * (d[0] * w[0] + d[1] * w[1]), C2 = w[0] * w[0] + w[1] * w[1] - rr * rr;
+        const disc = B2 * B2 - 4 * A2 * C2;
+        if (A2 < 1e-12 || disc < 0) return;
+        const us = [(-B2 - Math.sqrt(disc)) / (2 * A2), (-B2 + Math.sqrt(disc)) / (2 * A2)].filter((u) => u >= -1e-6 && u <= 1 + 1e-6);
+        if (!us.length) return;
+        const P = G.add(c, G.mul(d, us[0])), u0 = G.sub(f.tip, sp.c), u1 = G.sub(P, sp.c);
+        let th = Math.atan2(u0[0] * u1[1] - u0[1] * u1[0], u0[0] * u1[0] + u0[1] * u1[1]);
+        if (Math.sign(th) !== Math.sign(sp.ang) && Math.abs(th) > 1e-6) return;
+        out.set(key, th);
+      });
+      return out;
+    };
     const pose0 = r.poseAt;
     r.poseAt = (t) => {
-      const pose = pose0(t).map((it, i) => {
+      const raw = pose0(t), fitted = t > 0 && t < 1 ? angleAt(raw, t) : new Map();
+      const pose = raw.map((it, i) => {
         const sp = spin[i];
         if (sp) {
-          const th = sp.ang * ease(Math.max(0, Math.min(1, t))), co = Math.cos(th), si = Math.sin(th);
+          const key = sp.c.map((v) => v.toFixed(6)).join(','), th = fitted.has(key) ? fitted.get(key) : sp.ang * ease(Math.max(0, Math.min(1, t)));
+          const co = Math.cos(th), si = Math.sin(th);
           const R = [[co, -si, 0], [si, co, 0], [0, 0, 1]];
           const T = { R, d: [sp.c[0] - (co * sp.c[0] - si * sp.c[1]), sp.c[1] - (si * sp.c[0] + co * sp.c[1]), 0] };
           Object.assign(it, { T, R, p3: it.pc.pts.map((p) => mv3(T, p)) });
