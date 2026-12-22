@@ -232,14 +232,15 @@
     for (const [r, v] of first) if (!set(r, v)) return none;
     const vars = Array.from(cost.keys()).filter((r) => r !== 0).sort((a, b) => Math.abs(cost.get(b)) - Math.abs(cost.get(a)));
     const price = () => vars.reduce((s, r) => s + (val.has(r) && val.get(r) * cost.get(r) < 0 ? Math.abs(cost.get(r)) : 0), 0);
-    // 前後の関係から、1列の順位にする（ひとめぐりしていたら null）。決まらないところは、元の順位の小さい方から
+    // 前後の関係から、1列の順位にする（ひとめぐりしていたら null）。決まらないところは、元の順位（opts.order があればその値）の小さい方から
+    const low = (i) => (opts.order ? opts.order[i] : facets[i].z);
     const rank = () => {
       const up = facets.map(() => []), deg = new Array(n).fill(0), z = new Array(n);
       pairs.forEach(([i, j], k) => { const v = val.get(cls[k][0]) * cls[k][1], [lo, hi] = v > 0 ? [j, i] : [i, j]; up[lo].push(hi); deg[hi]++; });
       const left = new Set(facets.map((_, i) => i));
       for (let r = 0; r < n; r++) {
         let b = -1;
-        for (const i of left) if (!deg[i] && (b < 0 || facets[i].z < facets[b].z)) b = i;
+        for (const i of left) if (!deg[i] && (b < 0 || low(i) < low(b))) b = i;
         if (b < 0) return null;
         z[b] = r; left.delete(b);
         for (const j of up[b]) deg[j]--;

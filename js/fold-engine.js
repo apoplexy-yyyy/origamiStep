@@ -3106,7 +3106,7 @@
 
   // ---- 重なり順の確かめと直し（js/layers.js）--------------------------------
   // 折り上がりの重なり順が、実物の紙でありうるかを確かめる。ありえなければ、ありうる順のうち、元の決め方にいちばん近いものに直す。
-  // step.front: [{ at:[x,y], paper:[x,y] }] … 折り上がりの点 at で、元の紙の点 paper を含む面がいちばん上に見える（ありうる順が複数あるときに選ぶ）
+  // step.front: [{ at:[x,y], paper:[x,y] }] … 折り上がりの点 at で、元の紙の点 paper を含む面がいちばん上に見える（ありうる順が複数あるときに選ぶ）。back:true をつけると、裏から見ていちばん手前（いちばん下）
   // 直せないときは c.layerIssue に入れる（紙が突き抜けている。折り線か、動かす層の指定が実物と違う）
   const sameMotion = (P) => { const k = P.map((p) => JSON.stringify([p.ops, p.kind, p.sub, p.plate])), odd = P.map((p) => (reflectCount(p.ops || []) % 2 ? -1 : 1)); return (i, j) => (k[i] === k[j] ? odd[i] * Math.sign(P[i].zStart - P[j].zStart) : 0); };
   const bothStill = (P) => (i, j) => (P[i].moved || P[j].moved ? 0 : Math.sign(P[i].zStart - P[j].zStart));
@@ -3117,7 +3117,7 @@
       const here = post.map((_, i) => i).filter((i) => contains(post[i].pts, h.at));
       const top = here.filter((i) => contains(origPoly(post[i]), h.paper) || G.len(G.sub(aff(post[i].m || ID, h.paper), h.at)) < 1e-4 && contains(origPoly(post[i]), affInv(post[i].m || ID, h.at)) && G.len(G.sub(affInv(post[i].m || ID, h.at), h.paper)) < 1e-3);
       if (!top.length) throw new Error('重なり順の指定（front）：その点に、指定した紙がありません');
-      for (const j of here) if (!top.includes(j)) over.add(top[0] + '|' + j);
+      for (const j of here) if (!top.includes(j)) over.add(h.back ? j + '|' + top[0] : top[0] + '|' + j);
     }
     return (i, j) => (over.has(i + '|' + j) ? 1 : over.has(j + '|' + i) ? -1 : 0);
   }
@@ -3126,17 +3126,20 @@
   function layerOrders(c, front, max, known) {
     const post = c.post, P = c.pieces, rule = frontRule(post, front), js = known ? known.js : O.Layers.joints(post), conditions = known ? known.conditions : O.Layers.conditions(post, js), area = known ? known.area : O.Layers.overlapPairs(post);
     const prefer = (i, j) => Math.sign(post[i].z - post[j].z);
+    // 長い角を細くする畳む（kin.two）では、左右の紙（SX）が、動かない紙（SF）の手前をかすめて入る。折り上がりで重ならない組は、その前後に合わせる
+    const top = c.kin && c.kin.two ? Math.max(...P.map((p, i) => (p.plate === 'SF' ? post[i].z : -Infinity))) : 0;
+    const order = c.kin && c.kin.two ? post.map((f, i) => (String(P[i].plate).startsWith('SX') ? Math.max(f.z, top + 0.5) : f.z)) : null;
     const sets = [];
     for (const keep of [sameMotion(P), bothStill(P)]) {
       let clash = false;
       const fixed = (i, j) => { const a = keep(i, j), b = rule(i, j); if (a && b && a !== b) clash = true; return b || a; };
-      const r = O.Layers.solve(post, prefer, fixed, { max: max || 1, joints: js, conditions, area, nodes: known ? 400 : 8000 });
+      const r = O.Layers.solve(post, prefer, fixed, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000 });
       sets.push(clash ? [] : r);
       if (r.length && !clash && r[0].cost < 0.01 && !(max > 1)) break;
     }
     const [a, b] = sets;
     // front があるのに合う順がなければ、動かない紙の順も変えてよいことにする（折ったあとで形を整える手順。下にもぐった紙を表へ出すなど）
-    if (front && !a.length && !(b && b.length)) return O.Layers.solve(post, prefer, rule, { max: max || 1, joints: js, conditions, area, nodes: known ? 400 : 8000 });
+    if (front && !a.length && !(b && b.length)) return O.Layers.solve(post, prefer, rule, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000 });
     if (max > 1) return a.concat(b || []).sort((x, y) => x.cost - y.cost);
     return !b || !b.length || (a.length && a[0].cost < 2 * b[0].cost) ? a : b;
   }
@@ -3188,8 +3191,12 @@
       c.layerIssue = { count: bad.length, at: (bad.find((b) => b.at) || {}).at || null };
       return;
     }
+    // 始めも終わりも、動かない紙の下に隠れている紙は、途中も手前へ出さない（内側で折りこむ手順）
+    const still = c.pieces.map((q, k) => k).filter((k) => !c.pieces[k].moved);
+    const over = (pts, z, zk) => still.some((k) => zk(k) > z && Math.abs(G.area(O.Rigid.overlap2(pts, c.pieces[k].pts))) > 1e-6);
+    const inside = (pc, i) => over(pc.pts, pc.zStart, (k) => c.pieces[k].zStart) && over(c.post[i].pts, r[0].z[i], (k) => r[0].z[k]);
     c.pieces.forEach((pc, i) => {
-      if (pc.zHold == null) pc.zHold = pc.moved && pc.kind === 'valley' && pc.zLift != null ? pc.zLift : pc.zStart;
+      if (pc.zHold == null) pc.zHold = pc.moved && pc.kind === 'valley' && pc.zLift != null && !inside(pc, i) ? pc.zLift : pc.zStart;
       pc.zEnd = r[0].z[i];
       c.post[i].z = r[0].z[i];
     });
