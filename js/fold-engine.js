@@ -168,16 +168,22 @@
     return loose ? loosen(items, facets, facets, 0, loose) : items;
   }
 
+  // 面の、元の紙での形とその範囲。同じ面を何度も調べるので、覚えておく
+  const boxOfPts = new WeakMap();
+  function origBox(f) {
+    const m = f.m || ID, had = boxOfPts.get(f.pts);
+    if (had && had.m === m) return had;
+    const poly = origPoly(f), xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+    const box = { m, poly, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    boxOfPts.set(f.pts, box);
+    return box;
+  }
   // A と B が元の紙で共有している辺（元の座標の区間）の一覧
   function sharedSegs(A, B) {
-    const pa = origPoly(A), pb = origPoly(B), segs = [];
+    const a = origBox(A), b = origBox(B), segs = [];
     // 離れている面どうしは、調べるまでもない
-    for (const k of [0, 1]) {
-      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-      for (const p of pa) { if (p[k] < a0) a0 = p[k]; if (p[k] > a1) a1 = p[k]; }
-      for (const p of pb) { if (p[k] < b0) b0 = p[k]; if (p[k] > b1) b1 = p[k]; }
-      if (a1 < b0 - 1e-4 || b1 < a0 - 1e-4) return segs;
-    }
+    if (a.x1 < b.x0 - 1e-4 || b.x1 < a.x0 - 1e-4 || a.y1 < b.y0 - 1e-4 || b.y1 < a.y0 - 1e-4) return segs;
+    const pa = a.poly, pb = b.poly;
     for (let i = 0; i < pa.length; i++) {
       const p = pa[i], q = pa[(i + 1) % pa.length];
       const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
@@ -216,6 +222,11 @@
       }
     }
     return out;
+  }
+  // 折ると紙のつながりが切れるか（つながっていた辺の数が、折る前と折ったあとで変わる）。折りすじの交点の近くにできる、ごく短い辺は数えない
+  function torn(pieces, post) {
+    const count = (fs) => joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
+    return count(pieces) !== count(post);
   }
   // start（面の番号）から、ok(joint) のつながりをたどって着ける面の集まり
   function spread(js, start, ok) {
@@ -842,7 +853,8 @@
       }
     });
 
-    if (!swingWhole(pieces, subs) && subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
+    // ownOrder: 重なり順は、呼んだ側で決める
+    if (!swingWhole(pieces, subs) && !step.ownOrder && subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
 
     const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
@@ -883,6 +895,13 @@
 
   // 2つの凸多角形が、面積をもって重なっているか
   function overlaps(P, Q) {
+    // 範囲が離れていれば、調べるまでもない
+    for (const k of [0, 1]) {
+      let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+      for (const p of P) { if (p[k] < p0) p0 = p[k]; if (p[k] > p1) p1 = p[k]; }
+      for (const q of Q) { if (q[k] < q0) q0 = q[k]; if (q[k] > q1) q1 = q[k]; }
+      if (p1 <= q0 || q1 <= p0) return false;
+    }
     let out = P;
     const c = G.centroid(Q);
     for (let i = 0; i < Q.length && out.length >= 3; i++) {
@@ -1373,7 +1392,7 @@
   // 剛体のままで先の山谷を反転できるのは、開く角度 a が 90°（左右合わせて180°、平らに開ききった）ときだけ。
   // そこで  A 折る前 → B 開く → C 開ききって立ち上げる → D 折り線を反転して内側へ押し込む → E 平らに畳む  と動かす。
   // 手前の半分・奥の半分は、背以外でつながっている面をすべて含む（つながりを保つため、足の付け根の上の羽や胴体も一緒に開く）。
-  function compileReverse(facets, step) {
+  function compileReverse(facets, step, strict) {
     const [la, lb] = step.line;
     const [ha, hb] = step.hinge;
     const tipSign = Math.sign(G.side(step.tip, la, lb));
@@ -1451,6 +1470,8 @@
     for (const pc of pieces) if (pc.isTip && pc.plate !== 'ground') pc.ops = [{ type: 'reflect', a: la, b: lb }];
     if (step.tag) for (const pc of pieces) if (pc.isTip && pc.plate !== 'ground') pc.tags.push(step.tag);
 
+    if (strict && torn(pieces, finish(pieces))) throw new Error('中割り：紙のつながりが切れるので折れません');
+
     // 機構の定数
     const R3 = O.Rigid;
     const P2 = lineX(la, lb, ha, hb);
@@ -1524,13 +1545,14 @@
     if (!best) return null;
     const zs = [...new Set(hit.map(z))], pick = (list) => [...new Set(list.map((i) => zs.indexOf(z(i))))].sort((a, b) => a - b);
     const folds = [['mountain', best.F], ['valley', best.B]].map(([kind, list]) => Object.assign({ kind, line: step.line, move: at, pick: pick(list) }, step.tag ? { tag: step.tag } : {}));
-    const c = compileFold(facets, { type: 'fold', folds });
+    const c = compileFold(facets, { type: 'fold', folds, ownOrder: true });
     // 先は、手前の半分のすぐ裏と、奥の半分のすぐ手前に入る（折り返すので、順は逆になる）
     // 動くほうが残りより大きいのは、先ではなく胴のほうを折ろうとしている（折り線が、先と反対へ傾いている）
     const size = (on) => c.pieces.reduce((t, pc) => t + (pc.moved === on ? Math.abs(G.area(pc.pts)) : 0), 0);
     if (size(true) > size(false)) return null;
     // 先の中に、前の手順で折りこんだ紙があるときも、手前の半分と奥の半分に分ける
     for (const pc of c.pieces) if (pc.moved) { pc.sub = pc.zStart > best.cut ? 0 : 1; pc.kind = folds[pc.sub].kind; }
+    if (typeof wrapKin(c, { folds }) === 'string') return null;   // 動かせない形なら、時間のかかる重なりの計算をしない
     const mv = c.pieces.filter((pc) => pc.moved), F = mv.filter((pc) => pc.kind === 'mountain'), B = mv.filter((pc) => pc.kind === 'valley');
     // 入る所：折り返した先と重なる紙のうち、手前の半分のいちばん奥と、奥の半分のいちばん手前の間。
     // 手前の半分か奥の半分かは、もとの紙で、背の線のどちら側にあるかで分かる
@@ -1564,8 +1586,8 @@
     for (const pc of c.pieces) { delete pc.zLift; delete pc.zHold; }
     c.post = finish(c.pieces);
     c.type = 'reverse';
-    if (typeof wrapKin(c, { folds }) === 'string') return null;   // 動かせない形なら、時間のかかる重なりの計算をしない
     settle(c, Object.assign({}, step, { type: 'fold' }));
+    if (c.layerIssue) return null;      // どう重ねても紙が突き抜ける形
     wrapMotion(c, { folds });
     return c.wrap ? c : null;
   }
@@ -3380,13 +3402,15 @@
     return { parts, pieces: parts[0].pieces, post: cur, guides, stageGroups: stageGroups.length ? stageGroups : null };
   }
 
-  function compileStep(facets, step) {
-    const c = compileRaw(facets, step);
+  // strict: 候補をさがすとき用。紙が動かない・ちぎれる形なら、時間のかかる重なり順の計算をせずに、エラーにする
+  function compileStep(facets, step, strict) {
+    const c = compileRaw(facets, step, strict);
+    if (strict && (!c.pieces.some((p) => p.moved) || torn(c.pieces, c.post))) throw new Error('この形には折れません');
     settle(c, step);
     if (step.wrap && c.type !== 'reverse') wrapMotion(c, step);
     return c;
   }
-  function compileRaw(facets, step) {
+  function compileRaw(facets, step, strict) {
     switch (step.type) {
       case 'sequence': return compileSequence(facets, step);
       case 'petal': return compilePetal(facets, step);
@@ -3395,9 +3419,9 @@
       case 'squash': return compileSquash(facets, step);
       case 'reverse': {
         try {
-          const r = compileReverse(facets, step);
-          // 折り上がりが突き抜けるのは、背の曲がった先にあてはめたとき。曲がり用の折り方でできるなら、そちらにする
-          if (!step.plain && O.Layers && O.Layers.check(r.post).length) {
+          const r = compileReverse(facets, step, strict);
+          // 折り上がりが突き抜けたり、紙がちぎれたりするのは、背の曲がった先にあてはめたとき。曲がり用の折り方でできるなら、そちらにする
+          if (!step.plain && O.Layers && ((!strict && torn(r.pieces, r.post)) || O.Layers.check(r.post).length)) {
             try { const c = compileReverseBent(facets, step); if (c) return c; } catch (_) { /* できなければ、もとの折り方のまま */ }
           }
           return r;

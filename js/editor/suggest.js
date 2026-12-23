@@ -424,13 +424,9 @@
   // 折れるか：動く面があり、途中の形もこわれない。花弁折りは、左右のふちの下の層も一緒に動くこと
   function works(facets, step) {
     try {
-      const c = O.Engine.compileStep(facets, step);
-      if (!c.pieces.some((p) => p.moved)) return false;
+      // true: 動く面がない形と、つながっていた辺が折ったあとに離れる形は、ここでエラーになる
+      const c = O.Engine.compileStep(facets, step, true);
       if (step.type === 'petal' && ![0, 1].every((i) => c.pieces.some((p) => p.plate === 'flap' + i) && c.pieces.some((p) => p.plate === 'side' + i))) return false;
-      // つながっていた辺が、折ったあとも離れていないこと
-      //（折りすじの交点の近くにできる、ごく短い辺は数えない）
-      const count = (fs) => O.Engine.joints(fs).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3).length;
-      if (count(c.pieces) !== count(c.post)) return false;
       // 袋の上にほかの紙がかぶさっていて、開くとぶつかるものは除く
       if ((step.type === 'squash' || c.tipFold) && [0.3, 0.5, 0.7].some((t) => O.Engine.frame(c, t, { check: true }).issues.some((q) => q.type === 'penetration'))) return false;
       return [0.2, 0.5, 0.8, 1].every((t) => O.Engine.frame(c, t).every((f) => f.pts.every((p) => isFinite(p[0]) && isFinite(p[1]))));
