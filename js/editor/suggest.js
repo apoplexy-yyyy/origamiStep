@@ -509,7 +509,8 @@
       const key = keyOf(c.step, c.tip);
       if (seen.has(key)) continue;
       seen.add(key);
-      if (works(facets, c.step)) list.push(c.step);
+      // 背が曲がった先の中割り折りは計算が重いので、ここではさがさない（線を引いたときに reverseAt がさがす）
+      if (works(facets, type === 'reverse' ? Object.assign({ plain: true }, c.step) : c.step)) list.push(c.step);
       if (list.length >= 8) break;
     }
     return list;

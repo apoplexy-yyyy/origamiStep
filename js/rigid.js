@@ -158,16 +158,19 @@
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const A = items[i], B = items[j];
-        const r = relation(A, B, opts.tol);
+        let r = relation(A, B, opts.tol);
+        // fixed：前後が決まっている組（重なって見えるときだけ使う）
+        const fx = r.rel && opts.fixed ? opts.fixed(A, B) : 0;
+        if (fx || fx === null) r = { rel: fx || 0 };
         if (r.rel > 0) { above[j].push(i); indeg[i]++; }
         else if (r.rel < 0) { above[i].push(j); indeg[j]++; }
         if (r.rel) {
-          rels.set(A.id + '|' + B.id, r.rel);
+          if (!fx) rels.set(A.id + '|' + B.id, r.rel);
           if (A.group != null && A.group === B.group) sameGroup.add(A.id + '|' + B.id);
         }
         if (!opts.check) continue;
         if (r.zfight) issues.push({ type: 'zfight', a: A.id, b: B.id });
-        if (isAdj(A, B)) continue;  // つながった面は折り線で接しているので衝突判定から除く
+        if (fx || fx === null || isAdj(A, B)) continue;  // つながった面は折り線で接しているので衝突判定から除く
         const x = edgePierces(A, B) || edgePierces(B, A);
         if (x) issues.push({ type: 'penetration', a: A.id, b: B.id, at: x });
         else if (r.mixed) issues.push({ type: 'stack', a: A.id, b: B.id });
