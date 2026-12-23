@@ -6,6 +6,8 @@
   'use strict';
   const G = O.G;
   const $ = (s, r) => (r || document).querySelector(s);
+  // 英語のページでは js/i18n.js が訳す。日本語のページでは、そのまま
+  const T = (s) => (O.tr ? O.tr(s) : s), TH = (h) => (O.trHtml ? O.trHtml(h) : h);
   const DRAFT_KEY = 'origami-step.draft';
 
   // ---- 紙の形・手順の種類 ----------------------------------------------------
@@ -451,7 +453,7 @@
 
   function renderCanvas() {
     const st = canvasState();
-    $('#ed-canvas-label').textContent = st.label;
+    $('#ed-canvas-label').textContent = T(st.label);
     renderer.setColor('#e05a47');
     let bb = G.bbox(st.facets.map((f) => f.pts));
     for (const g of st.guides) if (g.type === 'line') { if (g.seg) bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
@@ -490,7 +492,7 @@
           if (lit) for (const q of [a, b]) out.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${u * 1.1}" fill="${col}" vector-effect="non-scaling-stroke"/>`);
         } else {
           out.push(`<circle cx="${v[0]}" cy="${v[1]}" r="${u * (lit ? 2 : 1.4)}" fill="${lit ? col : '#fff'}" stroke="${col}" stroke-width="${lit ? 3 : 2}" opacity="${dim ? 0.3 : 1}" vector-effect="non-scaling-stroke"/>`);
-          out.push(`<text x="${v[0] + u * 2}" y="${v[1] - u * 1.6}" font-size="${u * 3.2}" fill="${col}" font-weight="700" opacity="${dim ? 0.3 : 1}">${esc(label)}</text>`);
+          out.push(`<text x="${v[0] + u * 2}" y="${v[1] - u * 1.6}" font-size="${u * 3.2}" fill="${col}" font-weight="700" opacity="${dim ? 0.3 : 1}">${esc(T(label))}</text>`);
         }
       });
     }
@@ -512,7 +514,7 @@
     }
     svg.innerHTML = out.join('');
     svg.classList.toggle('picking', picking);
-    $('#ed-tool-msg').textContent = active ? toolMessage() : '右の手順の「図で指定」を押すと、ここをクリックして点や線を決められます。';
+    $('#ed-tool-msg').textContent = T(active ? toolMessage() : '右の手順の「図で指定」を押すと、ここをクリックして点や線を決められます。');
   }
 
   // 手順の中の点・線の項目をすべてたどる
@@ -678,7 +680,7 @@
   function renderSteps() {
     const ol = $('#ed-steps');
     const steps = doc.model.steps;
-    ol.innerHTML = steps.map((s, i) => {
+    ol.innerHTML = TH(steps.map((s, i) => {
       const bad = res.errStep >= 0 && i >= res.errStep;
       const thru = !bad && res.m.compiled[i] && res.m.compiled[i].layerIssue;
       const flat = !bad && res.m.compiled[i] && res.m.compiled[i].wrapIssue;
@@ -692,11 +694,11 @@
           <button data-act="del" data-i="${i}" title="削除">✕</button>
         </span>
       </li>`;
-    }).join('') || '<li class="ed-empty">まだ手順がありません。下の「手順を追加」から始めましょう。</li>';
+    }).join('') || '<li class="ed-empty">まだ手順がありません。下の「手順を追加」から始めましょう。</li>');
     revealStep(ol);
-    $('#ed-status').textContent = res.errStep >= 0
+    $('#ed-status').textContent = T(res.errStep >= 0
       ? `手順 ${res.errStep + 1} を直してください：${res.err}`
-      : steps.length ? `${steps.length} 手順、すべて折れます。` : '';
+      : steps.length ? `${steps.length} 手順、すべて折れます。` : '');
     $('#ed-status').classList.toggle('bad', res.errStep >= 0);
   }
 
@@ -1051,19 +1053,19 @@
     pickDraws = [];
     picksWait = false;
     if (sel < 0 || sel >= doc.model.steps.length) {
-      box.innerHTML = '<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>';
+      box.innerHTML = TH('<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>');
       return;
     }
     const step = doc.model.steps[sel];
     const path = ['model', 'steps', sel];
-    box.innerHTML = `<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
+    box.innerHTML = TH(`<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
       ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${layersHtml(step)}${joinHtml()}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
         <textarea id="ed-json" rows="10" spellcheck="false">${esc(JSON.stringify(step, null, 1))}</textarea>
         <button data-act="json">この内容にする</button><span id="ed-json-msg" class="ed-err"></span>
       </details>
-      ${sel < doc.model.steps.length - 1 ? `<button class="ed-delfrom" data-act="delfrom" data-i="${sel}">この手順以降をすべて消す（手順 ${sel + 1}〜${doc.model.steps.length}）</button>` : ''}`;
+      ${sel < doc.model.steps.length - 1 ? `<button class="ed-delfrom" data-act="delfrom" data-i="${sel}">この手順以降をすべて消す（手順 ${sel + 1}〜${doc.model.steps.length}）</button>` : ''}`);
     drawPicks(box);
     picksLater = false;
     if (picksWait) requestAnimationFrame(() => setTimeout(() => { if (picksWait) renderForm(); }, 0));
@@ -1075,8 +1077,8 @@
       const v = getAt(doc, el.dataset.meta.split('.'));
       if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
     }
-    $('#ed-paper').innerHTML = Object.entries(PAPERS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('') +
-      (md.paper === 'custom' ? '<option value="custom">見本と同じ形</option>' : '');
+    $('#ed-paper').innerHTML = TH(Object.entries(PAPERS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('') +
+      (md.paper === 'custom' ? '<option value="custom">見本と同じ形</option>' : ''));
     $('#ed-paper').value = md.paper;
   }
 
@@ -1160,12 +1162,12 @@
       case 'down': [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; sel = i + 1; break;
       case 'dup': steps.splice(i + 1, 0, JSON.parse(JSON.stringify(steps[i]))); sel = i + 1; break;
       case 'del':
-        if (!confirm(`手順 ${i + 1} を削除しますか？`)) return;
+        if (!confirm(T(`手順 ${i + 1} を削除しますか？`))) return;
         steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); active = null; break;
       case 'join': steps.splice(i, 2, joinSteps(steps[i], steps[i + 1])); sel = i; active = null; break;   // 手順 i と次の手順
       case 'split': steps.splice(i, 1, ...splitStep(steps[i])); sel = i; active = null; break;
       case 'delfrom':   // 手順 i から最後まで
-        if (!confirm(`手順 ${i + 1} から手順 ${steps.length} まで（${steps.length - i} 手順）を、すべて削除しますか？\n元には戻せません。`)) return;
+        if (!confirm(T(`手順 ${i + 1} から手順 ${steps.length} まで（${steps.length - i} 手順）を、すべて削除しますか？\n元には戻せません。`))) return;
         steps.splice(i); sel = steps.length - 1; active = null; break;
       case 'pick':
         active = active && samePath(active.path, path) && active.mode === b.dataset.mode ? null : { path, mode: b.dataset.mode, pending: [] };
@@ -1202,7 +1204,7 @@
           if (!v || !SCHEMA[v.type]) throw new Error('type が正しくありません');
           steps[sel] = v;
           active = null;
-        } catch (err) { $('#ed-json-msg').textContent = 'JSON を読めませんでした：' + err.message; return; }
+        } catch (err) { $('#ed-json-msg').textContent = T('JSON を読めませんでした：' + err.message); return; }
         break;
       }
       default: return;
@@ -1241,13 +1243,13 @@
   function loadSample(id) {
     const src = (O.models || []).find((m) => m.id === id);
     if (!src) return;
-    if (doc.model.steps.length && !confirm('今の下書きを、見本の作品で置きかえますか？')) return;
+    if (doc.model.steps.length && !confirm(T('今の下書きを、見本の作品で置きかえますか？'))) return;
     const m = JSON.parse(JSON.stringify(src));
     doc = newDoc();
     const noText = (o) => { if (Array.isArray(o)) o.forEach(noText); else if (o && typeof o === 'object') { delete o.text; Object.values(o).forEach(noText); } };
     noText(m.steps);
     Object.assign(doc.model, {
-      name: m.name + '（見本から）', startFace: m.startFace || 'front', steps: m.steps, paper: 'custom', paperPts: m.paper || PAPERS.square.pts,
+      name: T(m.name + '（見本から）'), startFace: m.startFace || 'front', steps: m.steps, paper: 'custom', paperPts: m.paper || PAPERS.square.pts,
     });
     sel = 0; active = null;
     renderMeta();
@@ -1275,13 +1277,13 @@
       k++;
     }
     refresh();
-    $('#ed-marks-msg').textContent = k ? `${k} 手順につけました` : 'つけられる手順はありませんでした';
+    $('#ed-marks-msg').textContent = T(k ? `${k} 手順につけました` : 'つけられる手順はありませんでした');
   }
 
   function saveForGitHub() {
     const msg = $('#ed-gh-msg');
     const bad = checkSubmit(true);
-    if (bad) { msg.textContent = bad; msg.className = 'ed-err'; return; }
+    if (bad) { msg.textContent = T(bad); msg.className = 'ed-err'; return; }
     msg.textContent = '';
     const blob = new Blob([JSON.stringify(payload(), null, 1) + '\n'], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1289,7 +1291,7 @@
     a.download = 'work.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    msg.textContent = '保存しました。ファイル名を contrib/<作品のid>.json（例：penguin.json）に変えて送ってください。';
+    msg.textContent = T('保存しました。ファイル名を contrib/<作品のid>.json（例：penguin.json）に変えて送ってください。');
     msg.className = 'ed-ok';
   }
   // 下書きをクリップボードへ。clipboard が使えないとき（ファイルを直接開いたときなど）は、選んでコピーする
@@ -1309,7 +1311,7 @@
       $('#ed-copy').focus();
     }
     const msg = $('#ed-copy-msg');
-    msg.textContent = ok ? '下書きをコピーしました。' : 'コピーできませんでした。「下書きを書き出す」を使ってください。';
+    msg.textContent = T(ok ? '下書きをコピーしました。' : 'コピーできませんでした。「下書きを書き出す」を使ってください。');
     msg.className = ok ? 'ed-ok' : 'ed-err';
     clearTimeout(copyJson.timer);
     copyJson.timer = setTimeout(() => { msg.textContent = ''; }, 4000);
@@ -1327,7 +1329,7 @@
         sel = doc.model.steps.length - 1; active = null;
         renderMeta();
         refresh();
-      } catch (err) { alert('読み込めませんでした：' + err.message); }
+      } catch (err) { alert(T('読み込めませんでした：' + err.message)); }
     };
     fr.readAsText(file);
   }
@@ -1335,14 +1337,14 @@
   // ---- プレビュー・投稿 ------------------------------------------------------
   function preview() {
     const msg = $('#ed-preview-msg');
-    if (res.errStep >= 0) { msg.textContent = `手順 ${res.errStep + 1} がまだ折れません。直してからプレビューしてください。`; return; }
-    if (!doc.model.steps.length) { msg.textContent = '手順を1つ以上作ってください。'; return; }
+    if (res.errStep >= 0) { msg.textContent = T(`手順 ${res.errStep + 1} がまだ折れません。直してからプレビューしてください。`); return; }
+    if (!doc.model.steps.length) { msg.textContent = T('手順を1つ以上作ってください。'); return; }
     try {
       O.Viewer.show(toModel());
       msg.textContent = '';
       $('#viewer').hidden = false;
       $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (err) { msg.textContent = 'プレビューできませんでした：' + err.message; }
+    } catch (err) { msg.textContent = T('プレビューできませんでした：' + err.message); }
   }
 
   // 投稿するデータ（管理ページ・取り込みツールもこの形を読む）
@@ -1364,24 +1366,24 @@
   async function submit() {
     const msg = $('#ed-submit-msg');
     const bad = checkSubmit();
-    if (bad) { msg.textContent = bad; msg.className = 'ed-err'; return; }
+    if (bad) { msg.textContent = T(bad); msg.className = 'ed-err'; return; }
     const body = Object.assign(payload(), { agree: true });
     if (window.turnstile && turnstileId != null) {
       body.turnstileToken = window.turnstile.getResponse(turnstileId);
-      if (!body.turnstileToken) { msg.textContent = 'ロボットでないことの確認が終わるまでお待ちください。'; msg.className = 'ed-err'; return; }
+      if (!body.turnstileToken) { msg.textContent = T('ロボットでないことの確認が終わるまでお待ちください。'); msg.className = 'ed-err'; return; }
     }
     const btn = $('#ed-submit');
     btn.disabled = true;
-    msg.textContent = '送信しています…';
+    msg.textContent = T('送信しています…');
     msg.className = '';
     try {
       const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `送信できませんでした（${r.status}）`);
-      msg.textContent = `投稿を受け付けました（受付番号 ${j.id}）。管理者が確認してから掲載します。ありがとうございました！`;
+      msg.textContent = T(`投稿を受け付けました（受付番号 ${j.id}）。管理者が確認してから掲載します。ありがとうございました！`);
       msg.className = 'ed-ok';
     } catch (err) {
-      msg.textContent = err.message + (location.protocol === 'file:' ? '（ファイルを直接開いているときは送信できません）' : '');
+      msg.textContent = T(err.message) + (location.protocol === 'file:' ? T('（ファイルを直接開いているときは送信できません）') : '');
       msg.className = 'ed-err';
       btn.disabled = false;
     }
@@ -1401,14 +1403,14 @@
   function init() {
     if (!$('#editor')) return;
     renderer = new O.Renderer($('#ed-canvas'), { pad: 0.12 });
-    $('#ed-add-type').innerHTML = Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-    $('#ed-sample').innerHTML = '<option value="">見本の作品から始める…</option>' +
-      (O.models || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+    $('#ed-add-type').innerHTML = TH(Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''));
+    $('#ed-sample').innerHTML = TH('<option value="">見本の作品から始める…</option>' +
+      (O.models || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join(''));
     $('#ed-add').addEventListener('click', addStep);
     $('#ed-marks').addEventListener('click', addMarks);
     $('#ed-sample').addEventListener('change', (e) => { loadSample(e.target.value); e.target.value = ''; });
     $('#ed-new').addEventListener('click', () => {
-      if (!confirm('今の下書きを消して、新しく作りはじめますか？')) return;
+      if (!confirm(T('今の下書きを消して、新しく作りはじめますか？'))) return;
       doc = newDoc(); sel = -1; active = null; renderMeta(); refresh();
     });
     $('#ed-copy').addEventListener('click', copyJson);

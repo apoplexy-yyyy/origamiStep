@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== 'ja') return;
+      q.delete('lang');
+      location.replace('../cat.html' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>
+  
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-MVDMVGFL79');
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
+  <title>How to Fold: Cat Face – Animated, Step by Step | Origami Step</title>
+  <meta name="description" content="How to fold a cat face with pricked-up ears. Just fold a triangle and turn up the ears: 4 steps, animated one by one.">
+  <meta property="og:title" content="How to Fold: Cat Face – Animated, Step by Step | Origami Step">
+  <meta property="og:description" content="How to fold a cat face with pricked-up ears. Just fold a triangle and turn up the ears: 4 steps, animated one by one.">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Origami Step">
+  <meta property="og:url" content="https://origamistep.pages.dev/en/cat">
+  <link rel="canonical" href="https://origamistep.pages.dev/en/cat">
+  <link rel="alternate" hreflang="ja" href="https://origamistep.pages.dev/cat">
+  <link rel="alternate" hreflang="en" href="https://origamistep.pages.dev/en/cat">
+  <link rel="alternate" hreflang="x-default" href="https://origamistep.pages.dev/cat">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    var adPhone = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
+    if (adPhone) document.documentElement.className = 'ad-phone';
+    var adSide = !adPhone && innerWidth >= 1200 && innerHeight >= 640;
+    function adTag(pc, sp, minWidth) {
+      var id = adPhone ? sp : innerWidth >= (minWidth || 0) ? pc : '';
+      if (id) document.write('<script src="https://adm.shinobi.jp/s/' + id + '"><\/script>');
+    }
+  </script>
+</head>
+<body data-model="cat">
+<div data-admax-sticky-wrapper><div>
+<script>if (adSide) document.currentScript.parentNode.style.marginRight = '160px';</script>
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      Origami Step
+    </a>
+    <span class="version">v1.1.140</span>
+    <span class="tagline">Origami you can follow, because the paper moves</span>
+    <span class="lang-switch" role="group" aria-label="Language"><a href="../cat.html" lang="ja" hreflang="ja" title="日本語">JA</a><span class="on" lang="en" aria-current="true" title="English">EN</span></span>
+    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="submit.html">Submit a model</a>
+      <a href="about.html">About this site</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="You are here"><a href="index.html">Home</a> › How to Fold: Cat Face</nav>
+    <div class="viewer-head">
+      <h1 id="model-name">How to Fold: Cat Face</h1>
+      <a class="share-x" href="https://x.com/intent/post?text=How+to+Fold%3A+Cat+Face+%E2%80%93+step+by+step%2C+with+paper+that+moves+%7C+Origami+Step&amp;url=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fcat" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> Share</a>
+    </div>
+    <p class="lead">How to fold a cat face with pricked-up ears. Just fold a triangle and turn up the ears: 4 steps, animated one by one.</p>
+
+    <section id="viewer" class="viewer">
+      <div class="viewer-body">
+        <div class="stage-wrap">
+          <svg id="stage" role="img" aria-label="Origami diagram"></svg>
+          <div id="complete" class="complete" hidden>
+            <div class="complete-text">Finished!</div>
+            <button id="btn-again" class="btn">Play again from the start</button>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="step-head">
+            <span id="step-count" class="step-count"></span>
+            <span id="step-kind" class="chip"></span>
+          </div>
+          <p id="step-text" class="step-text"></p>
+          <div class="controls">
+            <button id="btn-prev" class="btn" title="Previous step (←)">◀ Back</button>
+            <button id="btn-next" class="btn primary" title="Fold the next step (→)">Fold ▶</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-replay" class="btn ghost" title="Replay the current step (R)">↺ Replay</button>
+            <button id="btn-auto" class="btn ghost" title="Auto play (space)">▶▶ Auto play</button>
+            <button id="btn-restart" class="btn ghost" title="Back to the start">⏮ Restart</button>
+          </div>
+          <div class="controls sub frames">
+            <button id="btn-frame-prev" class="btn ghost" title="Back one frame (,). Hold to keep going back">◁ Frame</button>
+            <button id="btn-pause" class="btn ghost" title="Pause or resume (P)" disabled>❚❚ Pause</button>
+            <button id="btn-frame-next" class="btn ghost" title="Forward one frame (.). Hold to keep going forward">Frame ▷</button>
+          </div>
+          <div class="controls sub hold">
+            <button id="btn-back" class="btn ghost" aria-pressed="false" title="Shows the paper from behind while held (B)">Hold to see the back</button>
+          </div>
+          <div class="speed repeat" role="radiogroup" aria-label="Repeat this step">
+            <span>Repeat this step</span>
+            <label><input type="radio" name="repeat" value="" checked> Off</label>
+            <label title="After folding, jumps straight back to before the fold and folds again"><input type="radio" name="repeat" value="jump"> Jump back</label>
+            <label title="After folding, unfolds in reverse and then folds again"><input type="radio" name="repeat" value="rewind"> Rewind</label>
+          </div>
+          <div class="speed">
+            <span>Speed</span>
+            <label><input type="radio" name="speed" value="slowest"> Very slow</label>
+            <label><input type="radio" name="speed" value="slow"> Slow</label>
+            <label><input type="radio" name="speed" value="normal" checked> Normal</label>
+            <label><input type="radio" name="speed" value="fast"> Fast</label>
+            <label><input type="radio" name="speed" value="fastest"> Very fast</label>
+          </div>
+          <div id="progress" class="progress" aria-label="Progress through the steps"></div>
+          <div id="debug" class="debug" hidden></div>
+          <p class="hint">Keyboard: ← → to change step, space for auto play, R to replay, “,” and “.” to move by frame, P to pause, L to change the repeat mode, hold B to see the back</p>
+        </aside>
+      </div>
+    </section>
+
+  <script src="../js/i18n.js"></script>
+  <script src="../js/en.js"></script>
+  <script src="../js/geometry.js"></script>
+  <script src="../js/rigid.js"></script>
+  <script src="../js/layers.js"></script>
+  <script src="../js/fold-engine.js"></script>
+  <script src="../js/renderer.js"></script>
+  <script src="../js/view3d.js"></script>
+  <script src="../js/models/plane.js"></script>
+  <script src="../js/models/kabuto.js"></script>
+  <script src="../js/models/dog.js"></script>
+  <script src="../js/models/cat.js"></script>
+  <script src="../js/models/tulip.js"></script>
+  <script src="../js/models/cup.js"></script>
+  <script src="../js/models/pakupaku.js"></script>
+  <script src="../js/models/crane.js"></script>
+  <script src="../js/models/yakko.js"></script>
+  <script src="../js/models/frog.js"></script>
+  <script src="../js/models/nisoubune.js"></script>
+  <script src="../js/models/damashibune.js"></script>
+  <script src="../js/models/hakama.js"></script>
+  <script src="../js/models/habatakutori.js"></script>
+  <script src="../js/models/orihazuru.js"></script>
+  <script src="../js/models/semi.js"></script>
+  <script src="../js/models/tyrannosaurus.js"></script>
+  <script src="../js/app.js"></script>
+  <script>Origami.start();</script>
+
+    <div class="ad ad-top"><span class="ad-label">Ad</span><script>adTag('865b76d52f78063127dd8d155e38385e', '206712531a09879f26ad5c4ca3b0cd42', 800)</script></div>
+
+    <section class="article">
+      <table class="spec">
+        <tr><th>Difficulty</th><td><span class="stars" aria-label="Difficulty 1/3">★☆☆</span></td></tr>
+        <tr><th>Number of steps</th><td>4 steps</td></tr>
+        <tr><th>Approximate time</th><td>About 2 minutes</td></tr>
+        <tr><th>What you need</th><td>1 square sheet of origami paper and a pen for the face</td></tr>
+      </table>
+
+      <h2>About: Cat Face</h2>
+      <p>The cat face is an easy model made by folding up the left and right corners of a triangle for ears. The key is to fold the ears up, the opposite of the dog face. The angle of the ears can make a prim cat or a lively one.</p>
+      <p>When the folding is done, draw the eyes, nose and whiskers. Black, gray or brown paper gives you cats with different coats.</p>
+
+      <h2>Folding tips</h2>
+      <ol class="points">
+        <li><strong>Triangle: bottom corner up</strong><p>In step 1, fold the bottom corner up to the top corner. The fold ends up at the bottom and forms the line of the cat’s chin.</p></li>
+        <li><strong>Slant the ear folds outward</strong><p>In step 2, fold along lines that run diagonally up from near the middle of the bottom edge toward the left and right edges. The steeper the line, the taller and sharper the ears.</p></li>
+        <li><strong>Match the two ears</strong><p>Place the left and right fold lines at the same distance from the center line. When the ears are the same height, the face looks sharp.</p></li>
+        <li><strong>Keep the head lower than the ears</strong><p>When you fold the top corner back in step 3, fold below the tips of the ears so that the ears seem to stand up.</p></li>
+      </ol>
+
+      <h2>If it isn’t working</h2>
+      <dl class="faq">
+        <dt>The ears come out small</dt><dd>Start the fold lines in step 2 closer to the center. More paper folds up and the ears get larger.</dd>
+        <dt>How is it different from the dog face?</dt><dd>For the dog face the triangle points the other way and the ears fold down. For the cat face the ears fold up.</dd>
+      </dl>
+
+      <div class="legend">
+        <h2>Symbols in the diagrams</h2>
+        <ul>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#6b5a48" stroke-width="1.6"/></svg>Edge of the paper</li>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#6b5a48" stroke-width="1.6" stroke-dasharray="2 3"/></svg>Crease made earlier</li>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#1f6feb" stroke-width="2.4" stroke-dasharray="7 5"/></svg>Valley fold (toward you)</li>
+          <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#d9480f" stroke-width="2.4" stroke-dasharray="10 4 2 4 2 4"/></svg>Mountain fold (away from you)</li>
+          <li><svg viewBox="0 0 60 10"><rect width="60" height="10" fill="#e05a47"/><line x1="2" y1="5" x2="58" y2="5" stroke="#9cc3ff" stroke-width="2.2" stroke-dasharray="4 4"/></svg>Pale line: fold a layer hidden behind the front paper</li>
+          <li><span class="chip crease">Crease</span>Fold, then unfold, to leave a crease</li>
+        </ul>
+      </div>
+
+      <h2>Try folding something else</h2>
+      <ul class="related">
+        <li><a href="plane.html">How to Fold: Paper Airplane</a> <span class="stars" aria-label="Difficulty 1/3">★☆☆</span><span>How to fold a pointed paper airplane, the classic design that flies well. Check each of the 7 steps in an animation.</span></li>
+        <li><a href="kabuto.html">How to Fold: Kabuto (Samurai Helmet)</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>How to fold a kabuto, the samurai helmet made for Children’s Day in Japan. All 7 steps are animated one by one. Fold it large from newspaper and you can wear it.</span></li>
+        <li><a href="dog.html">How to Fold: Dog Face</a> <span class="stars" aria-label="Difficulty 1/3">★☆☆</span><span>How to fold an easy, cute dog face that even small children can make. All 5 steps are animated one by one.</span></li>
+        <li><a href="tulip.html">How to Fold: Tulip</a> <span class="stars" aria-label="Difficulty 1/3">★☆☆</span><span>How to fold a tulip in only 3 steps. Watch how the left and right corners fold up diagonally to become petals.</span></li>
+        <li><a href="cup.html">How to Fold: Cup</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>How to fold the traditional origami cup, which can even hold water. 5 steps show where the corners meet the edges and how to tuck in the flaps.</span></li>
+        <li><a href="pakupaku.html">How to Fold: Fortune Teller</a> <span class="stars" aria-label="Difficulty 1/3">★☆☆</span><span>How to fold the traditional fortune teller, a toy whose mouth opens and closes with your fingers. 6 steps with just two blintz folds and some creases, animated right through to the finished model moving in 3D.</span></li>
+        <li><a href="crane.html">How to Fold: Crane</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>How to fold an origami crane in 14 steps. See the squash, petal and reverse folds with paper that moves in three dimensions.</span></li>
+        <li><a href="yakko.html">How to Fold: Yakko</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>How to fold the traditional yakko, made by folding all four corners to the center three times. All 11 steps are animated, up to opening the sleeves and the hakama.</span></li>
+        <li><a href="frog.html">How to Fold: Jumping Frog</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>How to fold a frog that hops when you press its rear and let go. All 16 steps are animated, including the triangle collapse and pulling out the corners for the back legs.</span></li>
+        <li><a href="nisoubune.html">How to Fold: Double Boat</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>How to fold the traditional double boat, two identical boats side by side. All 6 steps are animated, including pulling out the hidden corners.</span></li>
+        <li><a href="damashibune.html">How to Fold: Trick Boat</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>You were holding the sail, but when you open your eyes you’re holding the end of the boat. All 8 steps of the trick boat, a traditional model that plays like a magic trick, are animated.</span></li>
+        <li><a href="hakama.html">How to Fold: Hakama</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>How to fold the traditional hakama (pleated trousers), made with the same three blintz folds as the yakko and then by opening the paper on the back. All 14 steps are animated.</span></li>
+        <li><a href="habatakutori.html">How to Fold: Flapping Bird</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>How to fold the traditional flapping bird, whose wings beat when you pull its tail. All 15 steps are animated, from the bird base to the neck, tail and head.</span></li>
+        <li><a href="orihazuru.html">How to Fold: Folded-Wing Crane</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>A crane at rest with its wings folded into pleats. All 29 steps are animated one by one, from the bird base to the wings, neck and head, and finally opening the wings like fans.</span></li>
+        <li><a href="semi.html">How to Fold: Cicada</a> <span class="stars" aria-label="Difficulty 2/3">★★☆</span><span>How to fold a cicada from one square sheet in 9 steps, using only valley folds. Check each step in an animation where the paper moves.</span></li>
+        <li><a href="tyrannosaurus.html">How to Fold: Tyrannosaurus</a> <span class="stars" aria-label="Difficulty 3/3">★★★</span><span>How to fold a Tyrannosaurus from one square sheet in 35 steps. It uses inside reverse folds, a collapse along creases, and mountain folds. Check each step in an animation where the paper moves.</span></li>
+      </ul>
+      <p class="share-row"><a class="share-x" href="https://x.com/intent/post?text=How+to+Fold%3A+Cat+Face+%E2%80%93+step+by+step%2C+with+paper+that+moves+%7C+Origami+Step&amp;url=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fcat" target="_blank" rel="noopener"><span aria-hidden="true">𝕏</span> Share</a></p>
+    </section>
+
+    <div class="ad ad-bottom"><span class="ad-label">Ad</span><script>adTag('bd3b7e25e98db542474f3c696ab81ca7', 'd2a808da2367a996cd8bb7e404be35c6')</script></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>Feedback and contact</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform?usp=pp_url&amp;entry.1060293604=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fcat" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>Anonymous form</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="plane.html">How to Fold: Paper Airplane</a>
+        <a href="kabuto.html">How to Fold: Kabuto (Samurai Helmet)</a>
+        <a href="dog.html">How to Fold: Dog Face</a>
+        <a href="cat.html">How to Fold: Cat Face</a>
+        <a href="tulip.html">How to Fold: Tulip</a>
+        <a href="cup.html">How to Fold: Cup</a>
+        <a href="pakupaku.html">How to Fold: Fortune Teller</a>
+        <a href="crane.html">How to Fold: Crane</a>
+        <a href="yakko.html">How to Fold: Yakko</a>
+        <a href="frog.html">How to Fold: Jumping Frog</a>
+        <a href="nisoubune.html">How to Fold: Double Boat</a>
+        <a href="damashibune.html">How to Fold: Trick Boat</a>
+        <a href="hakama.html">How to Fold: Hakama</a>
+        <a href="habatakutori.html">How to Fold: Flapping Bird</a>
+        <a href="orihazuru.html">How to Fold: Folded-Wing Crane</a>
+        <a href="semi.html">How to Fold: Cicada</a>
+        <a href="tyrannosaurus.html">How to Fold: Tyrannosaurus</a>
+        <a href="submit.html">Submit a model</a>
+        <a href="about.html">About this site</a>
+        <a href="contact.html">Contact</a>
+        <a href="privacy.html">Privacy Policy and Disclaimer</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 Origami Step</p>
+  </footer>
+
+</div></div>
+
+<script>adTag(adSide ? '98d61afc8f918a65aadbe6a1ebc15eef' : '', 'c3dc803bf1bb041bd649a179b5acfaa0')</script>
+</body>
+</html>

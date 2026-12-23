@@ -2,6 +2,14 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== 'en') return;
+      q.delete('lang');
+      location.replace('en/habatakutori.html' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
   <script>
@@ -21,6 +29,9 @@
   <meta property="og:site_name" content="おりがみステップ">
   <meta property="og:url" content="https://origamistep.pages.dev/habatakutori">
   <link rel="canonical" href="https://origamistep.pages.dev/habatakutori">
+  <link rel="alternate" hreflang="ja" href="https://origamistep.pages.dev/habatakutori">
+  <link rel="alternate" hreflang="en" href="https://origamistep.pages.dev/en/habatakutori">
+  <link rel="alternate" hreflang="x-default" href="https://origamistep.pages.dev/habatakutori">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
@@ -42,8 +53,9 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.139</span>
+    <span class="version">v1.1.140</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
+    <span class="lang-switch" role="group" aria-label="Language"><span class="on" lang="ja" aria-current="true" title="日本語">JA</span><a href="en/habatakutori.html" lang="en" hreflang="en" title="English">EN</a></span>
     <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
     <nav class="site-nav" aria-label="サイト内">
       <a href="index.html">トップ</a>

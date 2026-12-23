@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== 'ja') return;
+      q.delete('lang');
+      location.replace('../submit.html' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>
+  
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-MVDMVGFL79');
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
+  <title>Submit a model | Origami Step</title>
+  <meta name="description" content="Build the folding steps for your own origami model on screen, one at a time, and submit it to Origami Step. You can check it as an animation of moving paper before you send it.">
+  <meta property="og:title" content="Submit a model | Origami Step">
+  <meta property="og:description" content="Build the folding steps for your own origami model on screen, one at a time, and submit it to Origami Step. You can check it as an animation of moving paper before you send it.">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Origami Step">
+  <meta property="og:url" content="https://origamistep.pages.dev/en/submit">
+  <link rel="canonical" href="https://origamistep.pages.dev/en/submit">
+  <link rel="alternate" hreflang="ja" href="https://origamistep.pages.dev/submit">
+  <link rel="alternate" hreflang="en" href="https://origamistep.pages.dev/en/submit">
+  <link rel="alternate" hreflang="x-default" href="https://origamistep.pages.dev/submit">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      Origami Step
+    </a>
+    <span class="version">v1.1.140</span>
+    <span class="tagline">Origami you can follow, because the paper moves</span>
+    <span class="lang-switch" role="group" aria-label="Language"><a href="../submit.html" lang="ja" hreflang="ja" title="日本語">JA</a><span class="on" lang="en" aria-current="true" title="English">EN</span></span>
+    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="submit.html" aria-current="page">Submit a model</a>
+      <a href="about.html">About this site</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="You are here"><a href="index.html">Home</a> › Submit a model</nav>
+    <h1>Submit a model</h1>
+    <p class="lead">Build the steps on screen, one at a time, and submit your model. All you enter is a title, the shape of the paper and the fold lines of each step. Click the diagram to set a fold line and see right away whether the paper really folds. An administrator writes the descriptions when the model is published.</p>
+
+    <section id="editor" class="editor">
+      <div class="ed-bar">
+        <select id="ed-sample" aria-label="Sample model"></select>
+        <button id="ed-new" class="btn ghost">Start a new one</button>
+        <button id="ed-copy" class="btn ghost">Copy draft</button>
+        <button id="ed-export" class="btn ghost">Export draft</button>
+        <label class="btn ghost">Import draft<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
+        <span class="ed-note">Your draft is saved automatically in this browser.</span>
+        <span id="ed-copy-msg" role="status"></span>
+      </div>
+
+      <h2>1. Title and paper</h2>
+      <div id="ed-meta" class="ed-meta">
+        <label class="ef">Title<i>Required</i><input type="text" data-meta="model.name" maxlength="30" placeholder="e.g. Balloon"></label>
+        <label class="ef">Author name<i>Optional</i><input type="text" data-meta="model.author" maxlength="20" placeholder="e.g. Origami Fan (a nickname is fine)"></label>
+        <label class="ef">Paper shape<select id="ed-paper" data-meta="model.paper"></select></label>
+        <label class="ef">Side facing up at the start<select data-meta="model.startFace"><option value="front">Colored side</option><option value="back">White side</option></select></label>
+      </div>
+
+      <h2>2. Folding steps</h2>
+      <div class="ed-main">
+        <div class="ed-canvas-col">
+          <div id="ed-canvas-label" class="ed-canvas-label"></div>
+          <div class="ed-canvas-wrap">
+            <svg id="ed-canvas" aria-hidden="true"></svg>
+            <svg id="ed-over" role="img" aria-label="Diagram for setting fold lines"></svg>
+          </div>
+          <p id="ed-tool-msg" class="ed-tool-msg"></p>
+          <label class="ed-grid">Grid <select id="ed-grid"><option value="4" selected>Quarters of an edge</option><option value="8">Eighths of an edge</option><option value="0">None</option></select></label>
+          <label class="ed-after"><input type="checkbox" id="ed-after"> Show the shape after the selected step</label>
+        </div>
+        <div class="ed-side">
+          <ol id="ed-steps" class="ed-steps"></ol>
+          <div class="ed-addbar"><select id="ed-add-type" aria-label="Type of step to add"></select><button id="ed-add" class="btn">Add step</button></div>
+          <div class="ed-addbar"><button id="ed-marks" class="btn ghost" title="Thickens the edges and corners that meet when folded. Steps that already have guide marks are not changed">Add guide marks automatically</button><span id="ed-marks-msg" class="ed-hint" role="status"></span></div>
+          <p id="ed-status" class="ed-status"></p>
+          <div id="ed-form" class="ed-form"></div>
+        </div>
+      </div>
+
+      <h2>3. Check it as an animation</h2>
+      <p><button id="ed-preview" class="btn primary">Play preview</button> <span id="ed-preview-msg" class="ed-err"></span></p>
+    <section id="viewer" class="viewer" hidden>
+      <div class="viewer-body">
+        <div class="stage-wrap">
+          <svg id="stage" role="img" aria-label="Origami diagram"></svg>
+          <div id="complete" class="complete" hidden>
+            <div class="complete-text">Finished!</div>
+            <button id="btn-again" class="btn">Play again from the start</button>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="step-head">
+            <span id="step-count" class="step-count"></span>
+            <span id="step-kind" class="chip"></span>
+          </div>
+          <p id="step-text" class="step-text"></p>
+          <div class="controls">
+            <button id="btn-prev" class="btn" title="Previous step (←)">◀ Back</button>
+            <button id="btn-next" class="btn primary" title="Fold the next step (→)">Fold ▶</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-replay" class="btn ghost" title="Replay the current step (R)">↺ Replay</button>
+            <button id="btn-auto" class="btn ghost" title="Auto play (space)">▶▶ Auto play</button>
+            <button id="btn-restart" class="btn ghost" title="Back to the start">⏮ Restart</button>
+          </div>
+          <div class="controls sub frames">
+            <button id="btn-frame-prev" class="btn ghost" title="Back one frame (,). Hold to keep going back">◁ Frame</button>
+            <button id="btn-pause" class="btn ghost" title="Pause or resume (P)" disabled>❚❚ Pause</button>
+            <button id="btn-frame-next" class="btn ghost" title="Forward one frame (.). Hold to keep going forward">Frame ▷</button>
+          </div>
+          <div class="controls sub hold">
+            <button id="btn-back" class="btn ghost" aria-pressed="false" title="Shows the paper from behind while held (B)">Hold to see the back</button>
+          </div>
+          <div class="controls sub">
+            <button id="btn-copy-img" class="btn ghost" title="Turns the current diagram into an image (PNG) and copies it to the clipboard">⧉ Copy image</button>
+            <button id="btn-arrows" class="btn ghost active" aria-pressed="true" title="Shows or hides the arrows for the folding direction">Arrows: on</button>
+            <button id="btn-lines" class="btn ghost active" aria-pressed="true" title="Shows or hides the valley and mountain fold lines">Fold lines: on</button>
+          </div>
+          <div class="speed repeat" role="radiogroup" aria-label="Repeat this step">
+            <span>Repeat this step</span>
+            <label><input type="radio" name="repeat" value="" checked> Off</label>
+            <label title="After folding, jumps straight back to before the fold and folds again"><input type="radio" name="repeat" value="jump"> Jump back</label>
+            <label title="After folding, unfolds in reverse and then folds again"><input type="radio" name="repeat" value="rewind"> Rewind</label>
+          </div>
+          <div class="speed">
+            <span>Speed</span>
+            <label><input type="radio" name="speed" value="slowest"> Very slow</label>
+            <label><input type="radio" name="speed" value="slow"> Slow</label>
+            <label><input type="radio" name="speed" value="normal" checked> Normal</label>
+            <label><input type="radio" name="speed" value="fast"> Fast</label>
+            <label><input type="radio" name="speed" value="fastest"> Very fast</label>
+          </div>
+          <div id="progress" class="progress" aria-label="Progress through the steps"></div>
+          <div id="debug" class="debug" hidden></div>
+          <p class="hint">Keyboard: ← → to change step, space for auto play, R to replay, “,” and “.” to move by frame, P to pause, L to change the repeat mode, hold B to see the back</p>
+        </aside>
+      </div>
+    </section>
+
+      <h2>4. Submit</h2>
+      <div class="article ed-rules">
+        <h3>Submission rules</h3>
+        <ul>
+          <li>You may submit models you designed yourself, or traditional models. Please don’t submit another person’s design without their permission.</li>
+          <li>An administrator may check and correct your steps, add descriptions and other text, and publish the model on this site. The administrator decides whether to publish it, and we do not give reasons when we don’t.</li>
+          <li>The diagrams, animations and text of published models are made public as part of this site. If you entered an author name, it is shown on the model’s page. If you left it blank, no name is shown.</li>
+          <li>Don’t put personal information such as your real name, or hurtful words, in the title or author name.</li>
+        </ul>
+        <p class="note">For the information we receive with submissions, see the <a href="privacy.html">Privacy Policy</a>.</p>
+      </div>
+      <label class="ed-agree"><input type="checkbox" id="ed-agree"> I agree to the submission rules</label>
+      <div id="ed-turnstile" class="ed-turnstile" data-sitekey="0x4AAAAAAG52CiP6OxbS5PTL"></div>
+      <p><button id="ed-submit" class="btn primary">Submit this model</button></p>
+      <p id="ed-submit-msg" role="status"></p>
+
+      <h3>You can also send it through GitHub</h3>
+      <p>If you have a GitHub account, you can also send the model’s file as a pull request to the <a href="https://github.com/apoplexy-yyyy/origamiStep" target="_blank" rel="noopener">repository</a>. When an administrator merges it, it appears on this site automatically, with your GitHub account name as the author. You can also write the model data directly, for example with an LLM. See <a href="https://github.com/apoplexy-yyyy/origamiStep/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md</a> for how to send it (in Japanese).</p>
+      <p><button id="ed-gh-save" class="btn ghost">Save file for GitHub</button> <span id="ed-gh-msg" class="ed-err"></span></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>Feedback and contact</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform?usp=pp_url&amp;entry.1060293604=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fsubmit" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>Anonymous form</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="plane.html">How to Fold: Paper Airplane</a>
+        <a href="kabuto.html">How to Fold: Kabuto (Samurai Helmet)</a>
+        <a href="dog.html">How to Fold: Dog Face</a>
+        <a href="cat.html">How to Fold: Cat Face</a>
+        <a href="tulip.html">How to Fold: Tulip</a>
+        <a href="cup.html">How to Fold: Cup</a>
+        <a href="pakupaku.html">How to Fold: Fortune Teller</a>
+        <a href="crane.html">How to Fold: Crane</a>
+        <a href="yakko.html">How to Fold: Yakko</a>
+        <a href="frog.html">How to Fold: Jumping Frog</a>
+        <a href="nisoubune.html">How to Fold: Double Boat</a>
+        <a href="damashibune.html">How to Fold: Trick Boat</a>
+        <a href="hakama.html">How to Fold: Hakama</a>
+        <a href="habatakutori.html">How to Fold: Flapping Bird</a>
+        <a href="orihazuru.html">How to Fold: Folded-Wing Crane</a>
+        <a href="semi.html">How to Fold: Cicada</a>
+        <a href="tyrannosaurus.html">How to Fold: Tyrannosaurus</a>
+        <a href="submit.html">Submit a model</a>
+        <a href="about.html">About this site</a>
+        <a href="contact.html">Contact</a>
+        <a href="privacy.html">Privacy Policy and Disclaimer</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 Origami Step</p>
+  </footer>
+
+  <script src="../js/i18n.js"></script>
+  <script src="../js/en.js"></script>
+  <script src="../js/editor/en.js"></script>
+  <script src="../js/geometry.js"></script>
+  <script src="../js/rigid.js"></script>
+  <script src="../js/layers.js"></script>
+  <script src="../js/fold-engine.js"></script>
+  <script src="../js/renderer.js"></script>
+  <script src="../js/view3d.js"></script>
+  <script src="../js/models/plane.js"></script>
+  <script src="../js/models/kabuto.js"></script>
+  <script src="../js/models/dog.js"></script>
+  <script src="../js/models/cat.js"></script>
+  <script src="../js/models/tulip.js"></script>
+  <script src="../js/models/cup.js"></script>
+  <script src="../js/models/pakupaku.js"></script>
+  <script src="../js/models/crane.js"></script>
+  <script src="../js/models/yakko.js"></script>
+  <script src="../js/models/frog.js"></script>
+  <script src="../js/models/nisoubune.js"></script>
+  <script src="../js/models/damashibune.js"></script>
+  <script src="../js/models/hakama.js"></script>
+  <script src="../js/models/habatakutori.js"></script>
+  <script src="../js/models/orihazuru.js"></script>
+  <script src="../js/models/semi.js"></script>
+  <script src="../js/models/tyrannosaurus.js"></script>
+  <script src="../js/app.js"></script>
+  <script src="../js/editor/suggest.js"></script>
+  <script src="../js/editor/editor.js"></script>
+</body>
+</html>

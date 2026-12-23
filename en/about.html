@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== 'ja') return;
+      q.delete('lang');
+      location.replace('../about.html' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>
+  
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-MVDMVGFL79');
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
+  <title>About this site | Origami Step</title>
+  <meta name="description" content="About Origami Step and who runs it. We explain how to fold origami one step at a time, with animations of the paper moving.">
+  <meta property="og:title" content="About this site | Origami Step">
+  <meta property="og:description" content="About Origami Step and who runs it. We explain how to fold origami one step at a time, with animations of the paper moving.">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Origami Step">
+  <meta property="og:url" content="https://origamistep.pages.dev/en/about">
+  <link rel="canonical" href="https://origamistep.pages.dev/en/about">
+  <link rel="alternate" hreflang="ja" href="https://origamistep.pages.dev/about">
+  <link rel="alternate" hreflang="en" href="https://origamistep.pages.dev/en/about">
+  <link rel="alternate" hreflang="x-default" href="https://origamistep.pages.dev/about">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      Origami Step
+    </a>
+    <span class="version">v1.1.140</span>
+    <span class="tagline">Origami you can follow, because the paper moves</span>
+    <span class="lang-switch" role="group" aria-label="Language"><a href="../about.html" lang="ja" hreflang="ja" title="日本語">JA</a><span class="on" lang="en" aria-current="true" title="English">EN</span></span>
+    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="submit.html">Submit a model</a>
+      <a href="about.html" aria-current="page">About this site</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="You are here"><a href="index.html">Home</a> › About this site</nav>
+    <section class="article">
+      <h1>About this site</h1>
+      <p>Origami Step shows how to fold origami one step at a time, with animations of the paper actually folding. Books and diagrams can make it hard to tell what to hold and which way to fold. So we reproduce on screen how each face of the paper moves without changing shape, and you can fold along while comparing it with the paper in your hands.</p>
+      <h2>How the animations are made</h2>
+      <p>Each part of the paper is calculated to rotate around the fold lines without changing its shape or area. Folds that open the paper in 3D, such as petal folds and inside reverse folds, are shown only after checking that layers don’t pass through each other and joined parts don’t come apart.</p>
+      <h2>Operator</h2>
+      <table class="spec">
+        <tr><th>Site name</th><td>Origami Step</td></tr>
+        <tr><th>Operator</th><td>Origami Step operator (X: <a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener">@apoplexy_yyyy</a>）</td></tr>
+        <tr><th>Contact</th><td>See the <a href="contact.html">contact page</a>.</td></tr>
+      </table>
+      <p>Related page: <a href="privacy.html">Privacy Policy and Disclaimer</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>Feedback and contact</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform?usp=pp_url&amp;entry.1060293604=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fabout" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>Anonymous form</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="plane.html">How to Fold: Paper Airplane</a>
+        <a href="kabuto.html">How to Fold: Kabuto (Samurai Helmet)</a>
+        <a href="dog.html">How to Fold: Dog Face</a>
+        <a href="cat.html">How to Fold: Cat Face</a>
+        <a href="tulip.html">How to Fold: Tulip</a>
+        <a href="cup.html">How to Fold: Cup</a>
+        <a href="pakupaku.html">How to Fold: Fortune Teller</a>
+        <a href="crane.html">How to Fold: Crane</a>
+        <a href="yakko.html">How to Fold: Yakko</a>
+        <a href="frog.html">How to Fold: Jumping Frog</a>
+        <a href="nisoubune.html">How to Fold: Double Boat</a>
+        <a href="damashibune.html">How to Fold: Trick Boat</a>
+        <a href="hakama.html">How to Fold: Hakama</a>
+        <a href="habatakutori.html">How to Fold: Flapping Bird</a>
+        <a href="orihazuru.html">How to Fold: Folded-Wing Crane</a>
+        <a href="semi.html">How to Fold: Cicada</a>
+        <a href="tyrannosaurus.html">How to Fold: Tyrannosaurus</a>
+        <a href="submit.html">Submit a model</a>
+        <a href="about.html">About this site</a>
+        <a href="contact.html">Contact</a>
+        <a href="privacy.html">Privacy Policy and Disclaimer</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 Origami Step</p>
+  </footer>
+
+
+</body>
+</html>

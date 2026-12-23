@@ -380,3 +380,20 @@ span.ed-err:empty { display: none; }
   .version { margin-left: 0; padding: 1px 7px; font-size: 11px; }
   .works-link { padding: 3px 9px; font-size: 12px; }
 }
+
+/* 右上：日本語 / 英語の切りかえ */
+.lang-switch { order: 1; display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; font-size: 13px; font-weight: 700; line-height: 1.5; }
+.lang-switch > * { padding: 3px 10px; color: var(--muted); text-decoration: none; }
+.lang-switch > .on { background: var(--accent); color: #fff; }
+.lang-switch > a:hover, .lang-switch > a:focus-visible { color: var(--accent); background: #f4ede0; }
+@media (max-width: 860px) { .lang-switch { order: 0; margin-left: auto; } .lang-switch + .works-link { margin-left: 0; } }
+@media (min-width: 861px) and (max-width: 1120px) { .tagline { display: none; } }
+/* スマホ：切りかえも入れて、1段に収める */
+@media (max-width: 480px) {
+  .site-header { gap: 8px 5px; }
+  .logo { font-size: 16px; gap: 5px; }
+  .version { padding: 1px 5px; font-size: 10px; }
+  .lang-switch, .works-link { font-size: 11px; }
+  .lang-switch > * { padding: 3px 7px; }
+  .works-link { padding: 3px 7px; }
+}

@@ -3,6 +3,8 @@
   'use strict';
   const G = O.G;
   const $ = (sel) => document.querySelector(sel);
+  // 英語のページでは js/i18n.js が訳す。日本語のページでは、そのまま
+  const T = (s) => (O.tr ? O.tr(s) : s);
 
   const SPEEDS = { slowest: 4000, slow: 2400, normal: 1500, fast: 800, fastest: 400 };
   const SPEED_KEY = 'origami-step.speed';
@@ -22,7 +24,7 @@
     const b = $('#btn-' + k);
     app.renderer.opts[k] = on;
     app.dirty = true;
-    b.textContent = `${SHOW[k]}：${on ? '表示' : '非表示'}`;
+    b.textContent = T(`${SHOW[k]}：${on ? '表示' : '非表示'}`);
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on);
     try { localStorage.setItem('origami-step.' + k, on ? 'on' : 'off'); } catch (e) { /* 保存できない環境では覚えない */ }
@@ -97,8 +99,8 @@
       const b = document.createElement('button');
       b.className = 'pdot';
       if ((i + 1) % 5 === 0) b.textContent = i + 1;
-      b.title = `手順 ${i + 1}`;
-      b.setAttribute('aria-label', `手順 ${i + 1} へ`);
+      b.title = T(`手順 ${i + 1}`);
+      b.setAttribute('aria-label', T(`手順 ${i + 1} へ`));
       b.addEventListener('click', () => jumpTo(i));
       group.appendChild(b);
     });
@@ -134,19 +136,19 @@
     const i = app.index;
     const done = i >= n;
     const cur = done ? null : m.compiled[i];
-    $('#step-count').textContent = done ? '完成！' : `手順 ${i + 1} / ${n}`;
-    $('#step-text').textContent = done ? (m.finishText || `${m.name}のできあがり！`) : (cur.text || O.Engine.autoText(cur));
+    $('#step-count').textContent = T(done ? '完成！' : `手順 ${i + 1} / ${n}`);
+    $('#step-text').textContent = T(done ? (m.finishText || `${m.name}のできあがり！`) : (cur.text || O.Engine.autoText(cur)));
     const badge = $('#step-kind');
     const kind = done ? 'done' : stepKind(cur);
     badge.dataset.kind = kind;
-    badge.textContent = {
+    badge.textContent = T({
       valley: '谷折り', mountain: '山折り', crease: '折りすじ', flip: 'うら返す', rotate: '向きを変える',
       mix: '谷折り・山折り', flipfold: 'うら返して谷折り', decorate: '仕上げ', collapse: '畳む', pull: '引き出す', squash: '開いてつぶす', reverse: '中割り折り', done: 'できあがり',
-    }[kind];
+    }[kind]);
     // 再生中は、どちらのボタンでも中断できるように押せる状態にする
     $('#btn-prev').disabled = i === 0 && !app.anim;
     $('#btn-next').disabled = done && !app.anim;
-    $('#btn-next').textContent = done ? '完成' : '折る ▶';
+    $('#btn-next').textContent = T(done ? '完成' : '折る ▶');
     $('#btn-replay').disabled = i === 0;
     document.querySelectorAll('.pdot').forEach((d, k) => {
       d.classList.toggle('done', k < i);
@@ -162,7 +164,7 @@
     $('#btn-frame-next').disabled = !a && app.index >= n;
     const b = $('#btn-pause');
     b.disabled = !a;
-    b.textContent = a && app.paused ? '▶ 再開' : '❚❚ 一時停止';
+    b.textContent = T(a && app.paused ? '▶ 再開' : '❚❚ 一時停止');
     b.classList.toggle('active', !!a && app.paused);
     document.querySelectorAll('[name=repeat]').forEach((r) => { r.checked = r.value === app.repeat; });
   }
@@ -344,7 +346,7 @@
     }
     app.auto = on;
     const b = $('#btn-auto');
-    if (b) { b.textContent = on ? '❚❚ 止める' : '▶▶ 自動再生'; b.classList.toggle('active', on); }
+    if (b) { b.textContent = T(on ? '❚❚ 止める' : '▶▶ 自動再生'); b.classList.toggle('active', on); }
     if (on && app.model && !app.anim) setTimeout(() => { if (app.auto && !app.anim) next(); }, 500);
   }
 
@@ -542,7 +544,7 @@
       r.stepViewBox(dt);
       const items = O.Engine.frame(s.cs, t, { loose: 1 });
       r.render(items, [], 0, [{ marks: marksUntil(m, s.step + (t >= 1 ? 1 : 0)), alpha: 1 }]);
-      if (cap) cap.textContent = `紙飛行機　手順 ${s.step + 1} / ${m.steps.length}`;
+      if (cap) cap.textContent = T(`紙飛行機　手順 ${s.step + 1} / ${m.steps.length}`);
       const end = k === segs.length - 1;
       if (ts - start > s.dur + (end ? 2200 : s.hold)) {
         k = end ? 0 : k + 1;
@@ -567,7 +569,7 @@
     if ($('#stage')) setupViewer();
     if (fixed) {
       // 先に画面を出してから組み立てる
-      $('#step-text').textContent = '折り方を準備しています…';
+      $('#step-text').textContent = T('折り方を準備しています…');
       requestAnimationFrame(() => setTimeout(() => openModel(fixed), 0));
     }
   }
@@ -640,7 +642,7 @@
   }
   async function copyStageImage(btn) {
     const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
-    const say = (t) => { btn.textContent = t; clearTimeout(btn.sayTimer); btn.sayTimer = setTimeout(() => { btn.textContent = label; }, 1800); };
+    const say = (t) => { btn.textContent = T(t); clearTimeout(btn.sayTimer); btn.sayTimer = setTimeout(() => { btn.textContent = label; }, 1800); };
     try {
       if (!navigator.clipboard || !window.ClipboardItem) throw new Error('clipboard');
       // Safari では、クリックのその場で write を呼ぶ必要があるので、画像は Promise のまま渡す

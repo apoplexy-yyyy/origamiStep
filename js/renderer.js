@@ -255,7 +255,7 @@
         const y = bb.y1 + u * 5;
         const from = [cx - w * 0.3, y], to = [cx + w * 0.3, y];
         if (this.opts.arrows) out.push(this.arrowSvg(from, to, u, '#7c3aed', false, true, 0.45));
-        out.push(`<text x="${fmt(cx)}" y="${fmt(y + u * 8.5)}" font-size="${fmt(u * 4.2)}" text-anchor="middle" fill="#7c3aed" font-weight="700">うら返す</text>`);
+        out.push(`<text x="${fmt(cx)}" y="${fmt(y + u * 8.5)}" font-size="${fmt(u * 4.2)}" text-anchor="middle" fill="#7c3aed" font-weight="700">${O.tr ? O.tr('うら返す') : 'うら返す'}</text>`);
       } else if (g.type === 'rotate' && this.opts.arrows) {
         const bb = g.bbox;
         const c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];

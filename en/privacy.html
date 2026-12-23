@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== 'ja') return;
+      q.delete('lang');
+      location.replace('../privacy.html' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>
+  
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-MVDMVGFL79"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-MVDMVGFL79');
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-adsense-account" content="ca-pub-7792739837807158">
+  <title>Privacy Policy and Disclaimer | Origami Step</title>
+  <meta name="description" content="The Privacy Policy of Origami Step (advertising, analytics and cookies) and its disclaimer.">
+  <meta property="og:title" content="Privacy Policy and Disclaimer | Origami Step">
+  <meta property="og:description" content="The Privacy Policy of Origami Step (advertising, analytics and cookies) and its disclaimer.">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Origami Step">
+  <meta property="og:url" content="https://origamistep.pages.dev/en/privacy">
+  <link rel="canonical" href="https://origamistep.pages.dev/en/privacy">
+  <link rel="alternate" hreflang="ja" href="https://origamistep.pages.dev/privacy">
+  <link rel="alternate" hreflang="en" href="https://origamistep.pages.dev/en/privacy">
+  <link rel="alternate" hreflang="x-default" href="https://origamistep.pages.dev/privacy">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
+      Origami Step
+    </a>
+    <span class="version">v1.1.140</span>
+    <span class="tagline">Origami you can follow, because the paper moves</span>
+    <span class="lang-switch" role="group" aria-label="Language"><a href="../privacy.html" lang="ja" hreflang="ja" title="日本語">JA</a><span class="on" lang="en" aria-current="true" title="English">EN</span></span>
+    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="index.html">Home</a>
+      <a href="submit.html">Submit a model</a>
+      <a href="about.html">About this site</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="crumbs" aria-label="You are here"><a href="index.html">Home</a> › Privacy Policy and Disclaimer</nav>
+    <section class="article">
+      <h1>Privacy Policy and Disclaimer</h1>
+
+      <h2>Advertising</h2>
+      <p>This site uses (or plans to use) the third-party advertising services “Ninja AdMax” (Ninja Tools Inc.) and Google AdSense. Advertising providers may use cookies to show ads that match users’ interests. Cookies let them serve ads based on past visits to this and other sites.</p>
+      <p>To deliver ads, “Ninja AdMax” may store an identification number in cookies or in your browser’s storage (localStorage) and send it, together with information such as the URL of the page you are viewing, to Ninja Tools Inc. and its partner advertising providers. For how the information is used and how to stop cookies, see <a href="https://corp.ninja.co.jp/isplaw/privacy/cookie/" target="_blank" rel="noopener">Ninja Tools Inc.’s notice on cookies and other technologies (in Japanese)</a>.</p>
+      <p>Google’s use of cookies may allow ads to be served to users based on their visits to this and other sites. You can turn off personalized ads in <a href="https://adssettings.google.com/" target="_blank" rel="noopener">Google’s ad settings</a>. You can also opt out of third-party providers’ use of cookies at <a href="https://www.aboutads.info/" target="_blank" rel="noopener">www.aboutads.info</a>.</p>
+      <p>For Google’s use of cookies in advertising, see <a href="https://policies.google.com/technologies/ads?hl=en" target="_blank" rel="noopener">Google’s Policies and Terms (Advertising)</a>.</p>
+
+      <h2>Analytics</h2>
+      <p>To learn which pages are viewed and how often, and to improve the site, we use Google Analytics, an analytics tool from Google. Google Analytics uses cookies to collect information such as the pages you view, where you came from, the type of browser and device, and your approximate region, and sends it to Google. The operator does not use this information to identify individuals.</p>
+      <p>For how the information is used, see <a href="https://policies.google.com/technologies/partner-sites?hl=en" target="_blank" rel="noopener">How Google uses information from sites or apps that use its services</a>. To stop analytics, turn off cookies in your browser settings or use the <a href="https://tools.google.com/dlpage/gaoptout?hl=en" target="_blank" rel="noopener">Google Analytics Opt-out Browser Add-on</a>.</p>
+
+      <h2>Information stored in your browser</h2>
+      <p>The animation speed you choose is stored in your browser (localStorage) so that the same speed is used next time. A model you are working on (a draft) on the <a href="submit.html">submission page</a> is also stored in your browser. This information is not sent to our server until you press the submit button.</p>
+
+      <h2>Information received with submissions</h2>
+      <p>When you submit a model from the <a href="submit.html">submission page</a>, we receive the following information and store it on Cloudflare’s servers.</p>
+      <ul>
+        <li>The title and the folding data (the shape of the paper, the fold lines of each step, and so on)</li>
+        <li>The author name (only if entered; it is shown on the model’s page when the model is published)</li>
+        <li>The date and time received</li>
+      </ul>
+      <p>We use this information to review submissions and publish models. We do not receive contact details. Submissions that are not published may be deleted after review.</p>
+      <p>To prevent many submissions in a short time, we convert the sender’s IP address into a form that cannot be reversed (a hash) and count submissions for 10 minutes only. The IP address itself is not stored.</p>
+      <p>To check that submissions are not made by robots, we may use Cloudflare’s “Turnstile”. In that case, information about your browser and device is sent to Cloudflare. For details, see <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare’s Privacy Policy</a>.</p>
+
+      <h2>Personal information received with inquiries</h2>
+      <p>Names, email addresses and similar details received by email or on X are used only to answer your inquiry, and are not given to third parties without your consent (except where required by law).</p>
+
+      <h2>Disclaimer</h2>
+      <p>We make the instructions and animations as accurate as we can, but we do not guarantee that they are accurate or complete. We accept no liability for any damage arising from the use of information on this site. Please take care not to cut your hands on the edges of the paper, and don’t let small children put paper in their mouths.</p>
+      <p>We accept no responsibility for the content of external sites linked from this site.</p>
+
+      <h2>Copyright</h2>
+      <p>The copyright in the text, diagrams and animations on this site belongs to the operator. The paper airplane, kabuto, dog face, cat face, tulip, cup, fortune teller, crane, yakko, jumping frog, double boat, trick boat, hakama, flapping bird and folded-wing crane are traditional models. Models by a known designer and models submitted by visitors are marked as such on their pages. The copyright in an original design belongs to its designer.</p>
+
+      <h2>Changes</h2>
+      <p>This policy may be changed without notice when necessary.</p>
+      <p class="note">Established: December 2026</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-contact">
+        <h2>Feedback and contact</h2>
+        <ul class="contact-list">
+        <li><a href="mailto:apoplexy.yyyy@gmail.com"><span class="ci" aria-hidden="true">✉</span>apoplexy.yyyy@gmail.com</a></li>
+        <li><a href="https://x.com/apoplexy_yyyy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">𝕏</span>@apoplexy_yyyy</a></li>
+        <li><a href="https://docs.google.com/forms/d/e/1FAIpQLSc7MyyJaD1YJLHzS2oYbVgQaono_sFIBUAHIID68HomW41pHQ/viewform?usp=pp_url&amp;entry.1060293604=https%3A%2F%2Forigamistep.pages.dev%2Fen%2Fprivacy" target="_blank" rel="noopener"><span class="ci" aria-hidden="true">？</span>Anonymous form</a></li>
+      </ul>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="plane.html">How to Fold: Paper Airplane</a>
+        <a href="kabuto.html">How to Fold: Kabuto (Samurai Helmet)</a>
+        <a href="dog.html">How to Fold: Dog Face</a>
+        <a href="cat.html">How to Fold: Cat Face</a>
+        <a href="tulip.html">How to Fold: Tulip</a>
+        <a href="cup.html">How to Fold: Cup</a>
+        <a href="pakupaku.html">How to Fold: Fortune Teller</a>
+        <a href="crane.html">How to Fold: Crane</a>
+        <a href="yakko.html">How to Fold: Yakko</a>
+        <a href="frog.html">How to Fold: Jumping Frog</a>
+        <a href="nisoubune.html">How to Fold: Double Boat</a>
+        <a href="damashibune.html">How to Fold: Trick Boat</a>
+        <a href="hakama.html">How to Fold: Hakama</a>
+        <a href="habatakutori.html">How to Fold: Flapping Bird</a>
+        <a href="orihazuru.html">How to Fold: Folded-Wing Crane</a>
+        <a href="semi.html">How to Fold: Cicada</a>
+        <a href="tyrannosaurus.html">How to Fold: Tyrannosaurus</a>
+        <a href="submit.html">Submit a model</a>
+        <a href="about.html">About this site</a>
+        <a href="contact.html">Contact</a>
+        <a href="privacy.html">Privacy Policy and Disclaimer</a>
+      </nav>
+    </div>
+    <p class="copy">© 2026 Origami Step</p>
+  </footer>
+
+
+</body>
+</html>

@@ -20,7 +20,7 @@ const VERSION = (() => {
   return { label: `v${VERSION_BASE}.${n + (process.env.GITHUB_ACTIONS ? 0 : 1)}` };
 })();
 // Cloudflare Pages は .html なしのURLが正式（cat.html → /cat に転送される）
-const pageUrl = (file) => BASE_URL + (file === 'index.html' ? '' : file.replace(/\.html$/, ''));
+const pageUrl = (file) => BASE_URL + file.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '');
 const CONTACT = {
   mail: 'apoplexy.yyyy@gmail.com',
   x: 'apoplexy_yyyy',
@@ -497,7 +497,7 @@ function header(active) {
     </a>
     <span class="version">${VERSION.label}</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
-    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
+@@LANG@@    <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
     <nav class="site-nav" aria-label="サイト内">
 ${nav.map(([href, label, key]) => `      <a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('\n')}
     </nav>
@@ -595,11 +595,56 @@ const GA_HEAD = `
 // サイトマップ（sitemap.xml）に載せる URL。管理ページ（noindex）は載せない
 const SITEMAP = [];
 
+// ---- 英語のページ（en/<ファイル名>）----------------------------------------
+// 日本語のページの HTML を、英訳の表で置きかえて作る。表は js/en.js（画面と折り方の文）、js/editor/en.js（投稿エディタ）、
+// tools/en-pages.js（ページの文章）。表にない文は日本語のまま出し、最後に知らせる
+const NO_EN = new Map();
+const EN = (() => {
+  const vm = require('vm');
+  const ctx = vm.createContext({});
+  vm.runInContext('var window = this;', ctx);
+  for (const f of ['i18n', 'en', 'editor/en']) vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), ctx, { filename: f });
+  ctx.Origami.addEN(require('./en-pages.js'));
+  return ctx.Origami;
+})();
+// 右上の ja / en の切りかえ。同じページの、もう一方の言語へのリンク
+const langSwitch = (file, en) => {
+  const item = (code, name, href, on) => (on
+    ? `<span class="on" lang="${code}" aria-current="true" title="${name}">${code.toUpperCase()}</span>`
+    : `<a href="${href}" lang="${code}" hreflang="${code}" title="${name}">${code.toUpperCase()}</a>`);
+  return `    <span class="lang-switch" role="group" aria-label="Language">${item('ja', '日本語', '../' + file, !en)}${item('en', 'English', 'en/' + file, en)}</span>\n`;
+};
+// ?lang=en / ?lang=ja が付いていたら、その言語のページへ移る（ほかの指定と # は残す）
+const langJump = (file, en) => `
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('lang') !== '${en ? 'ja' : 'en'}') return;
+      q.delete('lang');
+      location.replace('${en ? '../' : 'en/'}${file}' + (String(q) ? '?' + q : '') + location.hash);
+    })();
+  </script>`;
+const alternates = (file) => [['ja', file], ['en', 'en/' + file], ['x-default', file]]
+  .map(([l, f]) => `\n  <link rel="alternate" hreflang="${l}" href="${pageUrl(f)}">`).join('');
+function toEnglish(html, file) {
+  EN.onMissing = (s) => { if (!NO_EN.has(s)) NO_EN.set(s, file); };
+  const q = (url, k, fn) => { const [a, b] = url.replace(/&amp;/g, '&').split('?'), p = new URLSearchParams(b); p.set(k, fn(p.get(k))); return esc(a + '?' + p); };
+  const url = (u) => u.replace(BASE_URL, BASE_URL + 'en/');
+  return EN.trHtml(html)
+    .replace('<html lang="ja">', '<html lang="en">')
+    .replace(/https:\/\/x\.com\/intent\/post\?[^"]*/g, (u) => q(q(u, 'text', EN.tr), 'url', url))
+    .replace(new RegExp(CONTACT.form.replace(/[.?]/g, '\\$&') + '\\?[^"]*', 'g'), (u) => q(u, CONTACT.formEntry, url))
+    .replace(/(property="og:url" content="|rel="canonical" href=")([^"]*)/g, (_, a, u) => a + url(u))
+    .replace(/\?hl=ja"/g, '?hl=en"').replace('cloudflare.com/ja-jp/', 'cloudflare.com/')
+    .replace('  <script src="js/geometry.js"></script>', `${scriptTags(['i18n', 'en'].concat(file === 'submit.html' ? ['editor/en'] : []))}\n$&`)
+    .replace(/(src|href)="(js\/|css\/|icon\.svg)/g, '$1="../$2');
+}
+
 function page({ file, title, desc, active, body, model, scripts, noindex, ads }) {
   const html = `<!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">${noindex ? '' : GA_HEAD}
+  <meta charset="UTF-8">${noindex ? '' : '@@JUMP@@' + GA_HEAD}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-adsense-account" content="ca-pub-7792739837807158">
   <title>${esc(title)}</title>
@@ -609,7 +654,7 @@ function page({ file, title, desc, active, body, model, scripts, noindex, ads })
   <meta property="og:type" content="${file === 'index.html' ? 'website' : 'article'}">
   <meta property="og:site_name" content="${SITE}">
   <meta property="og:url" content="${pageUrl(file)}">
-  <link rel="canonical" href="${pageUrl(file)}">${noindex ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}
+  <link rel="canonical" href="${pageUrl(file)}">${noindex ? '' : '@@ALT@@'}${noindex ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">${ads ? AD_HEAD : ''}
@@ -627,10 +672,19 @@ ${ads ? AD_FIXED : scriptTags(scripts || [])}
 </body>
 </html>
 `;
-  fs.writeFileSync(path.join(root, file), html);
-  WRITTEN.push(file);
-  if (!noindex) SITEMAP.push(pageUrl(file));
-  console.log('wrote', file);
+  const save = (f, en) => {
+    // 切りかえの部分は、訳したあとに入れる
+    const text = (en ? toEnglish(html, file) : html)
+      .replace('@@LANG@@', () => (noindex ? '' : langSwitch(file, en)))
+      .replace('@@JUMP@@', () => langJump(file, en)).replace('@@ALT@@', () => alternates(file));
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.writeFileSync(path.join(root, f), text);
+    WRITTEN.push(f);
+    if (!noindex) SITEMAP.push(pageUrl(f));
+    console.log('wrote', f);
+  };
+  save(file, false);
+  if (!noindex) save('en/' + file, true);
 }
 
 const APP_SCRIPTS = ['geometry', 'rigid', 'layers', 'fold-engine', 'renderer', 'view3d',
@@ -1083,4 +1137,15 @@ ${SITEMAP.map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}
 `);
 console.log('wrote', 'sitemap.xml');
 
-module.exports = { pages: WRITTEN, scripts: Array.from(new Set(APP_SCRIPTS.concat(EDITOR_SCRIPTS, ADMIN_SCRIPTS))) };
+// 折り方の文（手順の説明・できあがりの文）は、ページではなく画面で訳すので、ここでまとめて確かめる
+const MODEL_TEXTS = (() => {
+  const vm = require('vm'), ctx = vm.createContext({});
+  vm.runInContext('var window = this;', ctx);
+  for (const f of APP_SCRIPTS) if (f !== 'app') vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), ctx, { filename: f });
+  return ctx.Origami.models.flatMap((m) => [m.name, m.finishText || `${m.name}のできあがり！`, ...m.steps.map((s) => s.text || ctx.Origami.Engine.autoText(s))].map((s) => [s, m.id]));
+})();
+for (const [s, id] of MODEL_TEXTS) { EN.onMissing = (x) => { if (!NO_EN.has(x)) NO_EN.set(x, 'js/models/' + id); }; EN.tr(s); }
+if (NO_EN.size) console.warn(`英訳がない文が ${NO_EN.size} 件あります（英語のページでは日本語のまま出ます。js/en.js か tools/en-pages.js に足してください）：\n` +
+  [...NO_EN].map(([s, f]) => `  [${f}] ${s}`).join('\n'));
+
+module.exports = { noEnglish: [...NO_EN.keys()], pages: WRITTEN, scripts: Array.from(new Set(['i18n', 'en', 'editor/en'].concat(APP_SCRIPTS, EDITOR_SCRIPTS, ADMIN_SCRIPTS))) };
