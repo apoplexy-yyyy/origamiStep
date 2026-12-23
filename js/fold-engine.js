@@ -3789,6 +3789,7 @@
   // ---- 合わせる所の目印（align）----------------------------------------------
   // 「どの辺・角を、どの線・角に合わせて折るか」。図では、その辺と線を少し太くする（角なら小さな丸）
   //   折りの align … { from, to }（どちらも、点 [x,y] か線 [[x,y],[x,y]]）。その折り線で from が to に重なるときだけ使う
+  //              … { through: [点, 点] }。2つの点を通る線で折る、という印。折り線が両方の点を通るときだけ使う
   //   手順の align … [{ from, to }] か [{ at }]（印だけつける所）の並び。決まった計算がない所（畳むときの先など）に使う
   const MARKS = 10;      // 1つの図につける印の数の上限
   const isNum2 = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && isFinite(v));
@@ -3802,8 +3803,11 @@
     const d = G.norm(G.sub(to[1], to[0]));
     return r.every((p) => Math.abs(G.cross(d, G.sub(p, to[0]))) < 2e-3);
   }
+  // 折り線が、through の2つの点を通るか
+  const passes = (line, th) => !!line && isMark(th) && !isNum2(th) && th.every((p) => Math.abs(G.side(p, line[0], line[1])) < 2e-3 * G.len(G.sub(line[1], line[0])));
   function alignOf(step) {
     const spots = [], pairs = [];
+    let via = false;
     const name = (v, role) => {
       const near = (a, b) => G.len(G.sub(a, b)) < 1e-4;
       let s = spots.find((q) => isNum2(q.shape) === isNum2(v) && (isNum2(v) ? near(q.shape, v) : (near(q.shape[0], v[0]) && near(q.shape[1], v[1])) || (near(q.shape[0], v[1]) && near(q.shape[1], v[0]))));
@@ -3814,12 +3818,16 @@
       const from = name(a.from, 'from'), to = name(a.to, 'to');
       if (from && to && !pairs.some((p) => p.from === from && p.to === to)) pairs.push({ from, to, point: isNum2(a.from), a, line });
     };
-    for (const f of step.type === 'fold' || step.type === 'crease' ? step.folds || [] : []) if (f && f.align && meets(f.line, f.align.from, f.align.to)) put(f.align, f.line);
+    for (const f of step.type === 'fold' || step.type === 'crease' ? step.folds || [] : []) {
+      if (!f || !f.align) continue;
+      if (meets(f.line, f.align.from, f.align.to)) put(f.align, f.line);
+      else if (passes(f.line, f.align.through)) { f.align.through.forEach((p) => name(p, 'via')); via = true; }
+    }
     for (const a of Array.isArray(step.align) ? step.align : []) {
       if (a && isMark(a.at)) name(a.at, 'to');
       else if (a && isMark(a.from) && isMark(a.to)) put(a, null);
     }
-    return { spots, pairs };
+    return { spots, pairs, via };
   }
   // 図に出す印と矢印を、手順の線に加える
   function addAlign(guides, step) {
@@ -3836,12 +3844,13 @@
     for (const p of pairs) if (!p.line) out.push({ type: 'line', seg: null, kind: 'valley', mode: 'fold', arrow: [markMid(p.a.from), markMid(p.a.to)], dots: p.point });
     return spots.map((s) => ({ type: 'align', shape: s.shape, role: s.role, name: s.name })).concat(out);
   }
-  // 「太い線どうしを」。印がなければ空
+  // 「太い線どうしを合わせて」「2つの丸印を通る線で」。印がなければ空
   function alignText(step) {
-    const { pairs } = alignOf(step), t = [];
+    const { pairs, via, spots } = alignOf(step), t = [];
     if (pairs.some((p) => !p.point)) t.push('太い線どうし');
     if (pairs.some((p) => p.point)) t.push('丸印どうし');
-    return t.length ? t.join('、') + 'を' : '';
+    const dots = spots.filter((s) => s.role === 'via').length === 2 ? '2つの丸印' : '丸印';
+    return t.length ? t.join('、') + (via ? 'を合わせ、丸印を通る線で' : 'を合わせて') : via ? `${dots}を通る線で` : '';
   }
 
   // 説明文が書かれていない手順に出す、決まった説明文（投稿作品など）
@@ -3855,12 +3864,12 @@
           fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6)) &&
           Math.abs(G.cross(G.norm(G.sub(fs2[0].line[1], fs2[0].line[0])), G.norm(G.sub(fs2[1].line[1], fs2[1].line[0])))) > 1e-6) return pre + '図の山折り線と谷折り線で、同時にたたみます。';
         const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley')), al = alignText(step);
-        if (al) return pre + `${al}合わせて、${kinds.size > 1 ? '谷折りと山折りをします' : kinds.has('mountain') ? '山折りにします' : '谷折りにします'}。`;
+        if (al) return pre + `${al}${/て$/.test(al) ? '、' : ''}${kinds.size > 1 ? '谷折りと山折りをします' : kinds.has('mountain') ? '山折りにします' : '谷折りにします'}。`;
         return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
       }
       case 'crease': {
         const span = (step.folds || [step]).some((f) => f.span), al = alignText(step);
-        if (al) return pre + `${al}合わせて${span ? '軽く折り、線のところだけ押さえて' : '折って戻し、'}折りすじをつけ${span ? '、戻し' : ''}ます。`;
+        if (al) return pre + `${al}${span ? '軽く折り、線のところだけ押さえて' : '折って戻し、'}折りすじをつけ${span ? '、戻し' : ''}ます。`;
         return pre + (span ? '図の線で軽く折り、線のところだけ押さえて折りすじをつけ、戻します。' : '図の線で折って戻し、折りすじをつけます。');
       }
       case 'flip': return 'うら返します。';

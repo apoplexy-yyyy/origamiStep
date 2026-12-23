@@ -640,7 +640,7 @@
       else if (owner && owner.type === 'fold') active = { path: path.slice(0, -1).concat('move'), mode: 'point', pending: [] };
     }
     // 動かす側が合わせる先のほうにあるときは、目印の向きを入れかえる
-    if (parent && parent.align && parent.move && parent.line) {
+    if (parent && parent.align && parent.align.from && parent.move && parent.line) {
       const mid = (v) => (Array.isArray(v[0]) ? G.lerp(v[0], v[1], 0.5) : v), sd = (p) => G.side(p, parent.line[0], parent.line[1]);
       if (sd(parent.move) * sd(mid(parent.align.from)) < 0) parent.align = { from: parent.align.to, to: parent.align.from };
     }
@@ -956,7 +956,7 @@
     const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
     if (it.at) out.at = mir(it.at);
     if (it.move) out.move = mir(it.move);
-    if (it.align) for (const k of ['from', 'to']) out.align[k] = Array.isArray(it.align[k][0]) ? it.align[k].map(mir) : mir(it.align[k]);
+    if (it.align) for (const k of ['from', 'to', 'through']) if (it.align[k]) out.align[k] = Array.isArray(it.align[k][0]) ? it.align[k].map(mir) : mir(it.align[k]);
     const at = out.at || out.move;
     if (it.pick && at) {
       const n = layerCount(facets, at), all = Array.from({ length: n }, (_, i) => i);
