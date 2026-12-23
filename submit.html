@@ -31,7 +31,7 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.130</span>
+    <span class="version">v1.1.131</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
     <nav class="site-nav" aria-label="サイト内">
@@ -117,6 +117,9 @@
             <button id="btn-pause" class="btn ghost" title="動きを止める・再開する（P）" disabled>❚❚ 一時停止</button>
             <button id="btn-frame-next" class="btn ghost" title="1コマ進める（.）。押し続けると続けて進みます">コマ送り ▷</button>
           </div>
+          <div class="controls sub hold">
+            <button id="btn-back" class="btn ghost" aria-pressed="false" title="押している間だけ、紙を裏から見た図になります（B）">押している間、裏を見る</button>
+          </div>
           <div class="controls sub">
             <button id="btn-copy-img" class="btn ghost" title="今の図を画像（PNG）にして、クリップボードにコピーします">⧉ 画像をコピー</button>
             <button id="btn-arrows" class="btn ghost active" aria-pressed="true" title="折る向きの矢印を、表示する・しないを切り替えます">矢印：表示</button>
@@ -138,7 +141,7 @@
           </div>
           <div id="progress" class="progress" aria-label="手順の進み具合"></div>
           <div id="debug" class="debug" hidden></div>
-          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度、「,」「.」でコマ送り、P で一時停止、L でくり返しの切り替え</p>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度、「,」「.」でコマ送り、P で一時停止、L でくり返しの切り替え、B を押している間は裏を表示</p>
         </aside>
       </div>
     </section>

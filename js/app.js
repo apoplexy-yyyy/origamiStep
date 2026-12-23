@@ -592,6 +592,35 @@
     b.addEventListener('click', () => { if (!held) fn(); held = false; });
   }
 
+  // 押しているあいだだけ、紙を裏から見る（ボタン、または B キー）
+  function setBack(on) {
+    const b = $('#btn-back');
+    if (!!app.renderer.opts.back === on) return;
+    app.renderer.opts.back = on;
+    app.dirty = true;
+    if (b) { b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }
+  }
+  function setupBack(b) {
+    const off = () => setBack(false);
+    if (b) {
+      b.addEventListener('pointerdown', (e) => {
+        if (e.button) return;
+        // 押したまま指やマウスがボタンの外へずれても、離すまでは続ける
+        try { b.setPointerCapture(e.pointerId); } catch (err) { /* 使えない環境では、そのまま */ }
+        setBack(true);
+      });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(ev, off);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      // ボタンを選んでいるときの、スペース・Enter
+      const key = (e) => e.key === ' ' || e.key === 'Enter';
+      b.addEventListener('keydown', (e) => { if (key(e)) { e.preventDefault(); e.stopPropagation(); setBack(true); } });
+      b.addEventListener('keyup', (e) => { if (key(e)) { e.preventDefault(); off(); } });
+    }
+    document.addEventListener('keyup', (e) => { if (e.key === 'b' || e.key === 'B') off(); });
+    window.addEventListener('blur', off);
+    document.addEventListener('visibilitychange', off);
+  }
+
   // 今の図（#stage）を PNG にして、クリップボードへコピーする（投稿エディタのプレビュー）
   function stageBlob() {
     const svg = $('#stage'), vb = svg.viewBox.baseVal, size = 1200;
@@ -657,6 +686,7 @@
     $('#btn-pause').addEventListener('click', () => setPaused(!app.paused));
     holdable($('#btn-frame-prev'), () => stepFrame(-1));
     holdable($('#btn-frame-next'), () => stepFrame(1));
+    setupBack($('#btn-back'));
     document.querySelectorAll('[name=repeat]').forEach((r) => r.addEventListener('change', (e) => setRepeat(e.target.value)));
     $('#btn-again').addEventListener('click', () => { restart(); setAuto(true); });
     if ($('#btn-copy-img')) $('#btn-copy-img').addEventListener('click', (e) => copyStageImage(e.currentTarget));
@@ -679,6 +709,7 @@
       else if (e.key === '.') stepFrame(1);
       else if (e.key === ',') stepFrame(-1);
       else if (e.key === 'p' || e.key === 'P') setPaused(!app.paused);
+      else if (e.key === 'b' || e.key === 'B') setBack(true);
       else if (e.key === 'l' || e.key === 'L') setRepeat({ '': 'jump', jump: 'rewind', rewind: '' }[app.repeat]);
     });
     requestAnimationFrame(loop);

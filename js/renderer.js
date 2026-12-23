@@ -163,6 +163,12 @@
     // items: [{pts, face, z, shade, src}]（src: 元の紙での形。なければ、まわりをぜんぶ実線で描く）, guides: エンジンの guides、markGroups: [{marks, alpha}] 描き込み
     render(items, guides, guideAlpha, markGroups) {
       const vb = this.vb;
+      // 裏から見る（opts.back）：左右を反対にし、重なりの上下と、紙の表裏を入れかえる。折り線・矢印・表の描き込み・影は出さない
+      if (this.opts.back) {
+        const w = 2 * vb.x + vb.w;
+        items = items.filter((it) => !it.cast).map((it) => Object.assign({}, it, { pts: it.pts.map((p) => [w - p[0], p[1]]), z: -it.z, face: it.face === 'front' ? 'back' : 'front' }));
+        guides = markGroups = null;
+      }
       this.svg.setAttribute('viewBox', `${fmt(vb.x)} ${fmt(vb.y)} ${fmt(vb.w)} ${fmt(vb.h)}`);
       const u = vb.w / 100; // 画面幅の1%
       const out = [];

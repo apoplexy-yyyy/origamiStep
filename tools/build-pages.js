@@ -678,6 +678,9 @@ const VIEWER = `    <section id="viewer" class="viewer">
             <button id="btn-pause" class="btn ghost" title="動きを止める・再開する（P）" disabled>❚❚ 一時停止</button>
             <button id="btn-frame-next" class="btn ghost" title="1コマ進める（.）。押し続けると続けて進みます">コマ送り ▷</button>
           </div>
+          <div class="controls sub hold">
+            <button id="btn-back" class="btn ghost" aria-pressed="false" title="押している間だけ、紙を裏から見た図になります（B）">押している間、裏を見る</button>
+          </div>
           <div class="speed repeat" role="radiogroup" aria-label="この手順のくり返し">
             <span>この手順をくり返す</span>
             <label><input type="radio" name="repeat" value="" checked> しない</label>
@@ -694,7 +697,7 @@ const VIEWER = `    <section id="viewer" class="viewer">
           </div>
           <div id="progress" class="progress" aria-label="手順の進み具合"></div>
           <div id="debug" class="debug" hidden></div>
-          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度、「,」「.」でコマ送り、P で一時停止、L でくり返しの切り替え</p>
+          <p class="hint">キーボード：← → で手順を移動、スペースで自動再生、R でもう一度、「,」「.」でコマ送り、P で一時停止、L でくり返しの切り替え、B を押している間は裏を表示</p>
         </aside>
       </div>
     </section>`;
