@@ -771,9 +771,25 @@
         }
       }
     }
+    if (!pair) sameLift(pieces, js, true);
     const guides = subs.map((sf, k) => sf.noGuide ? null
       : foldGuide(pieces.filter((p) => p.moved && p.sub === k), sf, kindOf2(sf), 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
+  }
+  // つながっている紙が、片方は手前へ、もう片方は奥へ持ち上がると、動きの途中でつなぎ目が離れる。
+  // そうなるときだけ、つながって動く紙ぜんぶの向きをそろえる（pc.lift）。動かない紙の上にあれば手前へ、下にあれば奥へ
+  function sameLift(pieces, js, over) {
+    const dir = (pc) => (pc.kind === 'mountain' ? -1 : 1);
+    const lift = (pc, p) => { const k = pc.vtx ? pc.pts.findIndex((x) => G.len(G.sub(x, p)) < 1e-6) : -1; return opsWithLift(p, (k >= 0 && pc.vtx[k]) || pc.ops, 0.5, dir(pc)).h; };
+    const both = js.filter((q) => pieces[q.i].moved && pieces[q.j].moved);
+    for (const q of both) {
+      const A = pieces[q.i], B = pieces[q.j];
+      if (A.lift || dir(A) === dir(B) || q.seg.every((p) => Math.abs(lift(A, p) - lift(B, p)) < 1e-6)) continue;
+      const all = [...spread(both, [q.i], () => true)].map((i) => pieces[i]);
+      const n = all.reduce((t, pc) => t + pieces.reduce((k, u) => k + (!u.moved && u.zStart !== pc.zStart && overlaps(pc.pts, u.pts) ? Math.sign(pc.zStart - u.zStart) : 0), 0), 0), s = n < 0 ? -1 : 1;
+      // hid: 始めに、動かない紙のかげに隠れている（前半は元の重なり順で描く）
+      for (const pc of all) { pc.lift = s; pc.over = over; pc.hid = pieces.some((u) => !u.moved && (u.zStart - pc.zStart) * s > 0 && overlaps(pc.pts, u.pts)); }
+    }
   }
   const kindOf2 = (sf) => sf.kind || 'valley';
 
@@ -864,6 +880,7 @@
     // ownOrder: 重なり順は、呼んだ側で決める
     if (!swingWhole(pieces, subs) && !step.ownOrder && subs.some((sf) => sf.pick)) tuckUnder(pieces, subs);
 
+    if (subs.some((sf) => (sf.kind || 'valley') !== (subs[0].kind || 'valley'))) sameLift(pieces, joints(pieces));
     const guides = subs.map((sf, k) => sf.noGuide ? null : foldGuide(pieces.filter((p) => p.sub === k), sf, sf.kind || 'valley', 'fold'));
     return { pieces, post: finish(pieces), guides: guides.filter(Boolean) };
   }
@@ -3782,13 +3799,15 @@
         pts = pc.pts.map((p) => G.lerp(p, applyOps(p, pc.ops, 1), e));
       } else {
         const view = viewOf(cstep);
-        const sign = pc.kind === 'mountain' ? -1 : pc.kind === 'rotate' ? 0 : 1;
+        const sign = pc.lift || (pc.kind === 'mountain' ? -1 : pc.kind === 'rotate' ? 0 : 1);
         pts = pc.pts.map((p, i) => { const r = opsWithLift(p, (pc.vtx && pc.vtx[i]) || pc.ops, e, sign); return project(r.q, r.h, view); });
       }
       // 谷折りは前半から手前（zLift）、山折り・裏返しは前半は元の高さ
       let z = pc.zEnd;
       if (e <= 0.5) z = cstep.via ? 1000 + pc.zStart : pc.kind === 'valley' && pc.zLift != null ? pc.zLift : pc.zStart;
       if (hold != null) z = hold;
+      // 向きをそろえて持ち上げた紙は、動いている間、手前（奥）へ出ている。動かない紙より上（下）に描く
+      if (pc.over && e > 0 && e < 1) z = e > 0.5 ? pc.lift * 1000 + pc.zEnd : pc.hid ? pc.zStart : pc.lift * 1000 + pc.zStart;
       return {
         pts,
         face: flips ? flipFace(pc.face) : pc.face,
