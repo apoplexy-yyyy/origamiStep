@@ -512,5 +512,109 @@
     return list;
   }
 
-  O.Suggest = { find, works, reverseAt };
+  // ---- 合わせる所の目印を、自動で見つける ------------------------------------
+  // 折り線で折り返すと、見えている辺（動く側）が、見えている別の線（反対側）にぴったり重なる所をさがす。
+  // なければ、角が別の角に重なる所。どちらもなければ、つけない
+
+  // 線分 s の、凸多角形 poly の内側にある区間（0〜1）。なければ null
+  function within(s, poly) {
+    const c = G.centroid(poly), d = G.sub(s[1], s[0]);
+    let lo = 0, hi = 1;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if (G.len(G.sub(b, a)) < 1e-7) continue;
+      const sg = Math.sign(G.side(c, a, b)), p = G.side(s[0], a, b) * sg, q = G.side(s[1], a, b) * sg;
+      if (p <= 1e-6 && q <= 1e-6) return null;
+      if (p < 0) lo = Math.max(lo, p / (p - q)); else if (q < 0) hi = Math.min(hi, p / (p - q));
+    }
+    return hi - lo > 1e-6 && G.len(d) > 1e-9 ? [lo, hi] : null;
+  }
+  // 見えている線（紙のふち・折れ目・折りすじ）。moved: 動く紙の線か
+  function seen(items) {
+    const out = [[], []];
+    for (const f of items) {
+      const c = G.centroid(f.pts), over = items.filter((g) => g !== f && g.z > f.z);
+      for (const [a, b] of O.Engine.realEdges(f)) {
+        const L = G.len(G.sub(b, a));
+        if (L < 1e-5) continue;
+        // 少し紙の内側へよせて、上の紙に隠れているかを見る
+        let n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+        if (G.dot(n, G.sub(c, a)) < 0) n = G.mul(n, -1);
+        const s = [a, b].map((p) => G.add(p, G.mul(n, 2e-5)));
+        let iv = [[0, 1]];
+        for (const g of over) {
+          const h = within(s, g.pts);
+          if (h) iv = iv.flatMap(([x, y]) => [[x, Math.min(y, h[0])], [Math.max(x, h[1]), y]]).filter(([x, y]) => (y - x) * L > 1e-4);
+        }
+        for (const [x, y] of iv) out[f.moved ? 1 : 0].push([G.lerp(a, b, x), G.lerp(a, b, y)]);
+      }
+    }
+    return out.map(mergeSegs);
+  }
+  // 返り値：{ from, to }。見つからなければ null
+  // tip: 折り線の端で角を分け合う辺だけにする（何本もの線で同時にたたむ手順。ほかの重なりは手がかりにならない）
+  function pairFor(still, moving, line, move, tip) {
+    const [a, b] = line, sg = Math.sign(G.side(move, a, b));
+    // 折り線の片側だけを残す
+    const part = (s, k) => {
+      const p = G.side(s[0], a, b) * k, q = G.side(s[1], a, b) * k;
+      if (p <= 1e-5 && q <= 1e-5) return null;
+      const x = p < 0 ? G.lerp(s[0], s[1], p / (p - q)) : s[0], y = q < 0 ? G.lerp(s[0], s[1], p / (p - q)) : s[1];
+      return G.len(G.sub(y, x)) > 0.04 ? [x, y] : null;
+    };
+    const mine = moving.map((s) => part(s, sg)).filter(Boolean), theirs = still.map((s) => part(s, -sg)).filter(Boolean);
+    let best = null;
+    for (const from of mine) {
+      const r = from.map((p) => G.reflect(p, a, b)), L = G.len(G.sub(r[1], r[0])), d = G.mul(G.sub(r[1], r[0]), 1 / L);
+      if (from.every((p) => Math.abs(G.cross(d, G.sub(p, r[0]))) < 1e-3)) continue;     // 折り線と直角の線は、いつも自分の続きに重なる
+      for (const to of theirs) {
+        if (!to.every((p) => Math.abs(G.cross(d, G.sub(p, r[0]))) < 2e-4)) continue;
+        const t = to.map((p) => G.dot(G.sub(p, r[0]), d)), o = Math.min(L, Math.max(...t)) - Math.max(0, Math.min(...t));
+        const M = G.len(G.sub(to[1], to[0]));
+        if (o < 0.04 || o < 0.6 * Math.min(L, M)) continue;
+        // 折り線の上で角を分け合う辺（角を半分にする折り）か、全体がほぼぴったり重なる辺だけ
+        const apex = from.some((p) => Math.abs(G.side(p, a, b)) < 1e-4 && to.some((q) => G.len(G.sub(p, q)) < 2e-4));
+        if (!apex && (tip || o < 0.9 * Math.max(L, M))) continue;
+        if (!best || o > best.o + 1e-6) best = { o, from, to };
+      }
+    }
+    if (best) return { from: best.from.map(rp), to: best.to.map(rp) };
+    if (tip) return null;
+    const ends = (list) => list.flat(), far = (p) => G.side(p, a, b) * sg;
+    const pts = ends(mine).filter((p) => far(p) > 0.03).sort((p, q) => far(q) - far(p)), goal = ends(theirs);
+    for (const p of pts) {
+      const r = G.reflect(p, a, b), q = goal.find((x) => G.len(G.sub(x, r)) < 2e-4);
+      if (q) return { from: rp(p), to: rp(q) };
+    }
+    return null;
+  }
+  // 手順 step（facets はその手順の前の形）に目印をつけたものを返す。つける所がなければ null。もとの手順は変えない
+  function markStep(facets, step) {
+    if (step.type !== 'fold' && step.type !== 'crease') return null;
+    const s = JSON.parse(JSON.stringify(step)), subs = s.folds || [s], done = [];
+    for (const f of subs) delete f.align;
+    let c;
+    try { c = O.Engine.compileStep(facets, step); } catch (e) { return null; }
+    const crease = step.type === 'crease';
+    const [still, moved] = seen(crease ? facets : c.pieces.map((p) => ({ pts: p.pts, m: p.m, tags: p.tags, z: p.zStart, moved: p.moved })));
+    const all = crease ? still : null;
+    let n = 0;
+    // 手前へ折る線を先に見る。同じ線を何枚かで使うときは、目印は1つ
+    for (const f of subs.slice().sort((x, y) => (x.kind === 'mountain') - (y.kind === 'mountain'))) {
+      if (!f.line || f.whole) continue;
+      const many = subs.length > 2 && f.span;
+      if (many && f.kind === 'mountain') continue;
+      const [a, b] = f.line, L = G.len(G.sub(b, a));
+      if (done.some((l) => l.every((p) => Math.abs(G.side(p, a, b)) < 1e-6 * L + 1e-7))) continue;
+      const d = G.norm(G.sub(b, a)), m = G.lerp(a, b, 0.5), sides = f.move ? [f.move] : [G.add(m, [-d[1], d[0]]), G.add(m, [d[1], -d[0]])];
+      const got = sides.map((p) => pairFor(all || still, all || moved, f.line, p, many)).find(Boolean);
+      if (!got) continue;
+      f.align = got;
+      done.push(f.line);
+      n++;
+    }
+    return n ? s : null;
+  }
+
+  O.Suggest = { find, works, reverseAt, markStep };
 })(window.Origami = window.Origami || {});

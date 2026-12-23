@@ -201,10 +201,7 @@
 
       if (this.opts.guides && guides && guides.length && guideAlpha > 0) {
         out.push(`<g opacity="${fmt(guideAlpha)}">`);
-        // 印の字が線や矢印に隠れないように、点の印は最後に描く
-        const dots = (g) => g.type === 'align' && !Array.isArray(g.shape[0]);
-        for (const g of guides) if (!dots(g)) out.push(this.guideSvg(g, u));
-        for (const g of guides) if (dots(g)) out.push(this.guideSvg(g, u));
+        for (const g of guides) out.push(this.guideSvg(g, u));     // 合わせる所の印は、並びの先頭にあるので、折り線や矢印の下になる
         out.push('</g>');
       }
       this.svg.innerHTML = out.join('');
@@ -227,7 +224,7 @@
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity="0.7" vector-effect="non-scaling-stroke"/>`);
           out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${color}" stroke-width="2.4" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke"/>`);
         }
-        if (g.arrow && this.opts.arrows) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, color, !valley, g.mode === 'crease', 0, g.dots ? u * 2.7 : 0));
+        if (g.arrow && this.opts.arrows) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, color, !valley, g.mode === 'crease', 0, g.dots ? u * 1.2 : 0));
       } else if (g.type === 'align') {
         if (this.opts.lines) out.push(this.alignSvg(g, u));
       } else if (g.type === 'flip') {
@@ -253,19 +250,12 @@
       return out.join('');
     }
 
-    // 合わせる所の印：太い線か丸と、ア・イ… の字。緑 = 合わせるもと、紫 = 合わせる先
+    // 合わせる所の印：紙の線と同じ色で、少しだけ太い線（角どうしなら、小さな丸）
     alignSvg(g, u) {
-      const c = g.role === 'from' ? '#15803d' : '#7c3aed', seg = Array.isArray(g.shape[0]), out = [];
-      let at = g.shape;
-      if (seg) {
-        const [a, b] = g.shape, L = `x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke-linecap="round" vector-effect="non-scaling-stroke"`;
-        out.push(`<line ${L} stroke="#fff" stroke-width="9" opacity="0.75"/><line ${L} stroke="${c}" stroke-width="5"/>`);
-        at = G.lerp(a, b, 0.3);     // まん中には矢印がくるので、少しずらす
-      }
-      const r = u * 2.5;
-      out.push(`<circle cx="${fmt(at[0])}" cy="${fmt(at[1])}" r="${fmt(r)}" fill="${c}" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
-      out.push(`<text x="${fmt(at[0])}" y="${fmt(at[1] + r * 0.45)}" font-size="${fmt(r * 1.25)}" text-anchor="middle" fill="#fff" font-weight="700">${g.name}</text>`);
-      return out.join('');
+      const c = 'rgba(70,50,30,0.8)';
+      if (!Array.isArray(g.shape[0])) return `<circle cx="${fmt(g.shape[0])}" cy="${fmt(g.shape[1])}" r="${fmt(u * 0.7)}" fill="${c}"/>`;
+      const [a, b] = g.shape;
+      return `<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${c}" stroke-width="2.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
     }
 
     headSvg(tip, dir, u, color, hollow) {

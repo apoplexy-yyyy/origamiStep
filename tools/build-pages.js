@@ -871,6 +871,7 @@ page({
         <div class="ed-side">
           <ol id="ed-steps" class="ed-steps"></ol>
           <div class="ed-addbar"><select id="ed-add-type" aria-label="追加する手順の種類"></select><button id="ed-add" class="btn">手順を追加</button></div>
+          <div class="ed-addbar"><button id="ed-marks" class="btn ghost" title="折ると重なる辺や角を、図で少し太くします。もう目印のある手順は変えません">合わせる所の目印を自動でつける</button><span id="ed-marks-msg" class="ed-hint" role="status"></span></div>
           <p id="ed-status" class="ed-status"></p>
           <div id="ed-form" class="ed-form"></div>
         </div>

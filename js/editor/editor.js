@@ -625,7 +625,7 @@
   }
   function finishPick(path, value, moveAt, align) {
     setAt(doc, path, value);
-    // 点を点に・辺を辺に合わせて決めた線には、合わせる所の目印（図の ア・イ と説明文）をつける。ほかの決め方なら、前の目印は消す
+    // 点を点に・辺を辺に合わせて決めた線には、合わせる所の目印（図の太い線と説明文）をつける。ほかの決め方なら、前の目印は消す
     if (path[path.length - 1] === 'line' && path[path.length - 3] === 'folds') {
       const own = getAt(doc, path.slice(0, -1));
       if (align) own.align = align; else delete own.align;
@@ -1262,6 +1262,22 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   // GitHub のプルリクエスト用のファイル（contrib/<作品のid>.json）。中身は投稿で送るデータと同じ形
+  // 折れている手順のうち、まだ目印のないものに、合わせる所の目印をつける
+  function addMarks() {
+    const steps = doc.model.steps, n = res.errStep >= 0 ? res.errStep : steps.length;
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      if (O.Engine.alignOf(steps[i]).spots.length) continue;
+      const s = O.Suggest.markStep(res.m.shown[i], clean(steps[i]));
+      if (!s) continue;
+      const to = steps[i].folds || [steps[i]], from = s.folds || [s];
+      to.forEach((f, j) => { if (from[j] && from[j].align) f.align = from[j].align; else delete f.align; });
+      k++;
+    }
+    refresh();
+    $('#ed-marks-msg').textContent = k ? `${k} 手順につけました` : 'つけられる手順はありませんでした';
+  }
+
   function saveForGitHub() {
     const msg = $('#ed-gh-msg');
     const bad = checkSubmit(true);
@@ -1389,6 +1405,7 @@
     $('#ed-sample').innerHTML = '<option value="">見本の作品から始める…</option>' +
       (O.models || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
     $('#ed-add').addEventListener('click', addStep);
+    $('#ed-marks').addEventListener('click', addMarks);
     $('#ed-sample').addEventListener('change', (e) => { loadSample(e.target.value); e.target.value = ''; });
     $('#ed-new').addEventListener('click', () => {
       if (!confirm('今の下書きを消して、新しく作りはじめますか？')) return;

@@ -3787,10 +3787,10 @@
   }
 
   // ---- 合わせる所の目印（align）----------------------------------------------
-  // 「どの辺・角を、どの線・角に合わせて折るか」。図に ア・イ… の印をつけ、説明文でも同じ字で呼ぶ
+  // 「どの辺・角を、どの線・角に合わせて折るか」。図では、その辺と線を少し太くする（角なら小さな丸）
   //   折りの align … { from, to }（どちらも、点 [x,y] か線 [[x,y],[x,y]]）。その折り線で from が to に重なるときだけ使う
   //   手順の align … [{ from, to }] か [{ at }]（印だけつける所）の並び。決まった計算がない所（畳むときの先など）に使う
-  const KANA = 'アイウエオカキクケコ';
+  const MARKS = 10;      // 1つの図につける印の数の上限
   const isNum2 = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && isFinite(v));
   const isMark = (v) => isNum2(v) || (Array.isArray(v) && v.length === 2 && v.every(isNum2) && G.len(G.sub(v[0], v[1])) > 1e-6);
   const ends = (v) => (isNum2(v) ? [v] : v);
@@ -3807,7 +3807,7 @@
     const name = (v, role) => {
       const near = (a, b) => G.len(G.sub(a, b)) < 1e-4;
       let s = spots.find((q) => isNum2(q.shape) === isNum2(v) && (isNum2(v) ? near(q.shape, v) : (near(q.shape[0], v[0]) && near(q.shape[1], v[1])) || (near(q.shape[0], v[1]) && near(q.shape[1], v[0]))));
-      if (!s && spots.length < KANA.length) spots.push(s = { shape: v, role, name: KANA[spots.length] });
+      if (!s && spots.length < MARKS) spots.push(s = { shape: v, role, name: String(spots.length + 1) });
       return s && s.name;
     };
     const put = (a, line) => {
@@ -3836,10 +3836,12 @@
     for (const p of pairs) if (!p.line) out.push({ type: 'line', seg: null, kind: 'valley', mode: 'fold', arrow: [markMid(p.a.from), markMid(p.a.to)], dots: p.point });
     return spots.map((s) => ({ type: 'align', shape: s.shape, role: s.role, name: s.name })).concat(out);
   }
-  // 「アの辺をイの線に、ウの辺をイの線に」。印がなければ空
+  // 「太い線どうしを」。印がなければ空
   function alignText(step) {
-    const { pairs } = alignOf(step);
-    return pairs.map((p) => (p.point ? `${p.from}の点を${p.to}の点に` : `${p.from}の辺を${p.to}の線に`)).join('、');
+    const { pairs } = alignOf(step), t = [];
+    if (pairs.some((p) => !p.point)) t.push('太い線どうし');
+    if (pairs.some((p) => p.point)) t.push('丸印どうし');
+    return t.length ? t.join('、') + 'を' : '';
   }
 
   // 説明文が書かれていない手順に出す、決まった説明文（投稿作品など）
