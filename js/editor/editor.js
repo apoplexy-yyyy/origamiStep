@@ -47,7 +47,8 @@
   ];
   const FLIP_BEFORE = { k: 'flipBefore', t: 'bool', label: 'この手順の前に、紙をうら返す' };
   const SCHEMA = {
-    fold: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 }],
+    fold: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折り（同時に折るものを並べる）', item: FOLD_ITEM, itemLabel: '折り', min: 1 },
+      { k: 'wrap', t: 'bool', label: 'かぶせ折りとして動かす（同じ線で、手前の紙を谷折り・奥の紙を山折りにする手順）', adv: true }],
     crease: [FLIP_BEFORE, { k: 'folds', t: 'list', label: '折りすじ（順に付ける）', item: CREASE_ITEM, itemLabel: '折りすじ', min: 1 }],
     collapse: [FLIP_BEFORE,
       { k: 'creases', t: 'list', label: '畳むときに使う折りすじ（線分）', itemLabel: '折りすじ', min: 1,
@@ -679,7 +680,8 @@
     ol.innerHTML = steps.map((s, i) => {
       const bad = res.errStep >= 0 && i >= res.errStep;
       const thru = !bad && res.m.compiled[i] && res.m.compiled[i].layerIssue;
-      const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : thru ? '<span class="ed-err soft">紙が突き抜ける重なりになっています。折り線や、動かす紙の選び方を見直してください</span>' : '';
+      const flat = !bad && res.m.compiled[i] && res.m.compiled[i].wrapIssue;
+      const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : thru ? '<span class="ed-err soft">紙が突き抜ける重なりになっています。折り線や、動かす紙の選び方を見直してください</span>' : flat ? `<span class="ed-err soft">かぶせ折りの動きにできないので、ふつうの折りとして動かします（${esc(flat)}）</span>` : '';
       return `<li class="${i === sel ? 'on' : ''}${bad ? ' bad' : ''}" data-i="${i}">
         <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(O.Engine.autoText(s))}</span>${msg}</button>
         <span class="ed-step-tools">
@@ -778,7 +780,7 @@
   function fieldsHtml(fields, obj, path, stepIndex) {
     const basic = fields.filter((f) => !f.adv), adv = fields.filter((f) => f.adv);
     return basic.map((f) => fieldHtml(f, obj, path, stepIndex)).join('') +
-      (adv.length ? `<details class="ef-adv"${adv.some((f) => ((f.t === 'tags' || f.t === 'list') && obj[f.k] && obj[f.k].length) || (f.t === 'tag1' && obj[f.k]) || (active && underPath(active.path, path.concat(f.k)))) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
+      (adv.length ? `<details class="ef-adv"${adv.some((f) => ((f.t === 'tags' || f.t === 'list') && obj[f.k] && obj[f.k].length) || ((f.t === 'tag1' || f.t === 'bool') && obj[f.k]) || (active && underPath(active.path, path.concat(f.k)))) ? ' open' : ''}><summary>くわしい指定</summary>${adv.map((f) => fieldHtml(f, obj, path, stepIndex)).join('')}</details>` : '');
   }
 
   // 重なった層を、折る側でくっついているまとまりに分ける（折り線がまだなら1枚ずつ）
