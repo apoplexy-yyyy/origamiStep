@@ -235,7 +235,7 @@
 
   // 必須の項目が埋まっているか。足りなければ理由を返す
   function missing(obj, fields) {
-    if (obj.type === 'reverse' && obj.line && !(obj.hinge && obj.tip && obj.side)) return 'この線で中へ折りこめるところが見つかりません。2枚をつなぐ折り目（背）と交わるように、先のほうへななめに引いてください';
+    if (obj.type === 'reverse' && obj.line && !(obj.hinge && obj.tip && obj.side)) return 'この線で中へ折りこめるところが見つかりません。2枚をつなぐ折り目（背）と交わるように、先のほうへななめに引いてください。線が背と直角より反対側へ傾いていると、先は中へ入りません';
     for (const f of fields) {
       const v = obj[f.k];
       if (f.t === 'list') {

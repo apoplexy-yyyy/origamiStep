@@ -1318,7 +1318,12 @@
     // 奥行きの差がごく小さいと、座標の丸めで前後が入れ替わるので、その差は「同じ平面」として重なり順（rank）で決める
     const tol = cstep.kin && cstep.kin.two ? 1e-4 : undefined;
     // 外の紙の外側が見えているとき（手前の半分は表向き、奥の半分は裏向き）は、外の紙が手前
-    const fixed = cstep.cover && cstep.cover.size ? (A, B) => {
+    const fixed = cstep.cover && (cstep.cover.size || pose.tucked) ? (A, B) => {
+      const q = pose.tucked && cstep.tuck.get(A.id + '|' + B.id);
+      if (q) {
+        const nz = (cstep.wrap.zone[A.id][0] === 'T' || cstep.wrap.zone[A.id][0] === 'X' ? B : A).R[2][2];   // 首・胴の側の向き
+        return Math.abs(nz) < 0.12 ? null : q * (nz > 0 ? 1 : -1);
+      }
       const o = cstep.cover.get(A.id + '|' + B.id);
       if (!o) return 0;
       // ほぼ真横を向いている一瞬は、面が線にしか見えないので、前後を決めない
@@ -1517,6 +1522,9 @@
     const folds = [['mountain', best.F], ['valley', best.B]].map(([kind, list]) => Object.assign({ kind, line: step.line, move: at, pick: pick(list) }, step.tag ? { tag: step.tag } : {}));
     const c = compileFold(facets, { type: 'fold', folds });
     // 先は、手前の半分のすぐ裏と、奥の半分のすぐ手前に入る（折り返すので、順は逆になる）
+    // 動くほうが残りより大きいのは、先ではなく胴のほうを折ろうとしている（折り線が、先と反対へ傾いている）
+    const size = (on) => c.pieces.reduce((t, pc) => t + (pc.moved === on ? Math.abs(G.area(pc.pts)) : 0), 0);
+    if (size(true) > size(false)) return null;
     // 先の中に、前の手順で折りこんだ紙があるときも、手前の半分と奥の半分に分ける
     for (const pc of c.pieces) if (pc.moved) { pc.sub = pc.zStart > best.cut ? 0 : 1; pc.kind = folds[pc.sub].kind; }
     const mv = c.pieces.filter((pc) => pc.moved), F = mv.filter((pc) => pc.kind === 'mountain'), B = mv.filter((pc) => pc.kind === 'valley');
@@ -1552,6 +1560,7 @@
       return mapOf(l, s, L, at2(rot2(G.mul(m, 1 / ml), Math.sign(G.cross(l, s)) * w * (turn == null ? 1 : turn))), o, near.pt(o));
     };
     c.cover = wrapCover(P, k);
+    if (k.inside) c.tuck = wrapTuck(P, c.post, k);
     c.poseAt = (t) => {
       const up = ease(Math.min(1, t / 0.42)), down = ease(Math.min(1, Math.max(0, (t - 0.58) / 0.42)));
       const a = WRAP_OPEN * (up - down), over = ease(Math.min(1, Math.max(0, (t - 0.25) / 0.5)));
@@ -1564,11 +1573,13 @@
       T.T = mapOf(k.l, k.s, L, at2(rot2(s, 2 * half * over)), k.o, near.pt(k.o));
       let end = T.T;
       for (const x of k.outs) end = T[x.name] = bend(x, end, 1 - 2 * over);   // 先が裏返ると、その先の曲がりも逆向きになる
-      return P.map((pc, i) => {
+      const pose = P.map((pc, i) => {
         const M = T[k.zone[i]], back = k.half[i] < 0, S = [1, 1, -1];
         return { id: i, pc, with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
           p3: pc.pts.map((p) => { const q = M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
       });
+      pose.tucked = k.inside && over >= 1;
+      return pose;
     };
     // かぶせ折りは背の側から見る（先が背を越えて、両側へかぶさるのが見える）。中割り折りも、背を押しこむ所が見えるように、同じ側から見る。胴の背を軸に傾けるので、胴は動かない
     const ax = at2(k.root.b), dir = Math.sign(R3.matVec(R3.axisRot(ax, 0.1), at2(k.root.r))[2]) || 1;
@@ -1586,6 +1597,16 @@
       if (o.length && Math.abs(G.area(o)) > 1e-6) { const o1 = (a.zStart > b.zStart ? 1 : -1) * h; cover.set(i + '|' + j, o1); cover.set(j + '|' + i, -o1); }
     }));
     return cover;
+  }
+  // 中割り折りで中へ入った先と、同じ半分の首・胴：入ったあとは、折り上がりの重なりを保つ（閉じきる直前に、内側でわずかに触れるため）
+  function wrapTuck(P, post, k) {
+    const tuck = new Map(), inTip = (i) => k.zone[i][0] === 'T' || k.zone[i][0] === 'X';
+    P.forEach((_, i) => P.forEach((__, j) => {
+      if (!inTip(i) || inTip(j) || k.half[i] !== k.half[j]) return;
+      const o = O.Rigid.overlap2(post[i].pts, post[j].pts), d = Math.sign(post[i].z - post[j].z);
+      if (d && o.length && Math.abs(G.area(o)) > 1e-6) { tuck.set(i + '|' + j, d); tuck.set(j + '|' + i, -d); }
+    }));
+    return tuck;
   }
   // かぶせ折りの骨組み。この形でなければ、その理由（文字）を返す
   function wrapKin(c, step) {
