@@ -1690,7 +1690,13 @@
       const side = P.map((pc) => origPoly(pc).map((p) => G.side(p, a, b) / G.len(G.sub(b, a))));
       if (side.some((v) => Math.min(...v) < -1e-4 && Math.max(...v) > 1e-4)) continue;
       const one = side.map((v) => (v.reduce((x, y) => x + y, 0) > 0 ? 1 : -1)), up = one[P.findIndex((pc, i) => tip[i] && F.includes(pc.zStart))];
-      if (P.every((pc, i) => !tip[i] || (one[i] === up) === F.includes(pc.zStart))) { half = one.map((v) => v * up); break; }
+      if (P.every((pc, i) => !tip[i] || (one[i] === up) === F.includes(pc.zStart))) {
+        half = one.map((v) => v * up);
+        // 前の手順で先が裏へ回っていると、先と胴とで手前・奥が逆になる。胴のほうに合わせる（合わせないと、動く間だけ胴の裏が見える）
+        const zs2 = P.map((pc) => pc.zStart), zm = (Math.min(...zs2) + Math.max(...zs2)) / 2;
+        if (P.reduce((v, pc, i) => v + (tip[i] ? 0 : half[i] * Math.sign(pc.zStart - zm)), 0) < 0) half = half.map((v) => -v);
+        break;
+      }
     }
     const on = (seg, l) => seg.every((p) => Math.abs(G.cross(l.d, G.sub(p, l.a))) < 2e-4);
     const lineOf = (seg) => ({ a: seg[0], d: G.norm(G.sub(seg[1], seg[0])) });
