@@ -3561,6 +3561,22 @@
     return out.concat(one).slice(0, most || 12)
       .map((x) => ({ front: x.front, cost: x.cost, post: post.map((f, i) => Object.assign({}, f, { z: x.z[i] })) }));
   }
+  // 折りすじがついただけで、平らにつながっている動かない紙（1枚の面）が、別々の高さに分かれていると、
+  // そのすき間から、奥で動く紙が見えてしまう。後半は、間にほかの紙がはさまらないかぎり、高いほうの高さで描く（pc.zMid）
+  function levelStill(c, js) {
+    const P = c.pieces, flat = (i, j) => !P[i].moved && !P[j].moved && c.post[i].face === c.post[j].face && P[i].zEnd !== P[j].zEnd;
+    const links = js.map((q) => [q.i, q.j]).filter(([i, j]) => flat(i, j));
+    const z = P.map((pc) => pc.zEnd);
+    for (let n = 0, go = true; go && n < 20; n++) {
+      go = false;
+      for (const [a, b] of links) {
+        if (z[a] === z[b]) continue;
+        const lo = z[a] < z[b] ? a : b, top = Math.max(z[a], z[b]);
+        if (P.some((q, k) => k !== lo && P[k].zEnd > P[lo].zEnd && P[k].zEnd <= top && overlaps(c.post[k].pts, c.post[lo].pts))) continue;
+        z[lo] = top; P[lo].zMid = top; go = true;
+      }
+    }
+  }
   function settle(c, step) {
     if (!O.Layers || !c.post || !c.pieces || c.pieces.length !== c.post.length) return;
     if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'together'].includes(c.type || step.type || 'fold')) return;
@@ -3585,6 +3601,7 @@
     // 動く紙がぜんぶ隠れたままなら、途中で横切るほかの紙よりも手前に出ないように、前半は始めの重なり順のまま動かす
     const mv = c.pieces.filter((pc) => pc.moved);
     if (mv.length && c.pieces.every((pc, i) => !pc.moved || inside(pc, i))) c.tucked = true;
+    levelStill(c, js);
     c.layerFixed = bad.length;
   }
 
@@ -3783,7 +3800,7 @@
     const e = ease(t);
     return cstep.pieces.map((pc) => {
       // zHold: 折る部分が、動かない層の下をくぐるとき（tuckUnder）の、折っている前半の重なり順
-      const hold = cstep.tucked && e <= 0.5 ? pc.zStart : pc.zHold != null ? (e <= 0.5 ? pc.zHold : pc.zEnd) : null;
+      const hold = cstep.tucked && e <= 0.5 ? pc.zStart : pc.zHold != null ? (e <= 0.5 ? pc.zHold : e < 1 && pc.zMid != null ? pc.zMid : pc.zEnd) : null;
       if (!pc.moved) return { pts: pc.pts, face: pc.face, z: hold != null ? hold : pc.zStart, shade: 0 };
       const flips = reflectCount(pc.ops) % 2 === 1 && e > 0.5;
       let pts;
