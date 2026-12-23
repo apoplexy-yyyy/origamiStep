@@ -619,7 +619,12 @@
       const [a, b] = f.line, L = G.len(G.sub(b, a));
       if (done.some((l) => l.every((p) => Math.abs(G.side(p, a, b)) < 1e-6 * L + 1e-7))) continue;
       const d = G.norm(G.sub(b, a)), m = G.lerp(a, b, 0.5), sides = f.move ? [f.move] : [G.add(m, [-d[1], d[0]]), G.add(m, [d[1], -d[0]])];
-      const got = sides.map((p) => pairFor(all || still, all || moved, f.line, p, many)).find(Boolean);
+      // 折りすじでも、一部の層だけにつけるときは、その層のふちや角だけを「もと」にする（折らない紙の角を合わせる印にしない）
+      let one = null;
+      if (crease && f.move && (f.only || f.except || f.pick)) {
+        try { one = seen(O.Engine.compileStep(facets, { type: 'fold', folds: [f] }).pieces.map((p) => ({ pts: p.pts, m: p.m, tags: p.tags, z: p.zStart, moved: p.moved }))); } catch (e) { one = null; }
+      }
+      const got = sides.map((p) => pairFor(one ? one[0] : all || still, one ? one[1] : all || moved, f.line, p, many)).find(Boolean);
       if (!got) continue;
       f.align = got;
       done.push(f.line);
