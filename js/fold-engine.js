@@ -3242,6 +3242,7 @@
         shown.push(start);
         const c = compileStep(start, step);
         if (pre) c.pre = pre;
+        c.guides = addAlign(c.guides || [], step);
         // retag: 折った後の状態で、条件に合う部分にタグを追加（動かさない層に名前を付ける用）
         for (const rt of step.retag || []) {
           for (const f of c.post) if (selects(f, rt) && !f.tags.includes(rt.add)) f.tags.push(rt.add);
@@ -3445,6 +3446,62 @@
     return (lo + hi) / 2;
   }
 
+  // ---- 合わせる所の目印（align）----------------------------------------------
+  // 「どの辺・角を、どの線・角に合わせて折るか」。図に ア・イ… の印をつけ、説明文でも同じ字で呼ぶ
+  //   折りの align … { from, to }（どちらも、点 [x,y] か線 [[x,y],[x,y]]）。その折り線で from が to に重なるときだけ使う
+  //   手順の align … [{ from, to }] か [{ at }]（印だけつける所）の並び。決まった計算がない所（畳むときの先など）に使う
+  const KANA = 'アイウエオカキクケコ';
+  const isNum2 = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && isFinite(v));
+  const isMark = (v) => isNum2(v) || (Array.isArray(v) && v.length === 2 && v.every(isNum2) && G.len(G.sub(v[0], v[1])) > 1e-6);
+  const ends = (v) => (isNum2(v) ? [v] : v);
+  const markMid = (v) => (isNum2(v) ? v : G.lerp(v[0], v[1], 0.5));
+  function meets(line, from, to) {
+    if (!line || !isMark(from) || !isMark(to) || isNum2(from) !== isNum2(to)) return false;
+    const r = ends(from).map((p) => G.reflect(p, line[0], line[1]));
+    if (isNum2(to)) return G.len(G.sub(r[0], to)) < 2e-3;
+    const d = G.norm(G.sub(to[1], to[0]));
+    return r.every((p) => Math.abs(G.cross(d, G.sub(p, to[0]))) < 2e-3);
+  }
+  function alignOf(step) {
+    const spots = [], pairs = [];
+    const name = (v, role) => {
+      const near = (a, b) => G.len(G.sub(a, b)) < 1e-4;
+      let s = spots.find((q) => isNum2(q.shape) === isNum2(v) && (isNum2(v) ? near(q.shape, v) : (near(q.shape[0], v[0]) && near(q.shape[1], v[1])) || (near(q.shape[0], v[1]) && near(q.shape[1], v[0]))));
+      if (!s && spots.length < KANA.length) spots.push(s = { shape: v, role, name: KANA[spots.length] });
+      return s && s.name;
+    };
+    const put = (a, line) => {
+      const from = name(a.from, 'from'), to = name(a.to, 'to');
+      if (from && to && !pairs.some((p) => p.from === from && p.to === to)) pairs.push({ from, to, point: isNum2(a.from), a, line });
+    };
+    for (const f of step.type === 'fold' || step.type === 'crease' ? step.folds || [] : []) if (f && f.align && meets(f.line, f.align.from, f.align.to)) put(f.align, f.line);
+    for (const a of Array.isArray(step.align) ? step.align : []) {
+      if (a && isMark(a.at)) name(a.at, 'to');
+      else if (a && isMark(a.from) && isMark(a.to)) put(a, null);
+    }
+    return { spots, pairs };
+  }
+  // 図に出す印と矢印を、手順の線に加える
+  function addAlign(guides, step) {
+    const { spots, pairs } = alignOf(step);
+    if (!spots.length) return guides;
+    const on = (g, l) => g.seg && g.seg.every((p) => Math.abs(G.side(p, l[0], l[1])) < 1e-4 * G.len(G.sub(l[1], l[0])) + 1e-9);
+    const left = pairs.filter((p) => p.line);
+    const out = guides.map((g) => {
+      const k = g.type === 'line' && g.arrow ? left.findIndex((p) => on(g, p.line)) : -1;
+      if (k < 0) return g;
+      const [p] = left.splice(k, 1), m = markMid(p.a.from);
+      return Object.assign({}, g, { arrow: [m, G.reflect(m, p.line[0], p.line[1])], dots: p.point });     // 矢印も、合わせるもと → 合わせる先に
+    });
+    for (const p of pairs) if (!p.line) out.push({ type: 'line', seg: null, kind: 'valley', mode: 'fold', arrow: [markMid(p.a.from), markMid(p.a.to)], dots: p.point });
+    return spots.map((s) => ({ type: 'align', shape: s.shape, role: s.role, name: s.name })).concat(out);
+  }
+  // 「アの辺をイの線に、ウの辺をイの線に」。印がなければ空
+  function alignText(step) {
+    const { pairs } = alignOf(step);
+    return pairs.map((p) => (p.point ? `${p.from}の点を${p.to}の点に` : `${p.from}の辺を${p.to}の線に`)).join('、');
+  }
+
   // 説明文が書かれていない手順に出す、決まった説明文（投稿作品など）
   function autoText(step) {
     const pre = step.flipBefore ? '紙をうら返しました。' : '';
@@ -3454,11 +3511,13 @@
         if (fs2.length === 2 && fs2.every((f) => f.span) &&
           fs2[0].line.some((p) => fs2[1].line.some((q) => G.len(G.sub(p, q)) < 1e-6)) &&
           Math.abs(G.cross(G.norm(G.sub(fs2[0].line[1], fs2[0].line[0])), G.norm(G.sub(fs2[1].line[1], fs2[1].line[0])))) > 1e-6) return pre + '図の山折り線と谷折り線で、同時にたたみます。';
-        const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley'));
+        const kinds = new Set((step.folds || [step]).map((f) => f.kind || 'valley')), al = alignText(step);
+        if (al) return pre + `${al}合わせて、${kinds.size > 1 ? '谷折りと山折りをします' : kinds.has('mountain') ? '山折りにします' : '谷折りにします'}。`;
         return pre + (kinds.size > 1 ? '図の線で、谷折りと山折りをします。' : kinds.has('mountain') ? '図の線で山折りにします。' : '図の線で谷折りにします。');
       }
       case 'crease': {
-        const span = (step.folds || [step]).some((f) => f.span);
+        const span = (step.folds || [step]).some((f) => f.span), al = alignText(step);
+        if (al) return pre + `${al}合わせて${span ? '軽く折り、線のところだけ押さえて' : '折って戻し、'}折りすじをつけ${span ? '、戻し' : ''}ます。`;
         return pre + (span ? '図の線で軽く折り、線のところだけ押さえて折りすじをつけ、戻します。' : '図の線で折って戻し、折りすじをつけます。');
       }
       case 'flip': return 'うら返します。';
@@ -3474,12 +3533,15 @@
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
       case 'together': if (step.squashPull) return pre + '角をつまんで外へ引き出し、平らにつぶします。';
       // fallthrough
-      case 'sequence': return pre + (step.together && !step.apart && flipCount(step.parts) > 1 ? unflipSteps(step.parts) : step.parts || []).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
+      case 'sequence': return pre + (step.together && !step.apart && flipCount(step.parts) > 1 ? unflipSteps(step.parts) : step.parts || []).map(plainPart).map(autoText).join('') + (step.together && !step.apart ? 'この動きを同時に行います。' : '');
       case 'decorate': return '顔などを描きます。';
       default: return pre;
     }
   }
 
-  O.Engine = { autoText, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  // 続けて行う動きの中では、図に印を出さないので、文にも書かない
+  const plainPart = (p) => (p.folds ? Object.assign({}, p, { folds: p.folds.map((f) => Object.assign({}, f, { align: undefined })) }) : p);
+
+  O.Engine = { autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

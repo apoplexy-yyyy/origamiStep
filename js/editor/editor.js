@@ -570,7 +570,7 @@
     const path = active.path;
     if (active.mode === 'point') return finishPick(path, pend[0]);
     if (pend.length < 2) return drawOverlay();
-    let line = null, moveAt = null;
+    let line = null, moveAt = null, align = null;
     const span = active.mode === 'span';
     if (active.mode === 'two' || span) {
       if (G.len(G.sub(pend[0], pend[1])) < 1e-6) { pend.pop(); return drawOverlay(); }
@@ -581,6 +581,7 @@
       const M = G.lerp(P, Q, 0.5), d = G.norm(G.sub(Q, P)), n = [-d[1], d[0]];
       line = [G.sub(M, G.mul(n, 0.5)), G.add(M, G.mul(n, 0.5))];
       moveAt = P;
+      align = { from: rp(P), to: rp(Q) };
     } else if (active.mode === 'e2e') {
       line = bisector(pend[0], pend[1]);
       if (!line) {
@@ -591,10 +592,11 @@
         return drawOverlay();
       }
       moveAt = pend[0][2];
+      align = { from: pend[0].slice(0, 2).map(rp), to: pend[1].slice(0, 2).map(rp) };
     }
     const own = getAt(doc, path.slice(0, -1));
     if (span) own.span = true; else if (own) delete own.span;
-    finishPick(path, line.map(rp), moveAt);
+    finishPick(path, line.map(rp), moveAt, align);
   }
   // 2本の辺を重ねる折り線（角の二等分線。平行ならまん中の線）
   function bisector(s1, s2) {
@@ -619,8 +621,13 @@
     }
     return best;
   }
-  function finishPick(path, value, moveAt) {
+  function finishPick(path, value, moveAt, align) {
     setAt(doc, path, value);
+    // 点を点に・辺を辺に合わせて決めた線には、合わせる所の目印（図の ア・イ と説明文）をつける。ほかの決め方なら、前の目印は消す
+    if (path[path.length - 1] === 'line' && path[path.length - 3] === 'folds') {
+      const own = getAt(doc, path.slice(0, -1));
+      if (align) own.align = align; else delete own.align;
+    }
     active = null;
     hover = null;
     // 折り線を決めたら、動かす側の点もそのまま決める（点を点に・辺を辺に）か、続けて指定してもらう
@@ -629,6 +636,11 @@
       const owner = getAt(doc, path.slice(0, -3));
       if (moveAt) parent.move = rp(moveAt);
       else if (owner && owner.type === 'fold') active = { path: path.slice(0, -1).concat('move'), mode: 'point', pending: [] };
+    }
+    // 動かす側が合わせる先のほうにあるときは、目印の向きを入れかえる
+    if (parent && parent.align && parent.move && parent.line) {
+      const mid = (v) => (Array.isArray(v[0]) ? G.lerp(v[0], v[1], 0.5) : v), sd = (p) => G.side(p, parent.line[0], parent.line[1]);
+      if (sd(parent.move) * sd(mid(parent.align.from)) < 0) parent.align = { from: parent.align.to, to: parent.align.from };
     }
     if (path[path.length - 1] === 'line' && parent && parent.type === 'reverse') applyReverse(path.slice(0, -1), 0, moveAt);
     matchPick(path.slice(0, -1));
@@ -941,6 +953,7 @@
     const out = Object.assign(JSON.parse(JSON.stringify(it)), { line });
     if (it.at) out.at = mir(it.at);
     if (it.move) out.move = mir(it.move);
+    if (it.align) for (const k of ['from', 'to']) out.align[k] = Array.isArray(it.align[k][0]) ? it.align[k].map(mir) : mir(it.align[k]);
     const at = out.at || out.move;
     if (it.pick && at) {
       const n = layerCount(facets, at), all = Array.from({ length: n }, (_, i) => i);
