@@ -564,6 +564,7 @@
     };
     const mine = moving.map((s) => part(s, sg)).filter(Boolean), theirs = still.map((s) => part(s, -sg)).filter(Boolean);
     let best = null;
+    const all = [];
     for (const from of mine) {
       const r = from.map((p) => G.reflect(p, a, b)), L = G.len(G.sub(r[1], r[0])), d = G.mul(G.sub(r[1], r[0]), 1 / L);
       if (from.every((p) => Math.abs(G.cross(d, G.sub(p, r[0]))) < 1e-3)) continue;     // 折り線と直角の線は、いつも自分の続きに重なる
@@ -575,15 +576,26 @@
         // 折り線の上で角を分け合う辺（角を半分にする折り）か、全体がほぼぴったり重なる辺だけ
         const apex = from.some((p) => Math.abs(G.side(p, a, b)) < 1e-4 && to.some((q) => G.len(G.sub(p, q)) < 2e-4));
         if (!apex && (tip || o < 0.9 * Math.max(L, M))) continue;
+        all.push({ from, to });
         if (!best || o > best.o + 1e-6) best = { o, from, to };
       }
     }
+    const near = (p, q) => G.len(G.sub(p, q)) < 2e-4, far = (p) => G.side(p, a, b) * sg;
+    // 角をつくる2本の辺が、どちらも別の角の2本の辺に重なるときは、角を角に合わせる折り
+    const corners = tip ? [] : all.flatMap((x, i) => all.slice(i + 1).flatMap((y) => x.from.filter((p) => {
+      const r = G.reflect(p, a, b);
+      return x.from !== y.from && y.from.some((q) => near(p, q)) && x.to.some((q) => near(r, q)) && y.to.some((q) => near(r, q)) && far(p) > 0.03 * G.len(G.sub(b, a));
+    })));
+    if (corners.length) {
+      const p = corners.sort((x, y) => far(y) - far(x))[0];
+      return { from: rp(p), to: rp(G.reflect(p, a, b)) };
+    }
     if (best) return { from: best.from.map(rp), to: best.to.map(rp) };
     if (tip) return null;
-    const ends = (list) => list.flat(), far = (p) => G.side(p, a, b) * sg;
+    const ends = (list) => list.flat();
     const pts = ends(mine).filter((p) => far(p) > 0.03).sort((p, q) => far(q) - far(p)), goal = ends(theirs);
     for (const p of pts) {
-      const r = G.reflect(p, a, b), q = goal.find((x) => G.len(G.sub(x, r)) < 2e-4);
+      const r = G.reflect(p, a, b), q = goal.find((x) => near(x, r));
       if (q) return { from: rp(p), to: rp(q) };
     }
     return null;
@@ -601,7 +613,7 @@
     let n = 0;
     // 手前へ折る線を先に見る。同じ線を何枚かで使うときは、目印は1つ
     for (const f of subs.slice().sort((x, y) => (x.kind === 'mountain') - (y.kind === 'mountain'))) {
-      if (!f.line || f.whole) continue;
+      if (!f.line || f.whole || f.noGuide) continue;
       const many = subs.length > 2 && f.span;
       if (many && f.kind === 'mountain') continue;
       const [a, b] = f.line, L = G.len(G.sub(b, a));

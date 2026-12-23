@@ -131,10 +131,11 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .controls.sub.hold .btn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .controls.sub.frames .btn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 
-.progress { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 16px; }
-.pdot { width: 20px; height: 8px; padding: 0; border-radius: 4px; border: 0; background: #e6ddcd; cursor: pointer; }
+.progress { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px 5px; margin-top: 16px; }
+.pgroup { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.pdot { min-width: 0; height: 14px; padding: 0; border-radius: 5px; border: 0; background: #e6ddcd; color: #5c4a38; font-family: inherit; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; cursor: pointer; }
 .pdot.done { background: #f0a597; }
-.pdot.current { background: var(--accent); box-shadow: 0 0 0 2px rgba(224, 90, 71, .25); }
+.pdot.current { background: var(--accent); color: #fff; box-shadow: 0 0 0 2px rgba(224, 90, 71, .25); }
 
 .hint { font-size: 12px; color: var(--muted); margin: 14px 0 0; }
 

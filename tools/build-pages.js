@@ -452,7 +452,7 @@ for (const sm of SUBMITTED) {
     paper: sm.paperText || '折り紙1枚',
     desc: sm.desc || `${sm.name}の折り方を、紙が動くアニメーションで1手ずつ紹介します。`,
     intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc || `${sm.name}は、利用者から投稿していただいた作品です。`],
-    points: sm.points || [], faq: sm.faq || [], submitted: true, author: sm.author || '',
+    points: sm.points || [], faq: sm.faq || [], submitted: !sm.creator, author: sm.author || '', creator: sm.creator || '',
   });
 }
 // GitHub のプルリクエストで送られた作品（contrib/<id>.json）。js/contrib/<id>.js を作って読みこむ
@@ -638,6 +638,29 @@ const APP_SCRIPTS = ['geometry', 'rigid', 'layers', 'fold-engine', 'renderer', '
   ...SUBMITTED.map((sm) => 'models/' + sm.id), ...CONTRIB.map((w) => 'contrib/' + w.id), 'app']
   .filter((s) => !DRAFT.some((d) => s === 'models/' + d));
 
+// トップの作品カードに出す、できあがりの図（SVG）。ブラウザで全作品を組み立てると時間がかかるので、ここで描いておく
+const THUMBS = (() => {
+  const vm = require('vm');
+  const ctx = vm.createContext({ console });
+  vm.runInContext('var window = this;', ctx);
+  for (const f of APP_SCRIPTS) if (f !== 'app') vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), ctx, { filename: f });
+  const O = ctx.Origami, G = O.G, out = {};
+  for (const src of O.models) {
+    const m = O.Engine.compileModel(src), at = {};
+    const svg = { innerHTML: '', setAttribute(k, v) { at[k] = v; } };
+    const r = new O.Renderer(svg, { pad: 0.12, guides: false });
+    r.setColor(m.color);
+    // 立体表示がある作品は、完成後に回っている立体の1コマ（thumbT 秒目）にする
+    const last = m.states[m.states.length - 1];
+    const v = m.finish3d ? O.View3D.build(m) : null;
+    const items = v ? O.View3D.frame(v, m.finish3d.thumbT || 2.6) : O.Engine.still(last, 1);
+    r.setTarget(G.bbox((v ? items : last).map((f) => f.pts)), true);
+    r.render(items, [], 0, v ? [] : [{ marks: m.compiled.flatMap((c) => c.marks || []), alpha: 1 }]);
+    out[m.id] = `<svg class="thumb" aria-hidden="true" viewBox="${at.viewBox}" preserveAspectRatio="xMidYMid meet">${svg.innerHTML}</svg>`;
+  }
+  return out;
+})();
+
 const LEGEND = `      <div class="legend">
         <h2>折り図の記号</h2>
         <ul>
@@ -729,7 +752,7 @@ page({
       <p class="lead">作品を選ぶと、その作品の折り方のページが開きます。</p>
       <div id="model-list" class="cards">
 ${MODELS.map((m) => `        <a class="card" href="${m.id}.html" data-model="${m.id}">
-          <svg class="thumb" aria-hidden="true"></svg>
+          ${THUMBS[m.id]}
           <div class="card-body">
             <div class="card-title">${m.name}</div>
             <div class="card-meta">${stars(m.level)}${m.steps} 手順・${m.time}</div>
@@ -801,7 +824,8 @@ ${adTopAfterApp(APP_SCRIPTS)}
         <tr><th>手順の数</th><td>${m.steps} 手順</td></tr>
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
         <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.submitted ? `
-        <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${m.authorUrl ? `<a href="${esc(m.authorUrl)}" target="_blank" rel="noopener">${esc(m.author)}</a>` : esc(m.author)}さん）` : ''}</td></tr>` : ''}
+        <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${m.authorUrl ? `<a href="${esc(m.authorUrl)}" target="_blank" rel="noopener">${esc(m.author)}</a>` : esc(m.author)}さん）` : ''}</td></tr>` : ''}${m.creator ? `
+        <tr><th>創作</th><td>${esc(m.creator)}さん</td></tr>` : ''}
       </table>
 
       <h2>${m.name}について</h2>
@@ -1043,7 +1067,7 @@ page({
       <p>当サイトからリンクしている外部サイトの内容については、責任を負いかねます。</p>
 
       <h2>著作権について</h2>
-      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさん・ぴょんぴょんガエル・にそうぶね・だましぶね・はかま・はばたくとり・おりはつるは、昔から伝わる伝承作品です。利用者から投稿された作品は、作品ページにその旨を記載しています。</p>
+      <p>当サイトの文章・図・アニメーションの著作権は運営者に帰属します。紙飛行機・かぶと・いぬの顔・ねこの顔・チューリップ・コップ・パクパク・鶴・やっこさん・ぴょんぴょんガエル・にそうぶね・だましぶね・はかま・はばたくとり・おりはつるは、昔から伝わる伝承作品です。創作した方がいる作品と、利用者から投稿された作品は、作品ページにその旨を記載しています。創作作品の著作権は、創作した方に帰属します。</p>
 
       <h2>改定</h2>
       <p>このポリシーは、必要に応じて予告なく改定することがあります。</p>

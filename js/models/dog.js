@@ -46,3 +46,15 @@
     ],
   });
 })(window.Origami = window.Origami || {});
+
+// 合わせる所の目印（tools/add-marks.js で自動。[手順, 折り, もと, 先]、番号は 0 から）
+(function (O) {
+  const m = O.models.find((x) => x.id === 'dog');
+  [
+    [0,0,[0.5,0],[0.5,1]],
+  ].forEach(([i, k, from, to]) => {
+    const s = m.steps[i] = Object.assign({}, m.steps[i]);
+    if (s.folds) s.folds = s.folds.map((f, j) => (j === k ? Object.assign({}, f, { align: { from, to } }) : f));
+    else s.align = [{ from, to }];
+  });
+})(window.Origami);

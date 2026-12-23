@@ -29,7 +29,7 @@
     ],
     "steps": [
       {
-        "text": "図の線で谷折りにします。",
+        "text": "丸印どうしを合わせて、谷折りにします。",
         "type": "fold",
         "folds": [
           {
@@ -52,7 +52,7 @@
         ]
       },
       {
-        "text": "図の線で谷折りにします。",
+        "text": "丸印どうしを合わせて、谷折りにします。",
         "type": "fold",
         "folds": [
           {
@@ -213,7 +213,7 @@
         "flipBefore": true
       },
       {
-        "text": "図の線で谷折りにします。",
+        "text": "丸印どうしを合わせて、谷折りにします。",
         "type": "fold",
         "folds": [
           {
@@ -264,3 +264,18 @@
     ]
   });
 })(window.Origami = window.Origami || {});
+
+// 合わせる所の目印（tools/add-marks.js で自動。[手順, 折り, もと, 先]、番号は 0 から）
+(function (O) {
+  const m = O.models.find((x) => x.id === 'semi');
+  [
+    [0,0,[0.5,1],[0.5,0]],
+    [1,0,[0,0.5],[0.5,0]],
+    [1,1,[1,0.5],[0.5,0]],
+    [6,0,[0.75,0.25],[0.496947864851,0.334127656521]],
+  ].forEach(([i, k, from, to]) => {
+    const s = m.steps[i] = Object.assign({}, m.steps[i]);
+    if (s.folds) s.folds = s.folds.map((f, j) => (j === k ? Object.assign({}, f, { align: { from, to } }) : f));
+    else s.align = [{ from, to }];
+  });
+})(window.Origami);

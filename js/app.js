@@ -37,7 +37,12 @@
     m.view3d = m.finish3d && O.View3D ? O.View3D.build(m) : null;
     return m;
   }
-  const compiled = (O.models || []).map(compile);
+  // 使う作品だけを、使うときに組み立てる（手順の多い作品は時間がかかるので、ほかのページまで待たせない）
+  const built = new Map();
+  function compiledOf(id) {
+    if (!built.has(id)) { const m = (O.models || []).find((x) => x.id === id); built.set(id, m ? compile(m) : null); }
+    return built.get(id);
+  }
 
   const app = {
     model: null,
@@ -55,28 +60,7 @@
     doneAt: 0,         // 完成して立体表示を始めた時刻
   };
 
-  // ---- 作品一覧 -----------------------------------------------------------
   const TIGHTEN = 0.4;   // 立体になる前に、重なりのゆるみをなくす秒数
-  const THUMB_T = 2.6;   // 立体のサムネイルに使う時刻（完成してからの秒数）
-  // トップの作品カード（HTML に書いてある）に、できあがりの図を描く
-  function buildList() {
-    for (const m of compiled) {
-      const card = document.querySelector(`#model-list [data-model="${m.id}"]`);
-      if (!card) continue;
-      const r = new O.Renderer(card.querySelector('svg'), { pad: 0.12, guides: false });
-      r.setColor(m.color);
-      if (m.view3d) {
-        // 立体表示がある作品は、完成後に回っている立体の1コマ（thumbT 秒目）を静止画にする
-        const items = O.View3D.frame(m.view3d, m.finish3d.thumbT || THUMB_T);
-        r.setTarget(G.bbox(items.map((it) => it.pts)), true);
-        r.render(items, [], 0, []);
-        continue;
-      }
-      const last = m.states[m.states.length - 1];
-      r.setTarget(G.bbox(last.map((f) => f.pts)), true);
-      r.render(O.Engine.still(last, 1), [], 0, [{ marks: marksUntil(m, m.steps.length), alpha: 1 }]);
-    }
-  }
 
   function marksUntil(m, idx) {
     const marks = [];
@@ -86,7 +70,7 @@
 
   // ---- ビューア -----------------------------------------------------------
   function openModel(id) {
-    const m = compiled.find((x) => x.id === id);
+    const m = compiledOf(id);
     if (m) openCompiled(m);
   }
   function openCompiled(m) {
@@ -106,13 +90,17 @@
   function buildProgress() {
     const bar = $('#progress');
     bar.innerHTML = '';
+    let group = null;
     app.model.steps.forEach((s, i) => {
+      // 5手ずつの組にして並べる（幅が変わっても、横に並ぶ数は5の倍数になる）
+      if (i % 5 === 0) { group = document.createElement('span'); group.className = 'pgroup'; bar.appendChild(group); }
       const b = document.createElement('button');
       b.className = 'pdot';
+      if ((i + 1) % 5 === 0) b.textContent = i + 1;
       b.title = `手順 ${i + 1}`;
       b.setAttribute('aria-label', `手順 ${i + 1} へ`);
       b.addEventListener('click', () => jumpTo(i));
-      bar.appendChild(b);
+      group.appendChild(b);
     });
   }
 
@@ -529,7 +517,7 @@
   // 作品ごとのページ（<body data-model="crane"> など）。トップに古い URL（index.html#/crane）で来たら作品ページへ
   // トップの見本：紙飛行機が1手ずつ折られていくのを、くり返し再生する
   function startHeroAnim(svg) {
-    const m = compiled.find((x) => x.id === 'plane');
+    const m = compiledOf('plane');
     if (!m) return;
     const r = new O.Renderer(svg, { pad: 0.14, guides: false });
     r.setColor(m.color);
@@ -570,15 +558,18 @@
   function init() {
     if (started) return;
     started = true;
-    if ($('#model-list')) buildList();
     if ($('#hero-anim')) startHeroAnim($('#hero-anim'));
     const fixed = document.body.dataset.model;
     if (!fixed) {
       const old = location.hash.replace(/^#\/?/, '');
-      if (old && compiled.some((m) => m.id === old)) { location.replace(old + '.html' + location.search); return; }
+      if (old && (O.models || []).some((m) => m.id === old)) { location.replace(old + '.html' + location.search); return; }
     }
     if ($('#stage')) setupViewer();
-    if (fixed) openModel(fixed);
+    if (fixed) {
+      // 先に画面を出してから組み立てる
+      $('#step-text').textContent = '折り方を準備しています…';
+      requestAnimationFrame(() => setTimeout(() => openModel(fixed), 0));
+    }
   }
 
   // 押しているあいだ、続けて動くボタン（最初の1回はふつうのクリック）
