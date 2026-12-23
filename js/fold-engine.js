@@ -3582,6 +3582,9 @@
       pc.zEnd = r[0].z[i];
       c.post[i].z = r[0].z[i];
     });
+    // 動く紙がぜんぶ隠れたままなら、途中で横切るほかの紙よりも手前に出ないように、前半は始めの重なり順のまま動かす
+    const mv = c.pieces.filter((pc) => pc.moved);
+    if (mv.length && c.pieces.every((pc, i) => !pc.moved || inside(pc, i))) c.tucked = true;
     c.layerFixed = bad.length;
   }
 
@@ -3780,7 +3783,7 @@
     const e = ease(t);
     return cstep.pieces.map((pc) => {
       // zHold: 折る部分が、動かない層の下をくぐるとき（tuckUnder）の、折っている前半の重なり順
-      const hold = pc.zHold != null ? (e <= 0.5 ? pc.zHold : pc.zEnd) : null;
+      const hold = cstep.tucked && e <= 0.5 ? pc.zStart : pc.zHold != null ? (e <= 0.5 ? pc.zHold : pc.zEnd) : null;
       if (!pc.moved) return { pts: pc.pts, face: pc.face, z: hold != null ? hold : pc.zStart, shade: 0 };
       const flips = reflectCount(pc.ops) % 2 === 1 && e > 0.5;
       let pts;
