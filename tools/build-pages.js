@@ -668,6 +668,7 @@ const LEGEND = `      <div class="legend">
           <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#6b5a48" stroke-width="1.6" stroke-dasharray="2 3"/></svg>前につけた折りすじ</li>
           <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#1f6feb" stroke-width="2.4" stroke-dasharray="7 5"/></svg>谷折り（手前に折る）</li>
           <li><svg viewBox="0 0 60 10"><line x1="2" y1="5" x2="58" y2="5" stroke="#d9480f" stroke-width="2.4" stroke-dasharray="10 4 2 4 2 4"/></svg>山折り（うしろに折る）</li>
+          <li><svg viewBox="0 0 60 10"><rect width="60" height="10" fill="#e05a47"/><line x1="2" y1="5" x2="58" y2="5" stroke="#9cc3ff" stroke-width="2.2" stroke-dasharray="4 4"/></svg>うすい線：手前の紙にかくれた、奥の紙を折る</li>
           <li><span class="chip crease">折りすじ</span>折って、もどして、すじをつける</li>
         </ul>
       </div>`;

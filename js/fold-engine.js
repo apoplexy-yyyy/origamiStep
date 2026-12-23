@@ -2787,7 +2787,7 @@
       const far = [].concat(...pieces.filter((pc) => pc.plate === 'b1' + pulls.indexOf(sp)).map((pc) => pc.pts))
         .reduce((x, p) => { const t = Math.abs(G.cross(sp.m, G.sub(p, sp.P))) < 1e-5 ? G.dot(G.sub(p, sp.P), sp.m) : 0; return Math.max(x, t); }, 0);
       const C = G.add(sp.P, G.mul(sp.m, far)), seg = [sp.P, C];
-      return { type: 'line', seg, kind: 'valley', mode: 'fold', arrow: [G.lerp(sp.P, C, 0.8), G.lerp(sp.P, applyOps(C, [ref(sp.P, sp.V)], 1), 0.95)] };
+      return { type: 'line', seg, kind: 'valley', mode: 'pull', arrow: [G.lerp(sp.P, C, 0.8), G.lerp(sp.P, applyOps(C, [ref(sp.P, sp.V)], 1), 0.95)] };
     });
     const cstep = { type: 'pull', pieces, post, guides, morph: true };
     const kin = pullKin(pieces, pulls);
@@ -3408,7 +3408,7 @@
       const odd = ops.length % 2, at = (q) => applyOps(q, ops, 1);
       for (const g of p.noGuide ? [] : p.guides) {
         out.push(g.type !== 'line' ? g : Object.assign({}, g, { seg: g.seg.map(at), arrow: g.arrow && g.arrow.map(at),
-          kind: odd ? (g.kind === 'mountain' ? 'valley' : 'mountain') : g.kind }));
+          kind: odd ? (g.kind === 'mountain' ? 'valley' : 'mountain') : g.kind, under: odd ? g.underBack : g.under, underBack: odd ? g.under : g.underBack }));
       }
     }
     if (ops.length % 2) out.push(...parts.find((p) => p.type === 'flip').guides);
@@ -3451,7 +3451,71 @@
     if (strict && (!c.pieces.some((p) => p.moved) || torn(c.pieces, c.post))) throw new Error('この形には折れません');
     settle(c, step);
     if (step.wrap && c.type !== 'reverse') wrapMotion(c, step);
+    if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });
     return c;
+  }
+  // 折り線のうち、一番手前の紙は折れず、その奥の紙だけが折れる区間を調べる（図では薄く描く）
+  // g.under: 表から見て奥の区間 [[t0, t1], ...]（t は線の上の位置 0〜1）、g.underBack: 裏から見たとき
+  function markHidden(c, g) {
+    const P = c.pieces, [a, b] = g.seg, d = G.sub(b, a), L = G.len(d);
+    if (L < 1e-6 || !c.post || c.post.length !== P.length) return;
+    const n = G.mul([-d[1], d[0]], 2e-3 / L), near = (p, q) => G.len(G.sub(p, q)) < 1e-4;
+    const go = (i, p) => aff(c.post[i].m || ID, affInv(P[i].m || ID, p));
+    // 2つの面が、この線を境に、別々に動くか
+    const parts = (i, j) => {
+      if (P[i].segOps || P[j].segOps) {
+        const ops = (k) => (P[k].segOps || []).map((o) => !!o && Math.abs(G.side(a, o.a, o.b)) < 1e-4 && Math.abs(G.side(b, o.a, o.b)) < 1e-4);
+        const x = ops(i), y = ops(j);
+        return x.some((v, k) => v !== y[k]);
+      }
+      return ![a, b, G.add(a, [d[1], -d[0]])].every((p) => near(go(i, p), go(j, p)));
+    };
+    const still = (i) => (P[i].segOps ? !P[i].segOps.some(Boolean) : [a, b, G.add(a, [d[1], -d[0]])].every((p) => near(go(i, p), p)));
+    const boxes = P.map((pc) => G.bbox([pc.pts]));
+    const topAt = (p, s) => {
+      let t = -1;
+      P.forEach((pc, i) => {
+        const x = boxes[i];
+        if (p[0] < x.x0 || p[0] > x.x1 || p[1] < x.y0 || p[1] > x.y1 || (t >= 0 && (pc.zStart - P[t].zStart) * s <= 0)) return;
+        if (contains(pc.pts, p)) t = i;
+      });
+      return t;
+    };
+    // この点で、紙が線を境に折れるか（つながっている2つの面が、別々に動く）
+    const creased = (m) => {
+      const p = G.add(m, n), q = G.sub(m, n), at = [];
+      P.forEach((pc, i) => { if (contains(pc.pts, p) || contains(pc.pts, q)) at.push([i, affInv(pc.m || ID, m)]); });
+      return at.some(([i, x], k) => at.some(([j, y], l) => l > k && near(x, y) && parts(i, j)));
+    };
+    // true: 奥、false: 手前、null: 紙がないか、折れない所（線の先が、少しはみ出した所など）
+    const hidden = (t, s) => {
+      const m = G.lerp(a, b, t), i = topAt(G.add(m, n), s), j = topAt(G.sub(m, n), s);
+      if (i < 0 && j < 0) return null;
+      if (i >= 0 && j >= 0 && parts(i, j)) return false;
+      if (!creased(m)) return null;
+      return i < 0 || j < 0 ? still(Math.max(i, j)) : !parts(i, j);
+    };
+    const find = (s) => {
+      const N = 48, v = Array.from({ length: N }, (_, k) => hidden((k + 0.5) / N, s));
+      // 折れない所は、となりに合わせる
+      for (let k = 1; k < N; k++) if (v[k] == null) v[k] = v[k - 1];
+      for (let k = N - 2; k >= 0; k--) if (v[k] == null) v[k] = v[k + 1];
+      const out = [], cut = (k) => {
+        let lo = (k - 0.5) / N, hi = (k + 0.5) / N;
+        for (let r = 0; r < 8; r++) { const m = (lo + hi) / 2, h = hidden(m, s); if (h == null || h === v[k - 1]) lo = m; else hi = m; }
+        return (lo + hi) / 2;
+      };
+      for (let k = 0; k < N;) {
+        let e = k;
+        while (e < N && v[e] === v[k]) e++;
+        if (v[k]) out.push([k ? cut(k) : 0, e < N ? cut(e) : 1]);
+        k = e;
+      }
+      return out.filter(([x, y]) => (y - x) * L > 0.01);
+    };
+    const f = find(1), r = find(-1);
+    if (f.length) g.under = f;
+    if (r.length) g.underBack = r;
   }
   function compileRaw(facets, step, strict) {
     switch (step.type) {

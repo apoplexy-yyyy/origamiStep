@@ -228,12 +228,24 @@
         const valley = g.kind !== 'mountain';
         const color = valley ? '#1f6feb' : '#d9480f';
         const dash = valley ? '7 5' : '10 4 2 4 2 4';
+        // under: 手前の紙に隠れた、奥の紙だけを折る区間。薄い色の、細かい点線で描く
+        const under = g.under || [], pale = valley ? '#9cc3ff' : '#ffc09f';
+        // 線がぜんぶ奥なら、矢印も薄くする。奥から引き出す手順（mode: 'pull'）の矢印は、見えるところへ動くので濃いまま
+        const far = g.mode !== 'pull' && under.reduce((t, [x, y]) => t + y - x, 0) > 0.9;
         if (g.seg && this.opts.lines) {
-          const [a, b] = g.seg;
-          out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity="0.7" vector-effect="non-scaling-stroke"/>`);
-          out.push(`<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${color}" stroke-width="2.4" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke"/>`);
+          const line = (x, y, c, w, da, halo) => {
+            const [p, q] = [x, y].map((t) => G.lerp(g.seg[0], g.seg[1], t)), at = `x1="${fmt(p[0])}" y1="${fmt(p[1])}" x2="${fmt(q[0])}" y2="${fmt(q[1])}"`;
+            if (halo) out.push(`<line ${at} stroke="#fff" stroke-width="${halo[0]}" stroke-linecap="round" opacity="${halo[1]}" vector-effect="non-scaling-stroke"/>`);
+            out.push(`<line ${at} stroke="${c}" stroke-width="${w}" stroke-dasharray="${da}" vector-effect="non-scaling-stroke"/>`);
+          };
+          let t = 0;
+          for (const [x, y] of under.concat([[1, 1]])) {
+            if (x > t + 1e-6) line(t, x, color, 2.4, dash, [5, 0.7]);
+            if (y > x) line(x, y, pale, 2.2, valley ? '4 4' : '8 4 2 4', null);
+            t = y;
+          }
         }
-        if (g.arrow && this.opts.arrows) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, color, !valley, g.mode === 'crease', 0, g.dots ? u * 1.2 : 0));
+        if (g.arrow && this.opts.arrows) out.push(this.arrowSvg(g.arrow[0], g.arrow[1], u, far ? pale : color, !valley, g.mode === 'crease', 0, g.dots ? u * 1.2 : 0));
       } else if (g.type === 'align') {
         if (this.opts.lines) out.push(this.alignSvg(g, u));
       } else if (g.type === 'flip') {
