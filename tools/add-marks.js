@@ -15,7 +15,7 @@ for (const f of ['geometry', 'rigid', 'layers', 'fold-engine', 'editor/suggest']
 const O = global.Origami, E = O.Engine;
 const HEAD = '\n// 合わせる所の目印（tools/add-marks.js で自動。[手順, 折り, もと, 先]、番号は 0 から）\n';
 // 付けない手順（1 から）：袋を開いてつぶす、外へ開く、はみ出した所を折るなど、合わせて折るのではないもの。かぶとの3は、左右の矢印が不ぞろいになる
-const SKIP = { kabuto: [3, 6, 7], crane: [4], habatakutori: [4], orihazuru: [4, 18], hakama: [11] };
+const SKIP = { kabuto: [3, 6, 7], crane: [4], habatakutori: [4], orihazuru: [4, 18, 25], hakama: [11] };
 
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const ids = process.argv.length > 2 ? process.argv.slice(2) : [...html.matchAll(/js\/models\/([\w-]+)\.js/g)].map((m) => m[1]);
