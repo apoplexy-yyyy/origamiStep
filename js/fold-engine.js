@@ -571,7 +571,9 @@
     const near6 = (p, q) => G.len(G.sub(p, q)) < 1e-6;
     if (subs.length > 2) {
       // 3本以上：線どうしが端の点でつながっているときだけ、同時にたたむ
-      const touch = (a, b) => a.line.some((p) => b.line.some((q) => near6(p, q)));
+      // 端の点が、ほかの線の途中にのっているときも、つながっているとみなす
+      const upon = (p, [a, b]) => Math.abs(G.len(G.sub(p, a)) + G.len(G.sub(p, b)) - G.len(G.sub(a, b))) < 1e-6;
+      const touch = (a, b) => a.line.some((p) => upon(p, b.line)) || b.line.some((p) => upon(p, a.line));
       const seen = new Set([0]);
       for (let grew = true; grew;) {
         grew = false;
@@ -579,7 +581,7 @@
       }
       if (seen.size !== subs.length) return null;
       // 層を選んでいない線は、まずその点のすべての層、だめなら一番上の層だけを動かす
-      const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true);
+      const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true) || trySwing(facets, subs, false, true, true);
       if (r) return r;
       const why = swingFail;
       // たためなかったときは、指定のまちがいから先に知らせる
@@ -614,7 +616,8 @@
     return trySwing(facets, [M, S], true);
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
-  function trySwing(facets, subs, pair, topOnly) {
+  // sheet：選んだ層を、折りすじで分かれていても平らに続いている紙全体に広げる（折りすじの多い紙では、同じ1枚でも面ごとに高さがちがうため）
+  function trySwing(facets, subs, pair, topOnly, sheet) {
     if (!topOnly) swingFail = null;
     const fail = (code, at) => { if (!pair && (!swingFail || topOnly)) swingFail = { code, at }; return null; };
     const [M, S] = subs;
@@ -625,7 +628,12 @@
       const at = sf.at || sf.move;
       if (!at) return null;
       const zs = Array.from(new Set(facets.filter((f) => contains(f.pts, at)).map((f) => f.z))).sort((x, y) => y - x);
-      return new Set(sf.pick.map((i) => zs[i]).filter((z) => z !== undefined));
+      const set = new Set(sf.pick.map((i) => zs[i]).filter((z) => z !== undefined));
+      if (sheet) {
+        const seeds = facets.map((f, i) => i).filter((i) => set.has(facets[i].z) && contains(facets[i].pts, at));
+        for (const i of spread(joints(facets).filter((q) => q.flat), seeds, () => true)) set.add(facets[i].z);
+      }
+      return set;
     };
     const zsets = subs.map(zsetOf);
     if (!pair) {
@@ -1665,7 +1673,8 @@
   }
   // かぶせ折りの骨組み。この形でなければ、その理由（文字）を返す
   function wrapKin(c, step) {
-    const fs2 = step.folds || [], P = c.pieces;
+    const fs2 = step.folds || [];
+    let P = c.pieces;
     if (fs2.length !== 2 || new Set(fs2.map((f) => f.kind || 'valley')).size !== 2) return '同じ線の谷折りと山折りの2つが要ります';
     const [la, lb] = fs2[0].line;
     if (!fs2[1].line.every((p) => Math.abs(G.side(p, la, lb)) < 1e-6 * G.len(G.sub(lb, la)) + 1e-9)) return '2つの折り線が同じ線ではありません';
@@ -1674,7 +1683,18 @@
     if (!F.length || !B.length) return '同じ線の谷折りと山折りの2つが要ります';
     const inside = Math.min(...B) > Math.max(...F);   // 手前が山折り・奥が谷折り＝中割り折り
     if (inside) [F, B] = [B, F];
-    if (Math.min(...F) <= Math.max(...B)) return '谷折りの紙と山折りの紙が、手前と奥に分かれていません';
+    if (Math.min(...F) <= Math.max(...B)) {
+      // 高さの数字は、重なっていない紙どうしでは前後を表さない。谷折りの紙と、その上に重なっている紙をまとめて上へ寄せれば、
+      // 重なり順を変えずに分けられるかを見る
+      const [up, down] = inside ? ['mountain', 'valley'] : ['valley', 'mountain'], high = new Set(ids.filter((i) => tip[i] && P[i].kind === up));
+      const over = Array.from(O.Layers.overlapPairs(P)).filter(([, area]) => area > 1e-7).map(([k]) => k.split('|').map(Number)).map(([i, j]) => (P[i].zStart > P[j].zStart ? [i, j] : [j, i]));
+      for (let more = true; more;) { more = false; for (const [i, j] of over) if (high.has(j) && !high.has(i)) { high.add(i); more = true; } }
+      if (ids.some((i) => high.has(i) && tip[i] && P[i].kind === down)) return '谷折りの紙と山折りの紙が、手前と奥に分かれていません';
+      const lift = Math.max(...P.map((pc) => pc.zStart)) - Math.min(...P.map((pc) => pc.zStart)) + 1;
+      P = P.map((pc, i) => (high.has(i) ? Object.assign({}, pc, { zStart: pc.zStart + lift }) : pc));
+      const zOf = (kind) => ids.filter((i) => tip[i] && P[i].kind === kind).map((i) => P[i].zStart);
+      F = zOf(up); B = zOf(down);
+    }
     const js = O.Layers.joints(P);
     // 手前の半分と奥の半分の境目：先の手前と奥のあいだで、紙のつながりがいちばん少ない高さ（同じなら、まん中に近い所）
     const lo = Math.max(...B), hi = Math.min(...F), zs = [...new Set(P.map((pc) => pc.zStart))].filter((z) => z >= lo && z <= hi).sort((x, y) => x - y);
@@ -3448,7 +3468,7 @@
 
   // ---- 重なり順の確かめと直し（js/layers.js）--------------------------------
   // 折り上がりの重なり順が、実物の紙でありうるかを確かめる。ありえなければ、ありうる順のうち、元の決め方にいちばん近いものに直す。
-  // step.front: [{ at:[x,y], paper:[x,y] }] … 折り上がりの点 at で、元の紙の点 paper を含む面がいちばん上に見える（ありうる順が複数あるときに選ぶ）。back:true をつけると、裏から見ていちばん手前（いちばん下）
+  // step.front: [{ at:[x,y], paper:[x,y] }] … 折り上がりの点 at で、元の紙の点 paper を含む面がいちばん上に見える（ありうる順が複数あるときに選ぶ）。back:true をつけると、裏から見ていちばん手前（いちばん下）。over:[x,y] をつけると、いちばん上ではなく「paper の面が over の面より上」だけを決める
   // 直せないときは c.layerIssue に入れる（紙が突き抜けている。折り線か、動かす層の指定が実物と違う）
   const sameMotion = (P) => { const k = P.map((p) => JSON.stringify([p.ops, p.kind, p.sub, p.plate])), odd = P.map((p) => (reflectCount(p.ops || []) % 2 ? -1 : 1)); return (i, j) => (k[i] === k[j] ? odd[i] * Math.sign(P[i].zStart - P[j].zStart) : 0); };
   const bothStill = (P) => (i, j) => (P[i].moved || P[j].moved ? 0 : Math.sign(P[i].zStart - P[j].zStart));
@@ -3457,8 +3477,10 @@
     const over = new Set();
     for (const h of front || []) {
       const here = post.map((_, i) => i).filter((i) => contains(post[i].pts, h.at));
-      const top = here.filter((i) => contains(origPoly(post[i]), h.paper) || G.len(G.sub(aff(post[i].m || ID, h.paper), h.at)) < 1e-4 && contains(origPoly(post[i]), affInv(post[i].m || ID, h.at)) && G.len(G.sub(affInv(post[i].m || ID, h.at), h.paper)) < 1e-3);
-      if (!top.length) throw new Error('重なり順の指定（front）：その点に、指定した紙がありません');
+      const find = (q) => here.filter((i) => contains(origPoly(post[i]), q) || G.len(G.sub(aff(post[i].m || ID, q), h.at)) < 1e-4 && contains(origPoly(post[i]), affInv(post[i].m || ID, h.at)) && G.len(G.sub(affInv(post[i].m || ID, h.at), q)) < 1e-3);
+      const top = find(h.paper), low = h.over ? find(h.over) : null;
+      if (!top.length || (low && !low.length)) throw new Error('重なり順の指定（front）：その点に、指定した紙がありません');
+      if (low) { over.add(top[0] + '|' + low[0]); continue; }
       for (const j of here) if (!top.includes(j)) over.add(h.back ? j + '|' + top[0] : top[0] + '|' + j);
     }
     return (i, j) => (over.has(i + '|' + j) ? 1 : over.has(j + '|' + i) ? -1 : 0);
