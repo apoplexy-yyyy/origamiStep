@@ -193,7 +193,8 @@
   let res = null;      // 組み立て結果 { m, err, errStep }
 
   const r6 = (v) => Math.round(v * 1e6) / 1e6;
-  const rp = (p) => [r6(p[0]), r6(p[1])];
+  // 選んだ点は12桁で残す（6桁に丸めると、折りすじの交点に目に見えない細い紙ができて、重なり順がくるう）
+  const rp = (p) => p.slice(0, 2).map((v) => Math.round(v * 1e12) / 1e12 || 0);
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const getAt = (obj, path) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
   function setAt(obj, path, v) {

@@ -1292,12 +1292,26 @@
   // 剛体の位置（pose）から1フレームを作る（petal・reverse 共通）
   //   cam: 見る向きの回転 { R, c }（なければ真上から）  late: 折り終わりに近い（同じ平面の順位に折り上がりの順を使う）
   //   opts.check で衝突・交差を調べ、該当する面に hit を付ける。opts.prevRels で前のフレームからのすり抜けも調べる
+  // 長い角を細くする畳む（kin.two）で、内側へ降りてくる左右の紙（X）が、着くまでの間の重なり順。
+  // 折り上がりでは本体の角の三角の下に入るが、三角とは辺が接するだけで重ならない。斜めから見ている間だけ見かけが重なり、
+  // そのときは、まだ上にある X が手前になる
+  function landingRanks(cstep) {
+    if (cstep.landing) return cstep.landing;
+    const map = new Map();
+    if (cstep.kin && cstep.kin.two) {
+      const of = (re) => cstep.pieces.filter((pc) => re.test(pc.plate)), xs = of(/^SX/).sort((a, b) => a.zEnd - b.zEnd);
+      const top = Math.max(...of(/^SF/).map((pc) => pc.zEnd)), tip = Math.min(...of(/^(ST|SY)/).map((pc) => pc.zEnd));
+      if (xs.length && xs[0].zEnd < top && top < tip) xs.forEach((pc, i) => map.set(pc, top + (tip - top) * (i + 1) / (xs.length + 1)));
+    }
+    return (cstep.landing = map);
+  }
   function frameFromPose(cstep, pose, cam, late, opts) {
     const R3 = O.Rigid;
     if (cam) for (const it of pose) { it.p3 = it.p3.map((p) => R3.applyT(cam, p)); it.R = R3.matMul(cam.R, it.R); }
+    const landing = landingRanks(cstep);
     // 裏返っているか（flip）は、見る向き（カメラ）から判断する
     for (const it of pose) {
-      it.rank = it.at != null ? it.at : late && cstep.endRanked ? it.pc.zEnd : it.pc.zStart;
+      it.rank = it.at != null ? it.at : late && cstep.endRanked ? (landing.has(it.pc) ? landing.get(it.pc) : it.pc.zEnd) : it.pc.zStart;
       tagGroup(it);
     }
     // 長い角を細くする畳む（kin.two）は、畳み終わり近くで、先と左右の紙がほとんど同じ平面に並ぶ。
