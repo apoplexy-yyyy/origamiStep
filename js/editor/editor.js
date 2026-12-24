@@ -455,6 +455,11 @@
     for (const q of grid.pts) { const d = G.len(G.sub(p, q)) * 1.4; if (d < bd) { bd = d; best = q; } }
     return best || rp(p);
   }
+  // 折りの「動かす側の点」は、紙の上ならクリックしたその場所にする。折りすじの上に吸いつくと、両どなりの紙まで数えてしまう
+  function spotAt(p) {
+    const path = active.path, side = active.mode === 'point' && path[path.length - 1] === 'move' && path[path.length - 3] === 'folds';
+    return side && canvasState().facets.some((f) => contains(f.pts, p)) ? rp(p) : snapPoint(p);
+  }
   function nearestSeg(p) {
     let best = null, bd = tolUnits(14);
     for (const s of segs) { const d = distSeg(p, s); if (d < bd) { bd = d; best = s; } }
@@ -560,7 +565,7 @@
   function onCanvasMove(e) {
     if (!active) return;
     const p = svgPoint(e);
-    hover = active.mode === 'e2e' && !active.same ? nearestSeg(p) : snapPoint(p);
+    hover = active.mode === 'e2e' && !active.same ? nearestSeg(p) : spotAt(p);
     drawOverlay();
   }
   function onCanvasClick(e) {
@@ -580,7 +585,7 @@
       const s = nearestSeg(raw);
       if (!s) return;
       active.pending.push([s[0], s[1], raw]);
-    } else active.pending.push(snapPoint(raw));
+    } else active.pending.push(spotAt(raw));
     const pend = active.pending;
     const path = active.path;
     if (active.mode === 'point') return finishPick(path, pend[0]);
@@ -658,6 +663,12 @@
       if (sd(parent.move) * sd(mid(parent.align.from)) < 0) parent.align = { from: parent.align.to, to: parent.align.from };
     }
     if (path[path.length - 1] === 'line' && parent && parent.type === 'reverse') applyReverse(path.slice(0, -1), 0, moveAt);
+    // 点を選び直して重なりの枚数がへったら、もう無い枚数の指定は外す
+    if (path[path.length - 1] === 'move' && path[path.length - 3] === 'folds' && parent.pick) {
+      let n = 0;
+      try { n = layerCount(facetsBefore(path.slice(0, -1)), parent.at || parent.move); } catch (e) { /* 前の手順が未完成 */ }
+      if (n) { parent.pick = parent.pick.filter((i) => i < n); if (!parent.pick.length) delete parent.pick; }
+    }
     matchPick(path.slice(0, -1));
     refresh();
   }
@@ -888,16 +899,22 @@
   // 2点の間の線：ほかの線と組み合わせて折るので、この線だけでは、どの紙がいっしょに動くか決まらない。
   // まだ折れない組み合わせでも指定できるように、重なっている紙を1枚ずつ、絵で選んでもらう（いくつでも）
   function sheetPickHtml(obj, p, lab, facets, at) {
-    const sheets = sheetsAt(facets, at), n = sheets.length, cur = obj.pick || [];
+    // 点が折りすじの上にあると、つながった1枚が何度も数えられるので、同じ紙は1つにまとめる
+    const sheets = [], cur = obj.pick || [];
+    sheetsAt(facets, at).forEach((set, i) => {
+      const same = sheets.find((s) => s.set.size === set.size && [...set].every((x) => s.set.has(x)));
+      if (same) same.at.push(i); else sheets.push({ set, at: [i] });
+    });
+    const n = sheets.length;
     const b = G.bbox(facets.map((q) => q.pts)), pad = 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0), w = b.x1 - b.x0 + 2 * pad;
     const poly = (i, fill) => `<polygon points="${facets[i].pts.map((q) => q.map((v) => v.toFixed(4)).join()).join(' ')}" fill="${fill}" stroke="${fill}" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
     const [s, e] = obj.line;
     const pic = (set) => `<svg viewBox="${b.x0 - pad} ${b.y0 - pad} ${w} ${b.y1 - b.y0 + 2 * pad}" aria-hidden="true">${facets.map((_, i) => poly(i, '#d9cdb8')).join('')}${[...set].map((i) => poly(i, '#f59e0b')).join('')}
       <line x1="${s[0]}" y1="${s[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#1d4ed8" stroke-width="2" vector-effect="non-scaling-stroke"/><circle cx="${at[0]}" cy="${at[1]}" r="${w * 0.028}" fill="#fff" stroke="#0f766e" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
     const btn = (on, pick, inner) => `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${pick.join(',')}" aria-pressed="${on}">${inner}</button>`;
-    return `<div class="ef">${lab}<div class="pick-cards sheets">${sheets.map((set, i) => {
-      const on = cur.includes(i);
-      return btn(on, on ? cur.filter((x) => x !== i) : cur.concat(i).sort((x, y) => x - y), `${pic(set)}<span>上から${i + 1}枚目</span>`);
+    return `<div class="ef">${lab}<div class="pick-cards sheets">${sheets.map(({ set, at: own }, i) => {
+      const on = own.some((x) => cur.includes(x)), rest = cur.filter((x) => !own.includes(x));
+      return btn(on, on ? rest : rest.concat(own).sort((x, y) => x - y), `${pic(set)}<span>上から${i + 1}枚目</span>`);
     }).join('')}${btn(!cur.length, [], '<span>指定しない</span>')}</div>
       <small>白い丸の場所に重なっている ${n} 枚です。この線で曲げる紙を選んでください（オレンジがその紙。いくつでも選べます）。</small></div>`;
   }
