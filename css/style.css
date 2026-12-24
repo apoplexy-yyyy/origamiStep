@@ -260,12 +260,17 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ed-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ed-bar select { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); font: inherit; }
 .ed-bar .btn.ghost { padding: 8px 12px; cursor: pointer; }
+.ed-paste { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.ed-paste .btn { padding: 8px 14px; font-size: 14px; }
+.ed-paste label { flex: 1 1 100%; font-weight: 600; font-size: 14px; }
+.ed-paste textarea { flex: 1 1 100%; box-sizing: border-box; font: 16px monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .ed-note { font-size: 13px; color: var(--muted); }
 .ed-meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 18px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
 .ef { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; margin: 0 0 10px; }
 .ed-meta .ef { margin: 0; }
 .ef.wide { grid-column: 1 / -1; }
-.ef i { font-style: normal; font-size: 11px; color: #fff; background: var(--accent); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+.ed-meta .ef > i { margin-left: 0; }
+.ef i { font-style: normal; font-size: 11px; color: #fff; background: var(--accent); border-radius: 4px; padding: 0 5px; margin-left: 6px; align-self: flex-start; vertical-align: 1px; }
 .ef small { font-weight: 400; color: var(--muted); font-size: 12px; }
 .ef input[type=text], .ef textarea, .ef select { font: inherit; font-weight: 400; padding: 7px 9px; border: 1px solid #d6ccba; border-radius: 8px; background: #fff; width: 100%; box-sizing: border-box; }
 .ef input[type=color] { width: 64px; height: 36px; padding: 2px; border: 1px solid #d6ccba; border-radius: 8px; background: #fff; }

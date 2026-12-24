@@ -1584,28 +1584,73 @@
       ta.remove();
       $('#ed-copy').focus();
     }
+    barMsg(ok ? '下書きをコピーしました。' : 'コピーできませんでした。「下書きを書き出す」を使ってください。', !ok);
+  }
+  // ボタンの横の知らせ。うまくいったときは少しで消し、だめだったときは長めに残す
+  let barTimer = 0;
+  function barMsg(text, bad) {
     const msg = $('#ed-copy-msg');
-    msg.textContent = T(ok ? '下書きをコピーしました。' : 'コピーできませんでした。「下書きを書き出す」を使ってください。');
-    msg.className = ok ? 'ed-ok' : 'ed-err';
-    clearTimeout(copyJson.timer);
-    copyJson.timer = setTimeout(() => { msg.textContent = ''; }, 4000);
+    msg.textContent = T(text);
+    msg.className = bad ? 'ed-err' : 'ed-ok';
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => { msg.textContent = ''; }, bad ? 12000 : 4000);
+  }
+  // 文字から下書きを読む。前後に説明文や ``` がついていても、{ から } までを読む
+  function parseDraft(text) {
+    let d = null;
+    try { d = JSON.parse(text); } catch (err) {
+      const i = text.indexOf('{'), j = text.lastIndexOf('}');
+      if (i < 0 || j < i) throw new Error('作品データではありません');
+      try { d = JSON.parse(text.slice(i, j + 1)); } catch (e) { throw new Error('データがこわれているか、途中で切れています。もう一度コピーしてください'); }
+    }
+    if (d && !d.model && Array.isArray(d.steps)) d = { model: d };
+    if (d && !d.model && typeof d.type === 'string') throw new Error('1手ぶんのデータです。手順を選んで「上級：この手順のデータを直接編集」に貼ってください');
+    if (!d || !d.model || !Array.isArray(d.model.steps) || !d.model.steps.every((s) => s && typeof s === 'object')) throw new Error('作品データではありません');
+    // GitHub 用のファイル（紙の形が点の並び）も読める
+    return Array.isArray(d.model.paper) ? Object.assign({}, d.model, { paper: 'custom', paperPts: d.model.paper }) : d.model;
+  }
+  // 読んだ下書きに入れかえる。表示できないデータなら、元の下書きにもどす
+  function useDraft(m) {
+    const keep = [doc, sel];
+    picksLater = true;
+    try {
+      doc = { model: Object.assign(newDoc().model, m) };
+      sel = doc.model.steps.length - 1; active = null;
+      renderMeta();
+      refresh();
+    } catch (err) {
+      [doc, sel] = keep;
+      renderMeta();
+      refresh();
+      throw err;
+    }
   }
   function importJson(file) {
     const fr = new FileReader();
-    picksLater = true;
-    fr.onload = () => {
-      try {
-        const d = JSON.parse(fr.result);
-        if (!d.model || !Array.isArray(d.model.steps)) throw new Error('作品データではありません');
-        // GitHub 用のファイル（紙の形が点の並び）も読める
-        const m = Array.isArray(d.model.paper) ? Object.assign({}, d.model, { paper: 'custom', paperPts: d.model.paper }) : d.model;
-        doc = { model: Object.assign(newDoc().model, m) };
-        sel = doc.model.steps.length - 1; active = null;
-        renderMeta();
-        refresh();
-      } catch (err) { alert(T('読み込めませんでした：' + err.message)); }
-    };
+    fr.onload = () => { try { useDraft(parseDraft(fr.result)); } catch (err) { alert(T('読み込めませんでした：' + err.message)); } };
     fr.readAsText(file);
+  }
+  // クリップボードから。作りかけがあるときは、入れかえる前に確かめる
+  function pasteDraft(text) {
+    let m = null;
+    try {
+      if (!text.trim()) throw new Error('クリップボードに文字がありません');
+      m = parseDraft(text);
+    } catch (err) { barMsg('読み込めませんでした：' + err.message, true); return; }
+    if (doc.model.steps.length && !confirm(T(`今の下書き（${doc.model.steps.length} 手順）を消して、貼り付けた下書き（${m.steps.length} 手順）に入れかえますか？`))) return;
+    try { useDraft(m); } catch (err) { barMsg('読み込めませんでした：' + err.message, true); return; }
+    $('#ed-paste-box').hidden = true;
+    barMsg('クリップボードの下書きを読み込みました。');
+  }
+  async function pasteJson() {
+    let text = null;
+    try { text = await navigator.clipboard.readText(); } catch (err) { /* 許可されない・使えないブラウザ */ }
+    if (text != null) { pasteDraft(text); return; }
+    // 直接は読めないので、貼り付ける欄を出す
+    $('#ed-copy-msg').textContent = '';
+    $('#ed-paste-box').hidden = false;
+    $('#ed-paste-text').value = '';
+    $('#ed-paste-text').focus();
   }
 
   // ---- プレビュー・投稿 ------------------------------------------------------
@@ -1689,6 +1734,13 @@
     });
     $('#ed-copy').addEventListener('click', copyJson);
     $('#ed-export').addEventListener('click', exportJson);
+    $('#ed-paste').addEventListener('click', pasteJson);
+    $('#ed-paste-text').addEventListener('paste', (e) => {
+      const text = e.clipboardData && e.clipboardData.getData('text');
+      if (text) { e.preventDefault(); pasteDraft(text); }
+    });
+    $('#ed-paste-ok').addEventListener('click', () => pasteDraft($('#ed-paste-text').value));
+    $('#ed-paste-no').addEventListener('click', () => { $('#ed-paste-box').hidden = true; $('#ed-paste').focus(); });
     $('#ed-gh-save').addEventListener('click', saveForGitHub);
     $('#ed-import').addEventListener('change', (e) => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
     $('#ed-grid').addEventListener('change', (e) => { gridDiv = +e.target.value; renderCanvas(); });

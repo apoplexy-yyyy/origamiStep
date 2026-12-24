@@ -42,7 +42,7 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L20 6 L36 30 Z" fill="#e05a47"/><path d="M20 6 L20 30 L36 30 Z" fill="#b8402f"/></svg>
       おりがみステップ
     </a>
-    <span class="version">v1.1.146</span>
+    <span class="version">v1.1.147</span>
     <span class="tagline">紙が動いて、1手ずつわかる折り方ガイド</span>
     <span class="lang-switch" role="group" aria-label="Language"><span class="on" lang="ja" aria-current="true" title="日本語">JA</span><a href="en/submit.html" lang="en" hreflang="en" title="English">EN</a></span>
     <a class="works-link" href="https://apoplexy-yyyy.github.io/works/" target="_blank" rel="noopener">other works <span aria-hidden="true">↗</span></a>
@@ -65,8 +65,15 @@
         <button id="ed-copy" class="btn ghost">下書きをコピー</button>
         <button id="ed-export" class="btn ghost">下書きを書き出す</button>
         <label class="btn ghost">下書きを読み込む<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
+        <button id="ed-paste" class="btn ghost">クリップボードから読み込む</button>
         <span class="ed-note">下書きは、このブラウザに自動で保存されます。</span>
         <span id="ed-copy-msg" role="status"></span>
+        <div id="ed-paste-box" class="ed-paste" hidden>
+          <label for="ed-paste-text">ここに下書きを貼り付けてください</label>
+          <textarea id="ed-paste-text" rows="3" spellcheck="false"></textarea>
+          <button id="ed-paste-ok" class="btn">読み込む</button>
+          <button id="ed-paste-no" class="btn ghost">やめる</button>
+        </div>
       </div>
 
       <h2>1. 作品名と紙</h2>
