@@ -617,19 +617,43 @@
   }
   // 動く紙が、1点 P に集まる4本の線でつながった3枚（X・M・Y）のときは、紙をのばさず、立体で回す（swingPose）。
   //   動かない紙 S と X・Y がつながり、M は X と Y につながる。向かい合う角度が等しいこと。あてはまらなければ、そのまま返す
+  //   上下・左右など、つながっていないまとまりがいくつもあるときは、まとまりごとに回す
   function rigidSwing(facets, r, subs) {
+    const js = joints(r.pieces).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3);
+    const both = js.filter((q) => r.pieces[q.i].moved && r.pieces[q.j].moved), group = r.pieces.map(() => -1), swings = [];
+    for (let i = 0; i < r.pieces.length; i++) {
+      if (!r.pieces[i].moved || group[i] >= 0) continue;
+      const mem = spread(both, [i], () => true);
+      mem.forEach((k) => { group[k] = swings.length; });
+      const w = swingPart(r, subs, js, mem);
+      if (!w) return r;
+      swings.push(w);
+    }
+    if (!swings.length) return r;
+    const c = Object.assign({}, r, {
+      pieces: r.pieces.map((pc, i) => Object.assign({}, pc, { id: i, group: Math.max(0, group[i]), plate: group[i] < 0 ? 'S' : swings[group[i]].plate[i] })),
+      endRanked: true, swing: swings[0].swing, swings: swings.map((w) => w.swing),
+    });
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    // 始めと終わりが、平らな形と合うときだけ使う
+    const fits = (w, at) => swingPose(c, w).every((it) => it.p3.every((p, k) => G.len(G.sub(p, at(it.pc, it.pc.pts[k]))) < 1e-4 && Math.abs(p[2]) < 1e-4));
+    if (!fits(0, (_, p) => p) || !fits(Math.PI, (pc, p) => applyOps(p, pc.ops, 1))) return r;
+    return c;
+  }
+  // つながって動く紙のまとまり mem を、4本の線で回す動き。あてはまらなければ null
+  function swingPart(r, subs, js, mem) {
     const near = (p, q, e) => G.len(G.sub(p, q)) < (e || 1e-5);
     // 折ったあとの移り方が同じ紙は、いっしょに動く1枚
     const probe = [[0, 0], [1, 0], [0, 1]], go = r.pieces.map((pc) => probe.map((p) => applyOps(p, pc.ops, 1)));
     const plates = [];
     const of = r.pieces.map((pc, i) => {
-      if (!pc.moved) return -1;
+      if (!mem.has(i)) return -1;
       let k = plates.findIndex((g) => g.every((p, j) => near(p, go[i][j])));
       if (k < 0) k = plates.push(go[i]) - 1;
       return k;
     });
-    if (plates.length !== 3) return r;
-    const js = joints(r.pieces).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3), links = new Map();
+    if (plates.length !== 3) return null;
+    const links = new Map();
     for (const q of js) {
       const a = Math.min(of[q.i], of[q.j]), b = Math.max(of[q.i], of[q.j]);
       if (a === b) continue;
@@ -638,29 +662,24 @@
       links.get(key).push(q.seg);
     }
     const M = [0, 1, 2].find((k) => !links.has('-1|' + k));
-    if (M == null || links.size !== 4) return r;
+    if (M == null || links.size !== 4) return null;
     const [X, Y] = [0, 1, 2].filter((k) => k !== M), mk = (k) => Math.min(k, M) + '|' + Math.max(k, M);
     const segs = [links.get('-1|' + X), links.get(mk(X)), links.get('-1|' + Y), links.get(mk(Y))];
-    if (segs.some((l) => !l)) return r;
-    const P = subs[0].line.concat(subs[1].line).find((p) => segs.every((l) => l.some((e) => e.some((q) => near(p, q)))));
-    if (!P) return r;
+    if (segs.some((l) => !l)) return null;
+    const P = [].concat(...subs.map((sf) => sf.line)).find((p) => segs.every((l) => l.some((e) => e.some((q) => near(p, q)))));
+    if (!P) return null;
     const dirs = segs.map((l) => {
       const e = l.find((x) => x.some((q) => near(P, q))), d = G.norm(G.sub(near(P, e[0]) ? e[1] : e[0], P));
       return l.every((x) => x.every((q) => Math.abs(G.cross(d, G.sub(q, P))) < 1e-4)) ? [d[0], d[1], 0] : null;
     });
-    if (dirs.some((d) => !d)) return r;
+    if (dirs.some((d) => !d)) return null;
     const [hx, mx, hy, my] = dirs, ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
-    if (Math.abs(ang(hx, mx) - ang(hy, my)) > 1e-4 || Math.abs(ang(hx, hy) - ang(mx, my)) > 1e-4) return r;
+    if (Math.abs(ang(hx, mx) - ang(hy, my)) > 1e-4 || Math.abs(ang(hx, hy) - ang(mx, my)) > 1e-4) return null;
     const name = { [-1]: 'S', [X]: 'X', [Y]: 'Y', [M]: 'M' };
-    const c = Object.assign({}, r, {
-      pieces: r.pieces.map((pc, i) => Object.assign({}, pc, { id: i, plate: name[of[i]] })), endRanked: true,
+    return {
+      plate: of.map((k) => name[k]),
       swing: { P: [P[0], P[1], 0], hx, mx, hy, my, up: r.pieces.find((_, i) => of[i] === X).kind === 'mountain' ? -1 : 1 },
-    });
-    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
-    // 始めと終わりが、平らな形と合うときだけ使う
-    const fits = (w, at) => swingPose(c, w).every((it) => it.p3.every((p, k) => near(p, at(it.pc, it.pc.pts[k]), 1e-4) && Math.abs(p[2]) < 1e-4));
-    if (!fits(0, (_, p) => p) || !fits(Math.PI, (pc, p) => applyOps(p, pc.ops, 1))) return r;
-    return c;
+    };
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
   // sheet：選んだ層を、折りすじで分かれていても平らに続いている紙全体に広げる（折りすじの多い紙では、同じ1枚でも面ごとに高さがちがうため）
@@ -3060,22 +3079,50 @@
     return cstep;
   }
   // w（0〜π）だけ裏返したときの立体の位置
+  // w はまとまりごとの配列でもよい
   function swingPose(cstep, w) {
-    const R3 = O.Rigid, V3 = R3.V, k = cstep.swing;
+    const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
+    return cstep.pieces.map((pc) => {
+      const tr = T[pc.group || 0][pc.plate];
+      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => O.Rigid.applyT(tr, p)) };
+    });
+  }
+  // 時刻 t に、まとまりごとにどれだけ回っているか（0〜π）。折り上がりで重なるまとまりどうしは、
+  // 同時にたおすとぶつかるので、下になるほうを少し先に、上になるほうを少しあとにする
+  const SWING_LAG = 0.17;
+  function swingTurns(cstep, t) {
+    const n = cstep.swings ? cstep.swings.length : 1, post = cstep.post;
+    if (n < 2) return [Math.PI * ease(t)];
+    if (!cstep.meets) {
+      cstep.meets = [];
+      for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+        const of = (g) => post.map((_, i) => i).filter((i) => cstep.pieces[i].moved && cstep.pieces[i].group === g);
+        for (const i of of(a)) {
+          const j = of(b).find((k) => overlaps(post[i].pts, post[k].pts));
+          if (j != null) { cstep.meets.push([a, b, i, j]); break; }
+        }
+      }
+    }
+    const level = Array(n).fill(0);
+    for (let r = 0; r < n; r++) for (const [a, b, i, j] of cstep.meets) {
+      const [lo, hi] = post[i].z < post[j].z ? [a, b] : [b, a];
+      level[hi] = Math.min(n - 1, Math.max(level[hi], level[lo] + 1));
+    }
+    const top = Math.max(...level), lag = top ? SWING_LAG : 0;
+    return level.map((l) => Math.PI * ease(Math.max(0, Math.min(1, (t - (top ? lag * l / top : 0)) / (1 - lag)))));
+  }
+  function swingPlates(k, w) {
+    const R3 = O.Rigid, V3 = R3.V;
     const tilt = Math.sign(R3.matVec(R3.axisRot(k.hx, 0.1), k.mx)[2]) || 1;
     const RX = R3.axisRot(k.hx, tilt * k.up * w), mx = R3.matVec(RX, k.mx);
     // 向かい合う辺の長さが等しいので、hx ↔ my・mx ↔ hy を入れかえる半回転の軸がある
     const a = V3.norm(V3.add(mx, k.hy)), my = V3.sub(V3.mul(a, 2 * V3.dot(a, k.hx)), k.hx);
-    const T = {
+    return {
       S: { R: R3.IDENT, c: k.P },
       X: { R: RX, c: k.P },
       Y: { R: R3.frameRot(k.hy, k.my, k.hy, my), c: k.P },
       M: { R: R3.frameRot(k.mx, k.my, mx, my), c: k.P },
     };
-    return cstep.pieces.map((pc) => {
-      const tr = T[pc.plate];
-      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
-    });
   }
 
   // ---- ear（折りこまれた角を、耳のように引き出す）--------------------------
@@ -3855,8 +3902,9 @@
     if (cstep.swing || cstep.ears) {
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
-      const w = Math.PI * ease(t);
-      return frameFromPose(cstep, (cstep.ears ? earPose : swingPose)(cstep, w), null, w > Math.PI / 2, opts);
+      if (cstep.ears) { const w = Math.PI * ease(t); return frameFromPose(cstep, earPose(cstep, w), null, w > Math.PI / 2, opts); }
+      const w = swingTurns(cstep, t);
+      return frameFromPose(cstep, swingPose(cstep, w), null, w.reduce((x, y) => x + y, 0) / w.length > Math.PI / 2, opts);
     }
     if (cstep.type === 'pull' && cstep.kin && t > 0 && t < 1) {
       // 起きた帯と、その間から出てくる角が見えるように、帯の開く向きへ少し傾けて見る
