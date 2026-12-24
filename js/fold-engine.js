@@ -582,7 +582,7 @@
       if (seen.size !== subs.length) return null;
       // 層を選んでいない線は、まずその点のすべての層、だめなら一番上の層だけを動かす
       const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true) || trySwing(facets, subs, false, true, true);
-      if (r) return r;
+      if (r) return rigidSwing(facets, r, subs);
       const why = swingFail;
       // たためなかったときは、指定のまちがいから先に知らせる
       const name = (k) => `折り${k + 1}`;
@@ -614,6 +614,53 @@
     // M は山折り、S は谷折り（同じ種類なら書いた順）
     const [M, S] = kindOf(subs[0]) === 'valley' && kindOf(subs[1]) === 'mountain' ? [subs[1], subs[0]] : subs;
     return trySwing(facets, [M, S], true);
+  }
+  // 動く紙が、1点 P に集まる4本の線でつながった3枚（X・M・Y）のときは、紙をのばさず、立体で回す（swingPose）。
+  //   動かない紙 S と X・Y がつながり、M は X と Y につながる。向かい合う角度が等しいこと。あてはまらなければ、そのまま返す
+  function rigidSwing(facets, r, subs) {
+    const near = (p, q, e) => G.len(G.sub(p, q)) < (e || 1e-5);
+    // 折ったあとの移り方が同じ紙は、いっしょに動く1枚
+    const probe = [[0, 0], [1, 0], [0, 1]], go = r.pieces.map((pc) => probe.map((p) => applyOps(p, pc.ops, 1)));
+    const plates = [];
+    const of = r.pieces.map((pc, i) => {
+      if (!pc.moved) return -1;
+      let k = plates.findIndex((g) => g.every((p, j) => near(p, go[i][j])));
+      if (k < 0) k = plates.push(go[i]) - 1;
+      return k;
+    });
+    if (plates.length !== 3) return r;
+    const js = joints(r.pieces).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3), links = new Map();
+    for (const q of js) {
+      const a = Math.min(of[q.i], of[q.j]), b = Math.max(of[q.i], of[q.j]);
+      if (a === b) continue;
+      const key = a + '|' + b;
+      if (!links.has(key)) links.set(key, []);
+      links.get(key).push(q.seg);
+    }
+    const M = [0, 1, 2].find((k) => !links.has('-1|' + k));
+    if (M == null || links.size !== 4) return r;
+    const [X, Y] = [0, 1, 2].filter((k) => k !== M), mk = (k) => Math.min(k, M) + '|' + Math.max(k, M);
+    const segs = [links.get('-1|' + X), links.get(mk(X)), links.get('-1|' + Y), links.get(mk(Y))];
+    if (segs.some((l) => !l)) return r;
+    const P = subs[0].line.concat(subs[1].line).find((p) => segs.every((l) => l.some((e) => e.some((q) => near(p, q)))));
+    if (!P) return r;
+    const dirs = segs.map((l) => {
+      const e = l.find((x) => x.some((q) => near(P, q))), d = G.norm(G.sub(near(P, e[0]) ? e[1] : e[0], P));
+      return l.every((x) => x.every((q) => Math.abs(G.cross(d, G.sub(q, P))) < 1e-4)) ? [d[0], d[1], 0] : null;
+    });
+    if (dirs.some((d) => !d)) return r;
+    const [hx, mx, hy, my] = dirs, ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
+    if (Math.abs(ang(hx, mx) - ang(hy, my)) > 1e-4 || Math.abs(ang(hx, hy) - ang(mx, my)) > 1e-4) return r;
+    const name = { [-1]: 'S', [X]: 'X', [Y]: 'Y', [M]: 'M' };
+    const c = Object.assign({}, r, {
+      pieces: r.pieces.map((pc, i) => Object.assign({}, pc, { id: i, plate: name[of[i]] })), endRanked: true,
+      swing: { P: [P[0], P[1], 0], hx, mx, hy, my, up: r.pieces.find((_, i) => of[i] === X).kind === 'mountain' ? -1 : 1 },
+    });
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    // 始めと終わりが、平らな形と合うときだけ使う
+    const fits = (w, at) => swingPose(c, w).every((it) => it.p3.every((p, k) => near(p, at(it.pc, it.pc.pts[k]), 1e-4) && Math.abs(p[2]) < 1e-4));
+    if (!fits(0, (_, p) => p) || !fits(Math.PI, (pc, p) => applyOps(p, pc.ops, 1))) return r;
+    return c;
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
   // sheet：選んだ層を、折りすじで分かれていても平らに続いている紙全体に広げる（折りすじの多い紙では、同じ1枚でも面ごとに高さがちがうため）
