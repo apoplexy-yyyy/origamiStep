@@ -923,10 +923,10 @@ page({
       <div class="ed-bar">
         <select id="ed-sample" aria-label="見本の作品"></select>
         <button id="ed-new" class="btn ghost">新しく作る</button>
-        <button id="ed-copy" class="btn ghost">下書きをコピー</button>
-        <button id="ed-export" class="btn ghost">下書きを書き出す</button>
-        <label class="btn ghost">下書きを読み込む<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
+        <button id="ed-copy" class="btn ghost">クリップボードへコピー</button>
         <button id="ed-paste" class="btn ghost">クリップボードから読み込む</button>
+        <button id="ed-export" class="btn ghost">ファイルに書き出す</button>
+        <label class="btn ghost">ファイルから読み込む<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
         <span class="ed-note">下書きは、このブラウザに自動で保存されます。</span>
         <span id="ed-copy-msg" role="status"></span>
         <div id="ed-paste-box" class="ed-paste" hidden>

@@ -255,7 +255,7 @@ window.Origami.addEN({
   'つけられる手順はありませんでした': 'No steps needed guide marks',
   '保存しました。ファイル名を contrib/<作品のid>.json（例：penguin.json）に変えて送ってください。': 'Saved. Rename the file to contrib/<model id>.json (for example, penguin.json) before sending it.',
   '下書きをコピーしました。': 'Draft copied.',
-  'コピーできませんでした。「下書きを書き出す」を使ってください。': 'Couldn’t copy. Please use “Export draft”.',
+  'コピーできませんでした。「ファイルに書き出す」を使ってください。': 'Couldn’t copy. Please use “Save to file”.',
   '作品データではありません': 'This is not model data',
   '読み込めませんでした：作品データではありません': 'Couldn’t load it: this isn’t a draft.',
   '読み込めませんでした：データがこわれているか、途中で切れています。もう一度コピーしてください': 'Couldn’t load it: the data is broken or cut off. Please copy it again.',
