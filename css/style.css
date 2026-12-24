@@ -297,6 +297,12 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ed-delfrom { margin-top: 14px; padding: 6px 12px; border: 1px solid #c2410c; border-radius: 8px; background: none; color: #b03a0a; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .ed-delfrom:hover { background: #fdeee6; }
 .ef-mirror { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 14px; font-weight: 700; }
+/* 折りを横に並べる。入りきらない分は横にスクロール */
+.ef-list { min-width: 0; }
+.ef-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(224px, 1fr); gap: 10px; overflow-x: auto; padding: 2px 2px 8px; margin-bottom: 8px; }
+.ef-row > .ef-item { min-width: 0; margin-bottom: 0; }
+.ef-row .ef select { min-width: 0; }
+.ef-mirror.part { padding-top: 8px; border-top: 1px dashed #d6ccba; }
 .ef-item-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
 .ef-item-head select { font: inherit; padding: 3px 6px; border-radius: 6px; }
 .ef-item-head button { margin-left: auto; padding: 2px 8px; }
@@ -304,7 +310,10 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ef-adv summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .ef-json textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin: 6px 0; }
 
-.ed-main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 20px; align-items: start; }
+/* 広い画面では、折りを横に並べられるように、右の欄を広げる */
+main:has(#editor) { max-width: 1720px; }
+main:has(#editor) > .lead, #editor > :not(.ed-main) { max-width: 1140px; }
+.ed-main { display: grid; grid-template-columns: minmax(0, 700px) minmax(420px, 1fr); gap: 20px; align-items: start; }
 .ed-canvas-col { position: sticky; top: 12px; }
 .ed-canvas-label { font-weight: 700; margin-bottom: 6px; }
 .ed-canvas-wrap { position: relative; aspect-ratio: 1 / 1; max-height: calc(100vh - 150px); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background-color: #efe7d8; }
