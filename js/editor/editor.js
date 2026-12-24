@@ -776,7 +776,7 @@
         const row = f.k === 'folds' && items.length > 1;
         return `<fieldset class="ef-list"><legend>${esc(f.label)}</legend>${row ? `<div class="ef-row" data-row="${P(p)}">` : ''}${items.map((it, i) => `<div class="ef-item" data-hl="${P(p.concat(i))}">
           <div class="ef-item-head">${esc(f.itemLabel)} ${i + 1}${items.length > (f.min || 0) ? `<button data-act="rm" data-path="${P(p.concat(i))}">削除</button>` : ''}</div>
-          ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}${f.k === 'folds' ? mirrorHtml(p.concat(i)) : ''}</div>`).join('')}${row ? '</div>' : ''}
+          ${fieldsHtml(f.item, it, p.concat(i), stepIndex)}${f.k === 'folds' ? mirrorHtml(p.concat(i)) : ''}</div>`).join('')}${row ? '</div>' + mirrorAllHtml(p) : ''}
           ${!f.max || items.length < f.max ? `<button class="ef-add" data-act="add" data-path="${P(p)}" data-new="${f.k === 'folds' || f.k === 'creases' ? 'fold' : 'obj'}">＋ ${esc(f.itemLabel)}を追加</button>` : ''}</fieldset>`;
       }
       case 'parts': {
@@ -1131,6 +1131,39 @@
     }
     return made.length ? `<div class="ef-mirror part">この動きを反対側にも追加：${made.map((x) => `<button title="${x.hint}" data-act="mirrorpart" data-how="${x.how}" data-path="${P(path)}">${x.label}</button>`).join('')}</div>` : '';
   }
+  // ---- 同時に折る折りを、ぜんぶまとめて反対側へ（同じ動きの中に足す）。path は folds の場所 ----
+  function sameFold(x, y) {
+    if (!sameLine(x.line, y.line) || (x.kind || 'valley') !== (y.kind || 'valley') || !!x.span !== !!y.span) return false;
+    if (x.span && !x.line.every((p) => y.line.some((q) => nearPt(p, q)))) return false;
+    if (x.move && y.move && G.side(x.move, x.line[0], x.line[1]) * G.side(y.move, x.line[0], x.line[1]) < 0) return false;
+    return JSON.stringify(x.pick || null) === JSON.stringify(y.pick || null);
+  }
+  // 足す折りのならび。つくれない・折れない・もうぜんぶある なら null
+  function mirrorAll(path, how) {
+    const list = getAt(doc, path), own = path.slice(0, -1), owner = getAt(doc, own);
+    if (!list || missing(owner, partFields(owner.type)) || list.some((x) => x.chain || x.clip || x.whole)) return null;
+    try {
+      const facets = facetsBefore(own);
+      if (!facets) return null;
+      const bb = how === 'fb' ? null : own[3] === 'parts' ? boxForPart(own, how) : boxOfState(facets);
+      const made = list.map((x) => (how === 'fb' ? (owner.type === 'fold' ? backFold(facets, x) : null) : mirroredFold(facets, x, how, bb)));
+      if (made.some((x) => !x)) return null;
+      const add = made.filter((x) => !list.some((y) => sameFold(x, y)));
+      if (!add.length) return null;
+      const step = clean(Object.assign({}, owner, { folds: list.concat(add) }));
+      for (const k of ['flipBefore', 'flipAxis', 'retag', 'front']) delete step[k];
+      foldOnce(facets, step);
+      return add;
+    } catch (e) { return null; }
+  }
+  function mirrorAllHtml(path) {
+    const made = [];
+    for (const [how, label, hint] of MIRRORS) {
+      const m = mirrorAll(path, how);
+      if (m && !made.some((x) => x.m.length === m.length && m.every((f) => x.m.some((y) => sameFold(f, y))))) made.push({ m, how, label, hint });
+    }
+    return made.length ? `<div class="ef-mirror all">ぜんぶの折りを反対側にも追加：${made.map((x) => `<button title="${x.hint}" data-act="mirrorall" data-how="${x.how}" data-path="${P(path)}">${x.label}</button>`).join('')}</div>` : '';
+  }
   function mirrorHtml(path) {
     const made = {};
     for (const [how] of MIRRORS) made[how] = mirrorFold(path, how);
@@ -1388,6 +1421,7 @@
       case 'layerset': { const c = layerList[+b.dataset.n]; if (c && c.front) steps[sel].front = c.front; else delete steps[sel].front; showAfter = true; $('#ed-after').checked = true; break; }
       case 'mirror': { const m = mirrorFold(path, b.dataset.how); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
       case 'lackadd': { const f = lack && lack.list && lack.list[+b.dataset.n]; if (f) getAt(doc, lack.path.concat('folds')).push(JSON.parse(JSON.stringify(f))); active = null; break; }
+      case 'mirrorall': { const add = mirrorAll(path, b.dataset.how); if (add) getAt(doc, path).push(...add); active = null; break; }
       case 'mirrorpart': addMirrorPart(path, b.dataset.how); active = null; break;
       case 'revnext': applyReverse(path, +b.dataset.n); active = null; break;
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;
@@ -1658,6 +1692,6 @@
     refresh();
   }
 
-  O.Editor = { mirrorPartFrom: (d, i, k, how) => { const keep = [doc, res, sel]; doc = d; try { compileDoc(); const p = ['model', 'steps', i, 'parts', k]; const html = mirrorPartHtml(p); if (how) addMirrorPart(p, how); compileDoc(); return { html, err: res.err }; } finally { [doc, res, sel] = keep; } }, PAPERS, SCHEMA, clean, missing, canJoin, joinSteps, splitStep, toModelFrom: (d, n) => { const keep = doc; doc = d; try { return toModel(n); } finally { doc = keep; } } };
+  O.Editor = { mirrorAllFrom: (d, path, how) => { const keep = [doc, res, sel]; doc = d; try { compileDoc(); const html = mirrorAllHtml(path), add = how && mirrorAll(path, how); if (add) getAt(doc, path).push(...add); compileDoc(); return { html, err: res.err }; } finally { [doc, res, sel] = keep; } }, mirrorPartFrom: (d, i, k, how) => { const keep = [doc, res, sel]; doc = d; try { compileDoc(); const p = ['model', 'steps', i, 'parts', k]; const html = mirrorPartHtml(p); if (how) addMirrorPart(p, how); compileDoc(); return { html, err: res.err }; } finally { [doc, res, sel] = keep; } }, PAPERS, SCHEMA, clean, missing, canJoin, joinSteps, splitStep, toModelFrom: (d, n) => { const keep = doc; doc = d; try { return toModel(n); } finally { doc = keep; } } };
   document.addEventListener('DOMContentLoaded', init);
 })(window.Origami = window.Origami || {});

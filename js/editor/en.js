@@ -221,6 +221,7 @@ window.Origami.addEN({
   '裏表': 'Front/back',
   '同じ場所の、うら側の紙': 'The paper behind, at the same place',
   '反対側にも追加：': 'Also add on the other side: ',
+  'ぜんぶの折りを反対側にも追加：': 'Also add all these folds on the other side: ',
   'この動きを反対側にも追加：': 'Also add this move on the other side: ',
   '今は続けて動かしています。': 'These currently move one after another.',
   '同時に動かせるのは「折る」「うら返す」「回す」だけです。': 'Only folding, turning over and rotating can move together.',

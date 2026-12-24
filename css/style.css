@@ -314,6 +314,7 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .ef-lack > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; }
 .ef-lack .val { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .ef-lack button { font: inherit; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 8px; border: 1px solid #cfc3ad; background: #fff; cursor: pointer; }
+.ef-mirror.all { margin: 0 0 10px; }
 .ef-mirror.part { padding-top: 8px; border-top: 1px dashed #d6ccba; }
 .ef-item-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
 .ef-item-head select { font: inherit; padding: 3px 6px; border-radius: 6px; }
