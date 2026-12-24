@@ -4019,6 +4019,9 @@
   // 続けて行う動きの中では、図に印を出さないので、文にも書かない
   const plainPart = (p) => (p.folds ? Object.assign({}, p, { folds: p.folds.map((f) => Object.assign({}, f, { align: undefined })) }) : p);
 
-  O.Engine = { autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  // 2点の間の線（3本以上・層は選んである）で、同時にたためるか。重なり順は見ない（足りない線を探すときの、軽い確かめ）
+  const spanOk = (facets, subs) => !!(trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true, true));
+
+  O.Engine = { spanOk, autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

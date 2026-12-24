@@ -506,6 +506,7 @@
         }
       });
     }
+    if (lack && lack.list && res.errStep === sel) for (const f of lack.list.slice(0, 4)) out.push(`<line x1="${f.line[0][0]}" y1="${f.line[0][1]}" x2="${f.line[1][0]}" y2="${f.line[1][1]}" stroke="#f59e0b" stroke-width="6" opacity="0.9" vector-effect="non-scaling-stroke"/>`);
     if (active) {
       for (const p of active.pending) {
         if (Array.isArray(p[0])) out.push(`<line x1="${p[0][0]}" y1="${p[0][1]}" x2="${p[1][0]}" y2="${p[1][1]}" stroke="#7c3aed" stroke-width="5" opacity="0.6" vector-effect="non-scaling-stroke"/>`);
@@ -993,14 +994,22 @@
     if (it.pick && at) {
       const n = layerCount(facets, at), all = Array.from({ length: n }, (_, i) => i);
       if (!n) delete out.pick;
-      else if (n !== layerCount(facets, it.at || it.move)) out.pick = all;
-      else {
+      else if (n !== layerCount(facets, it.at || it.move)) {
+        if (!wholePick(facets, it)) return null;
+        out.pick = all;
+      } else if (wholePick(facets, it)) {
         // くっついている紙の分かれ方は反対側で違うことがあるので、まとまりごとに選び直す
         const g = O.Engine.pickGroups(facets, line, at) || [all];
         out.pick = [].concat(...g.filter((x) => x.some((i) => it.pick.includes(i)))).sort((a, b) => a - b);
       }
     }
     return out;
+  }
+  // くっついている紙のまとまりごと選んでいるか。ほかの折りと組み合わせて、まとまりの一部だけを曲げる指定なら false
+  // （そのときは、反対側でも同じ番号の層を選ぶ）
+  function wholePick(facets, it) {
+    const g = O.Engine.pickGroups(facets, it.line, it.at || it.move);
+    return !g || g.every((x) => x.every((i) => it.pick.includes(i)) || !x.some((i) => it.pick.includes(i)));
   }
   // 上から何枚かを折る指定のとき、下から同じ枚数を反対の向きへ折るもの。同じ紙にかかってしまうなら null
   function backFold(facets, it) {
@@ -1009,7 +1018,7 @@
     const n = layerCount(facets, at), back = it.pick.map((i) => n - 1 - i);
     const g = O.Engine.pickGroups(facets, it.line, at);
     if (!g) return null;
-    const pick = [].concat(...g.filter((x) => x.some((i) => back.includes(i)))).sort((a, b) => a - b);
+    const pick = (wholePick(facets, it) ? [].concat(...g.filter((x) => x.some((i) => back.includes(i)))) : back).sort((a, b) => a - b);
     if (!pick.length || pick.some((i) => it.pick.includes(i))) return null;
     return Object.assign(JSON.parse(JSON.stringify(it)), { pick, kind: it.kind === 'mountain' ? 'valley' : 'mountain' });
   }
@@ -1117,8 +1126,8 @@
     const made = [];
     for (const [how, label, hint] of MIRRORS) {
       const m = mirrorPart(path, how);
-      // 袋をつぶす・角を引き出すなどは、反対側に同じ形がないと折れないので、折れるものだけを出す
-      if (m && !made.some((x) => samePart(x.m, m)) && (m.folds || withMirrorPart(path, m))) made.push({ m, how, label, hint });
+      // 袋をつぶす・角を引き出す・2点の間の線を組み合わせた折りなどは、反対側に同じ形がないと折れないので、折れるものだけを出す
+      if (m && !made.some((x) => samePart(x.m, m)) && ((m.folds && !m.folds.some((x) => x.span)) || withMirrorPart(path, m))) made.push({ m, how, label, hint });
     }
     return made.length ? `<div class="ef-mirror part">この動きを反対側にも追加：${made.map((x) => `<button title="${x.hint}" data-act="mirrorpart" data-how="${x.how}" data-path="${P(path)}">${x.label}</button>`).join('')}</div>` : '';
   }
@@ -1150,6 +1159,53 @@
           : '下の動きを、順にではなく同時に行います。できあがる形は変わりません。' + ((obj.parts || []).filter((x) => x.type === 'flip').length > 1 ? '「うら返す」は2回で元の向きにもどるので、うら返さずに動かします。' : '');
     return `<div class="ef"><label class="check"><input type="checkbox" data-path="${P(p)}" data-kind="bool" ${obj.together ? 'checked' : ''}> 同時に動かす</label>
       <small${no ? ' class="ed-err"' : ''}>${note}</small></div>`;
+  }
+
+  // ---- 足りない折り線を知らせる ----
+  // 選んでいる手順が「2点の間の線」の組み合わせで折れないとき、あと1本足せば折れる線をさがす（画面を止めないように、少しずつ）
+  let lack = null;   // { key, path, list }（list が null の間は、さがしている途中）
+  function lackPath() {
+    const step = doc.model.steps[sel];
+    if (!step || res.errStep !== sel || (SCHEMA[step.type] && missing(step, SCHEMA[step.type]))) return null;
+    const base = ['model', 'steps', sel];
+    if (step.type === 'fold') return base;
+    if (step.type !== 'sequence') return null;
+    for (let i = 0; i < step.parts.length; i++) {
+      const p = base.concat('parts', i);
+      try { foldOnce(facetsBefore(p), clean(step.parts[i])); } catch (e) { return step.parts[i].type === 'fold' ? p : null; }
+    }
+    return null;
+  }
+  function findLack() {
+    const path = lackPath();
+    if (!path) { lack = null; return; }
+    const key = JSON.stringify([path, doc.model.paper, doc.model.paperPts, doc.model.steps.slice(0, sel + 1).map((s) => Object.assign({}, s, { text: undefined }))]);
+    if (lack && lack.key === key) return;
+    const me = lack = { key, path, list: null };
+    let it = null;
+    try { it = O.Suggest.missingFold(facetsBefore(path), clean(getAt(doc, path)).folds); } catch (e) { me.list = []; me.skip = true; return; }
+    const run = () => {
+      if (lack !== me) return;   // 手順が変わったら、やめる
+      const t = Date.now();
+      try {
+        for (let r = it.next(); ; r = it.next()) {
+          if (r.done) { me.list = r.value || []; me.skip = !r.value; break; }
+          if (Date.now() - t > 30) { setTimeout(run, 0); return; }
+        }
+      } catch (e) { me.list = []; me.skip = true; }
+      const box = $('#ed-lack');
+      if (box) box.innerHTML = TH(lackHtml());
+      drawOverlay();
+    };
+    setTimeout(run, 0);
+  }
+  function lackHtml() {
+    if (!lack || lack.skip) return '';
+    if (!lack.list) return '<div class="ef-lack"><small>足りない折り線がないか、さがしています…</small></div>';
+    if (!lack.list.length) return '<div class="ef-lack"><small>あと1本足すだけで折れる線は、見つかりませんでした。線の位置と「どの紙を折るか」を見直してください。</small></div>';
+    const kind = { valley: '谷折り', mountain: '山折り' };
+    return `<div class="ef-lack"><b>折り線が1本足りないようです（図のオレンジの線）</b>
+      ${lack.list.slice(0, 4).map((f, i) => `<div>${lack.path[3] === 'parts' ? `<span>動き ${lack.path[4] + 1}</span> ` : ''}<span class="val">${fmtPt(f.line[0])} – ${fmtPt(f.line[1])}</span> <span>${kind[f.kind]}</span> <span>上から${f.pick[0] + 1}枚目</span> <button data-act="lackadd" data-n="${i}">この折りを足す</button></div>`).join('')}</div>`;
   }
 
   // ---- 手順をまとめる・分ける -------------------------------------------------
@@ -1200,6 +1256,7 @@
     // 作り直しても、横に並べた折りのスクロール位置はそのまま。折りが増えたら、増えた所まで動かす
     const rows = new Map([...box.querySelectorAll('.ef-row')].map((r) => [r.dataset.row, [r.scrollLeft, r.children.length]]));
     box.innerHTML = TH(`<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
+      <div id="ed-lack">${(findLack(), lackHtml())}</div>
       ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${layersHtml(step)}${joinHtml()}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>
         <small>エンジンの手順データ（JSON）です。フォームにない指定（chain、clip、zAbove など）もここで書けます。</small>
@@ -1330,6 +1387,7 @@
       case 'layers': layersAt = sel; break;
       case 'layerset': { const c = layerList[+b.dataset.n]; if (c && c.front) steps[sel].front = c.front; else delete steps[sel].front; showAfter = true; $('#ed-after').checked = true; break; }
       case 'mirror': { const m = mirrorFold(path, b.dataset.how); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
+      case 'lackadd': { const f = lack && lack.list && lack.list[+b.dataset.n]; if (f) getAt(doc, lack.path.concat('folds')).push(JSON.parse(JSON.stringify(f))); active = null; break; }
       case 'mirrorpart': addMirrorPart(path, b.dataset.how); active = null; break;
       case 'revnext': applyReverse(path, +b.dataset.n); active = null; break;
       case 'suggest': applySuggestion(path, +b.dataset.n); active = null; break;

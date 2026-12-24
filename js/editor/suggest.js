@@ -633,5 +633,102 @@
     return n ? s : null;
   }
 
-  O.Suggest = { find, works, reverseAt, markStep };
+  // ---- 足りない折り線 ----
+  // 「2点の間の線」の組み合わせがたためないとき、あと1本足すとたためる線を探す。
+  // 時間がかかるので、少しずつ進める（yield のたびに休める）。返すのは足す折りのならび（なければ空。2点の間の線だけの折りでなければ null）
+  function* missingFold(facets, folds) {
+    if (!folds.length || !folds.every((f) => f.span && f.line && f.move && f.pick && f.pick.length)) return null;
+    const eq = (p, q) => G.len(G.sub(p, q)) < 1e-4;
+    const inside = (poly, p) => {
+      let s = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const c = Math.sign(G.side(p, poly[i], poly[(i + 1) % poly.length]));
+        if (!c || (s && c !== s)) return false;
+        s = c;
+      }
+      return true;
+    };
+    const upon = (p, a, b) => Math.abs(G.len(G.sub(p, a)) + G.len(G.sub(p, b)) - G.len(G.sub(a, b))) < 1e-5;
+    const pts = [], segs = [];
+    for (const f of folds) for (const p of f.line) if (!pts.some((q) => eq(p, q))) pts.push(p);
+    const add = (a, b, w) => {
+      if (G.len(G.sub(a, b)) < 0.01 || segs.some((s) => (eq(s.a, a) && eq(s.b, b)) || (eq(s.a, b) && eq(s.b, a)))) return;
+      segs.push({ a, b, w });
+    };
+    const edges = [];
+    for (const f of facets) f.pts.forEach((p, i) => {
+      const q = f.pts[(i + 1) % f.pts.length];
+      if (!edges.some(([a, b]) => (eq(a, p) && eq(b, q)) || (eq(a, q) && eq(b, p)))) edges.push([p, q]);
+    });
+    // v から d の向きへ進んで、紙の折れ目・ふちに当たる点（近い順）
+    const reach = (v, d) => {
+      const hits = [];
+      for (const [a, b] of edges) {
+        const e = G.sub(b, a), den = d[0] * e[1] - d[1] * e[0];
+        if (Math.abs(den) < 1e-9) continue;
+        const w = G.sub(a, v), r = (w[0] * e[1] - w[1] * e[0]) / den, u = (w[0] * d[1] - w[1] * d[0]) / den;
+        if (r > 0.01 && u > -1e-6 && u < 1 + 1e-6 && !hits.some((h) => Math.abs(h - r) < 1e-5)) hits.push(r);
+      }
+      return hits.sort((x, y) => x - y).map((r) => G.add(v, G.mul(d, r)));
+    };
+    // 1. 今の線の端どうしを結ぶ線　2. 端から出ている折りすじ・ふち　3. それをまっすぐ続けた線
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) add(pts[i], pts[j], 0);
+    for (const v of pts) for (const [p, q] of edges) { if (eq(v, p)) add(v, q, 1); else if (eq(v, q)) add(v, p, 1); }
+    for (let i = 0; i < segs.length && segs.length < 200; i++) {
+      const s = segs[i];
+      for (const [x, y] of [[s.a, s.b], [s.b, s.a]]) for (const e of edges) for (const [u, v] of [e, [e[1], e[0]]]) if (eq(y, u) && upon(y, x, v)) add(x, v, 2);
+    }
+    // 今の線を、その先の折れ目・ふちまでのばした線
+    for (const f of folds) for (const [x, y] of [f.line, [f.line[1], f.line[0]]]) {
+      const far = reach(y, G.norm(G.sub(y, x)));
+      if (far.length) { add(x, far[far.length - 1], 2); add(x, far[0], 2); }
+    }
+    segs.sort((s, t) => s.w - t.w);
+    // 4. 線が2本以上集まる点から、今ある線の間を等分する向きや 22.5° きざみの向きへ、紙の折れ目・ふちに当たるまで
+    for (const v of pts) {
+      const out = [...folds.map((f) => f.line), ...edges].filter(([a, b]) => upon(v, a, b))
+        .flatMap(([a, b]) => [a, b]).filter((p) => !eq(p, v)).map((p) => Math.atan2(p[1] - v[1], p[0] - v[0]));
+      if (folds.filter((f) => upon(v, f.line[0], f.line[1])).length < 2) continue;
+      const dirs = [];
+      const dir = (t) => { t = Math.atan2(Math.sin(t), Math.cos(t)); if (!dirs.some((u) => Math.abs(Math.sin((u - t) / 2)) < 1e-4)) dirs.push(t); };
+      for (const s of out) for (const t of out) dir((s + t) / 2);
+      for (const t of out) dir(t);
+      for (let k = 0; k < 16; k++) dir(k * Math.PI / 8);
+      for (const t of dirs) {
+        reach(v, [Math.cos(t), Math.sin(t)]).slice(0, 3).forEach((p) => add(v, p, 3));
+      }
+    }
+    const found = [];
+    let w = 0;
+    for (const s of segs) {
+      if (s.w > w && found.length) break;   // 近い候補で見つかったら、そこまで
+      w = s.w;
+      const mid = G.lerp(s.a, s.b, 0.5), d = G.norm(G.sub(s.b, s.a));
+      const along = folds.find((f) => upon(s.a, f.line[0], f.line[1]) && upon(s.b, f.line[0], f.line[1]));
+      for (const sg of [1, -1]) {
+        const move = G.add(mid, G.mul([-d[1], d[0]], 0.02 * sg)).map((v) => Math.round(v * 1e6) / 1e6);
+        const n = new Set(facets.filter((f) => inside(f.pts, move)).map((f) => f.z)).size;
+        for (let k = 0; k < n; k++) {
+          if (folds.some((f) => f.pick.includes(k) && upon(s.a, f.line[0], f.line[1]) && upon(s.b, f.line[0], f.line[1]))) continue;
+          yield;
+          const one = { kind: 'valley', line: [s.a, s.b], move, span: true, pick: [k] };
+          if (folds.length > 1 && !O.Engine.spanOk(facets, folds.concat(one))) continue;
+          // 同じ直線の上に折りがあれば、それと同じ向きを先にためす
+          const first = along ? along.kind || 'valley' : 'valley';
+          for (const kind of [first, first === 'valley' ? 'mountain' : 'valley']) {
+            const fold = Object.assign({}, one, { kind });
+            try {
+              const c = O.Engine.compileStep(facets, { type: 'fold', folds: folds.concat(fold) });
+              const sig = c.post.map((f) => f.z + f.face + f.pts.map((p) => p.map((v) => v.toFixed(4)).join()).join('/')).sort().join('|');
+              if (!found.some((x) => x.sig === sig)) found.push({ fold, sig });
+            } catch (e) { /* この線では、たためない */ }
+          }
+        }
+      }
+    }
+    return found.map((x) => x.fold);
+  }
+  // ---- 足りない折り線おわり
+
+  O.Suggest = { missingFold, find, works, reverseAt, markStep };
 })(window.Origami = window.Origami || {});
