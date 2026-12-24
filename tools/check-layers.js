@@ -23,13 +23,18 @@ if (ids.length || !args.length) {
   if (!args.length) for (const f of fs.readdirSync(path.join(root, 'contrib'))) if (f.endsWith('.json') && f !== 'authors.json') read(path.join(root, 'contrib', f));
 }
 
-// 2つの面が、はしだけでなく重なっているか
+// 2つの面が、はしだけでなく重なっているか（重なっていれば、その真ん中の点）
 const meet = (a, b) => {
   const c = G.centroid(b), m = G.centroid(a);
   let p = a.map((q) => G.lerp(m, q, 0.98));
   for (let i = 0; i < b.length && p && p.length > 2; i++) p = G.clip(p, b[i], b[(i + 1) % b.length], Math.sign(G.side(c, b[i], b[(i + 1) % b.length])));
-  return !!p && p.length > 2 && Math.abs(G.area(p)) > 1e-4;
+  return p && p.length > 2 && Math.abs(G.area(p)) > 1e-4 ? G.centroid(p) : null;
 };
+// 点 q で、いちばん手前にある面の番号
+const topAt = (list, z, q) => list.reduce((best, f, i) => {
+  const s = f.pts.map((p, k) => Math.sign(G.side(q, p, f.pts[(k + 1) % f.pts.length])));
+  return s.every((v) => v === s[0]) && (best < 0 || z(f) > z(list[best])) ? i : best;
+}, -1);
 let bad = 0;
 for (const w of works) {
   let m;
@@ -56,9 +61,12 @@ for (const w of works) {
           if (at[0] && at[1]) gap = Math.max(gap, Math.hypot(...at[0].map((v, d) => v - at[1][d])));
         }
       }
-      // 動き始めたとたんに前後が入れかわるのは、紙が突き抜けて反対側へ動いている
+      // 動き始めたとたんに前後が入れかわるのは、紙が突き抜けて反対側へ動いている（ほかの紙に隠れて見えない組は数えない）
       if (c.swings) {
-        const fr = E.frame(c, 0.02, {}), P = c.pieces, n = P.filter((a, i) => P.some((b, j) => j > i && (a.zStart - b.zStart) * (fr[i].z - fr[j].z) < 0 && meet(a.pts, b.pts))).length;
+        const fr = E.frame(c, 0.02, {}), P = c.pieces, n = P.filter((a, i) => P.some((b, j) => {
+          const q = j > i && (a.zStart - b.zStart) * (fr[i].z - fr[j].z) < 0 && meet(a.pts, b.pts);
+          return q && [topAt(P, (f) => f.zStart, q), topAt(fr, (f) => f.z, q)].some((k) => k === i || k === j);
+        })).length;
         if (n) { bad++; notes.push(`NG 手順${i + 1}：動き始めに紙が突き抜ける（${n} 枚）`); }
       }
       if (hit.length) { bad++; notes.push(`NG 手順${i + 1}：途中で紙が交差する（${N} コマ中 ${hit.length} コマ。t=${(hit[0] / N).toFixed(2)}〜${(hit[hit.length - 1] / N).toFixed(2)}）`); }

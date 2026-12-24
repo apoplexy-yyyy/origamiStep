@@ -1439,9 +1439,13 @@
       // ほぼ真横を向いている一瞬は、面が線にしか見えないので、前後を決めない
       if ((A.R[2][2] > 0) !== (B.R[2][2] > 0) || Math.min(Math.abs(A.R[2][2]), Math.abs(B.R[2][2])) < 0.12) return null;
       return o * ((A.R[2][2] > 0) === (cstep.wrap.half[A.id] > 0) ? 1 : -1);
-    } : null;
-    const res = O.Rigid.analyze(pose, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed });
+    } : pose.tie || null;
     const view = viewOf(cstep);
+    // 2点の間の線で回す動きは、描くときと同じ遠近をつけた形で前後を調べる（遠近で初めて重なって見える所も決まるように。平面は平面のまま移る）
+    const seen = cstep.swings ? pose.map((it) => Object.assign({}, it, {
+      p3: it.p3.map((p) => project([p[0], p[1]], p[2], view).concat([p[2] * view.f / (view.f - p[2])])),
+    })) : pose;
+    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed });
     const hits = new Set();
     for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
     const zOf = new Array(pose.length);
@@ -3132,6 +3136,52 @@
     for (const [g, i, on, h] of cstep.rests) for (const j of on) vote[g] += h * Math.sign(cstep.post[i].z - cstep.post[j].z);
     cstep.swings.forEach((k, g) => { if (Math.abs(vote[g]) > 1e-9) k.up = Math.sign(vote[g]); });
   }
+  // 動かない紙の下から引き出される紙は、紙がたわんで抜けてくる。板のまま持ち上げると、動き始めたとたんに
+  // 上の紙を突き抜けて手前へ飛び出して見えるので、抜けきるまで（重なって見えなくなるまで）は、始めの前後のままにする。
+  // 折り終わりに、動かない紙の下へ入る紙も同じ（入り始めてからは、折り上がりの前後にする）
+  const SWING_STEPS = 48;
+  function swingHidden(cstep) {
+    swingSides(cstep);
+    const key = cstep.swings.map((k) => k.up).join();
+    if (cstep.hidden && cstep.hidden.key === key) return cstep.hidden;
+    const P = cstep.pieces, all = P.map((_, i) => i), out = new Map();
+    const poses = Array.from({ length: SWING_STEPS - 1 }, (_, n) => swingPose(cstep, Math.PI * (n + 1) / SWING_STEPS));
+    const view = viewOf(cstep), flat = (it) => it.p3.map((p) => project([p[0], p[1]], p[2], view)), height = (it) => it.p3.reduce((t, p) => t + p[2], 0) / it.p3.length;
+    const still = all.filter((i) => !P[i].moved);
+    for (const i of all) {
+      if (!P[i].moved) continue;
+      for (const [end, z, pts] of [[false, (q) => P[q].zStart, (q) => P[q].pts], [true, (q) => cstep.post[q].z, (q) => cstep.post[q].pts]]) {
+        const order = end ? poses.slice().reverse() : poses, h = Math.sign(height(order[0][i]));
+        for (const j of still) {
+          if ((z(i) - z(j)) * h >= 0 || !overlaps(pts(i), pts(j))) continue;
+          let n = order.findIndex((pose) => !overlaps(flat(pose[i]), P[j].pts));
+          if (n < 0 || n > SWING_STEPS / 2) n = SWING_STEPS / 2;
+          const w = Math.PI * (n + 1) / SWING_STEPS, id = i + '|' + j, had = out.get(id) || {};
+          out.set(id, Object.assign(had, end ? { from: Math.PI - w, last: Math.sign(z(i) - z(j)) } : { to: w, first: Math.sign(z(i) - z(j)) }));
+        }
+      }
+    }
+    // 同じまとまりの紙は、いっしょに抜けきる（1枚ずつ切りかえると、前後がひと回りして決まらなくなる）
+    cstep.swings.forEach((_, g) => {
+      const own = [...out].filter(([id]) => P[+id.split('|')[0]].group === g).map(([, q]) => q);
+      const to = Math.max(0, ...own.map((q) => q.to || 0)), from = Math.min(Math.PI, ...own.map((q) => (q.last ? q.from : Math.PI)));
+      for (const q of own) { if (q.to) q.to = to; if (q.last) q.from = from; }
+      // 始め（終わり）には重なっていなくても、途中でその紙にかかる仲間は、同じ側を通る
+      for (const [id, q] of [...out]) {
+        const [m, j] = id.split('|').map(Number);
+        if (P[m].group !== g) continue;
+        for (const i of all) {
+          if (i === m || !P[i].moved || P[i].group !== g) continue;
+          const had = out.get(i + '|' + j) || {};
+          if (q.to && !had.to && !overlaps(P[i].pts, P[j].pts)) Object.assign(had, { to, first: q.first });
+          if (q.last && !had.last && !overlaps(cstep.post[i].pts, cstep.post[j].pts)) Object.assign(had, { from, last: q.last });
+          if (had.to || had.last) out.set(i + '|' + j, had);
+        }
+      }
+    });
+    cstep.hidden = { key, map: out };
+    return cstep.hidden;
+  }
   function swingPlates(k, w) {
     const R3 = O.Rigid, V3 = R3.V;
     const tilt = Math.sign(R3.matVec(R3.axisRot(k.hx, 0.1), k.mx)[2]) || 1;
@@ -3924,8 +3974,12 @@
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       if (cstep.ears) { const w = Math.PI * ease(t); return frameFromPose(cstep, earPose(cstep, w), null, w > Math.PI / 2, opts); }
-      const w = swingTurns(cstep, t);
-      return frameFromPose(cstep, swingPose(cstep, w), null, w.reduce((x, y) => x + y, 0) / w.length > Math.PI / 2, opts);
+      const w = swingTurns(cstep, t), pose = swingPose(cstep, w), hid = cstep.swings ? swingHidden(cstep).map : new Map();
+      if (hid.size) pose.tie = (A, B) => {
+        const s = A.pc.moved ? 1 : -1, [m, o] = s > 0 ? [A, B] : [B, A], q = hid.get(m.id + '|' + o.id), v = w[m.pc.group || 0];
+        return !q ? 0 : q.to && v <= q.to ? s * q.first : q.last && v >= q.from ? s * q.last : 0;
+      };
+      return frameFromPose(cstep, pose, null, w.reduce((x, y) => x + y, 0) / w.length > Math.PI / 2, opts);
     }
     if (cstep.type === 'pull' && cstep.kin && t > 0 && t < 1) {
       // 起きた帯と、その間から出てくる角が見えるように、帯の開く向きへ少し傾けて見る
