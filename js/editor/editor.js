@@ -715,6 +715,20 @@
   const P = (path) => esc(JSON.stringify(path));
   const fmtPt = (p) => `(${r6(p[0]).toFixed(3)}, ${r6(p[1]).toFixed(3)})`;
 
+  // 折り線の決め方。選ぶと、その決め方で図での指定が始まる
+  const LINE_MODES = [['two', '2点を通る線'], ['span', '2点の間の線'], ['p2p', '点を点に合わせる'], ['e2e', '辺を辺に合わせる']];
+  // 今の線を決めたときの決め方（プルダウンに出しておく）
+  function lineMode(f, obj) {
+    if (f.k !== 'line' || !obj.line) return 'two';
+    if (f.span && obj.span) return 'span';
+    const from = obj.align && obj.align.from;
+    return !from ? 'two' : Array.isArray(from[0]) ? 'e2e' : 'p2p';
+  }
+  function startPick(path, mode) {
+    active = { path, mode, pending: [] };
+    showAfter = false;
+    $('#ed-after').checked = false;
+  }
   function fieldHtml(f, obj, path, stepIndex) {
     const p = path.concat(f.k);
     const v = obj[f.k];
@@ -733,14 +747,12 @@
       case 'point':
         return `<div class="ef geom${on ? ' on' : ''}${v ? '' : ' empty'}" data-hl="${P(p)}">${lab}<span class="val">${v ? fmtPt(v) : '未指定'}</span>
           <span class="ef-btns"><button data-act="pick" data-mode="point" data-path="${P(p)}">${on ? '指定中…' : '図で指定'}</button>${v && !f.req ? `<button data-act="clear" data-path="${P(p)}">消す</button>` : ''}</span>${hint}</div>`;
-      case 'line':
+      case 'line': {
+        const mode = f.segment ? 'two' : on ? active.mode : lineMode(f, obj);
         return `<div class="ef geom${on ? ' on' : ''}${v ? '' : ' empty'}" data-hl="${P(p)}">${lab}<span class="val">${v ? fmtPt(v[0]) + ' – ' + fmtPt(v[1]) + (f.span && obj.span ? ' の間' : '') : '未指定'}</span>
-          <span class="ef-btns">
-            <button data-act="pick" data-mode="two" data-path="${P(p)}" class="${on && active.mode === 'two' ? 'cur' : ''}">${f.segment ? '両はしの点を指定' : '2点を通る線'}</button>${f.segment ? '' : `${f.span ? `
-            <button data-act="pick" data-mode="span" data-path="${P(p)}" class="${on && active.mode === 'span' ? 'cur' : ''}">2点の間の線</button>` : ''}
-            <button data-act="pick" data-mode="p2p" data-path="${P(p)}" class="${on && active.mode === 'p2p' ? 'cur' : ''}">点を点に合わせる</button>
-            <button data-act="pick" data-mode="e2e" data-path="${P(p)}" class="${on && active.mode === 'e2e' ? 'cur' : ''}">辺を辺に合わせる</button>`}
-          </span>${hint}</div>`;
+          ${f.segment ? '' : `<select data-act="linemode" data-path="${P(p)}" aria-label="線の決め方">${LINE_MODES.filter(([m]) => m !== 'span' || f.span).map(([m, t]) => `<option value="${m}" ${m === mode ? 'selected' : ''}>${t}</option>`).join('')}</select>`}
+          <span class="ef-btns"><button data-act="pick" data-mode="${mode}" data-path="${P(p)}" class="${on ? 'cur' : ''}">${on ? '指定中…' : f.segment ? '両はしの点を指定' : '図で指定'}</button></span>${hint}</div>`;
+      }
       case 'tags': {
         const tags = knownTags(stepIndex);
         const cur = v || [];
@@ -1249,6 +1261,7 @@
     }
     if (!el.dataset.path) return;
     const path = JSON.parse(el.dataset.path);
+    if (el.dataset.act === 'linemode') { startPick(path, el.value); return refresh(); }
     const kind = el.dataset.kind;
     if (kind === 'bool') {
       // うら返すと紙の形が変わるので、自動で入れたままの指定なら入れ直す
@@ -1303,8 +1316,8 @@
         if (!confirm(T(`手順 ${i + 1} から手順 ${steps.length} まで（${steps.length - i} 手順）を、すべて削除しますか？\n元には戻せません。`))) return;
         steps.splice(i); sel = steps.length - 1; active = null; break;
       case 'pick':
-        active = active && samePath(active.path, path) && active.mode === b.dataset.mode ? null : { path, mode: b.dataset.mode, pending: [] };
-        if (active) { showAfter = false; $('#ed-after').checked = false; }
+        if (active && samePath(active.path, path) && active.mode === b.dataset.mode) active = null;
+        else startPick(path, b.dataset.mode);
         break;
       case 'clear': setAt(doc, path, undefined); break;
       case 'pickset': {

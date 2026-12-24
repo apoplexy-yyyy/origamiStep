@@ -139,6 +139,7 @@ window.Origami.addEN({
   '消す': 'Clear',
   '{0} の間': '{0} (between)',
   '両はしの点を指定': 'Set both ends',
+  '線の決め方': 'How to set the line',
   '2点を通る線': 'Line through 2 points',
   '2点の間の線': 'Line between 2 points',
   '点を点に合わせる': 'Point to point',
