@@ -871,6 +871,36 @@
       pick: v, name: v.length === n ? (n === 1 ? 'この点の紙だけ' : `この点の ${n} 枚だけ`) : '上から' + groupName(v),
     }));
   }
+  // 点 at に重なっている紙を、上から1枚ずつ。それぞれ、平らにつながっている面の番号のあつまり
+  const flatOf = new WeakMap();
+  function sheetsAt(facets, at) {
+    if (!flatOf.has(facets)) flatOf.set(facets, O.Engine.joints(facets).filter((q) => q.flat));
+    const js = flatOf.get(facets), zs = Array.from(new Set(facets.filter((q) => contains(q.pts, at)).map((q) => q.z))).sort((a, b) => b - a);
+    return zs.map((z) => {
+      const set = new Set(facets.map((_, i) => i).filter((i) => facets[i].z === z && contains(facets[i].pts, at)));
+      for (let more = true; more;) {
+        more = false;
+        for (const q of js) if (set.has(q.i) !== set.has(q.j)) { set.add(q.i); set.add(q.j); more = true; }
+      }
+      return set;
+    });
+  }
+  // 2点の間の線：ほかの線と組み合わせて折るので、この線だけでは、どの紙がいっしょに動くか決まらない。
+  // まだ折れない組み合わせでも指定できるように、重なっている紙を1枚ずつ、絵で選んでもらう（いくつでも）
+  function sheetPickHtml(obj, p, lab, facets, at) {
+    const sheets = sheetsAt(facets, at), n = sheets.length, cur = obj.pick || [];
+    const b = G.bbox(facets.map((q) => q.pts)), pad = 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0), w = b.x1 - b.x0 + 2 * pad;
+    const poly = (i, fill) => `<polygon points="${facets[i].pts.map((q) => q.map((v) => v.toFixed(4)).join()).join(' ')}" fill="${fill}" stroke="${fill}" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    const [s, e] = obj.line;
+    const pic = (set) => `<svg viewBox="${b.x0 - pad} ${b.y0 - pad} ${w} ${b.y1 - b.y0 + 2 * pad}" aria-hidden="true">${facets.map((_, i) => poly(i, '#d9cdb8')).join('')}${[...set].map((i) => poly(i, '#f59e0b')).join('')}
+      <line x1="${s[0]}" y1="${s[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#1d4ed8" stroke-width="2" vector-effect="non-scaling-stroke"/><circle cx="${at[0]}" cy="${at[1]}" r="${w * 0.028}" fill="#fff" stroke="#0f766e" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+    const btn = (on, pick, inner) => `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${pick.join(',')}" aria-pressed="${on}">${inner}</button>`;
+    return `<div class="ef">${lab}<div class="pick-cards sheets">${sheets.map((set, i) => {
+      const on = cur.includes(i);
+      return btn(on, on ? cur.filter((x) => x !== i) : cur.concat(i).sort((x, y) => x - y), `${pic(set)}<span>上から${i + 1}枚目</span>`);
+    }).join('')}${btn(!cur.length, [], '<span>指定しない</span>')}</div>
+      <small>白い丸の場所に重なっている ${n} 枚です。この線で曲げる紙を選んでください（オレンジがその紙。いくつでも選べます）。</small></div>`;
+  }
   function pickHtml(f, obj, p, lab) {
     const note = (t) => `<div class="ef">${lab}<small>${t}</small></div>`;
     const at = obj.at || obj.move, path = p.slice(0, -1);
@@ -880,6 +910,8 @@
     if (!facets) return note('前の手順を直すと選べます。');
     const n = layerCount(facets, at);
     if (!n) return note('「動かす側の点」が紙の上にありません。');
+    const own = getAt(doc, path.slice(0, -2));
+    if (n > 1 && obj.span && own.type === 'fold') return sheetPickHtml(obj, p, lab, facets, at);
     if (picksLater && !foldedOf.has(facets)) { picksWait = true; return note('折ったあとの絵を作っています…'); }
     const seen = new Set(), cards = [];
     const put = (c) => {
@@ -892,6 +924,8 @@
     };
     put({ pick: null, name: 'この側をぜんぶ' });
     for (const c of pickChoices(layerGroups(facets, obj.line, at, n), n)) put(c);
+    // 同時に折るほかの折りがあると、つながった紙でも別々に折れることがあるので、1枚ずつも試す
+    if (own.type === 'fold' && own.folds.length > 1 && n > 1) for (let i = 0; i < n; i++) put({ pick: [i], name: '上から' + groupName([i]) });
     const now = foldedWith(facets, path, obj.pick && obj.pick.length ? obj.pick : null);
     const nowKey = now && stateKey(now);
     if (now && !seen.has(nowKey)) put({ pick: obj.pick, name: '今の指定' });
@@ -903,6 +937,7 @@
       return `<div class="ef">${lab}<div class="pick-plain">${opts.map(([v, t]) => `<button type="button" class="${v === cur ? 'on' : ''}" data-act="pickset" data-path="${P(p)}" data-pick="${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>
         <small>この手順はまだ折れないので、折ったあとの絵は出せません。「動かす側の点」の場所に重なっている ${n} 枚を上から数えて、曲げたい層を選んでください（選ばないと、ぜんぶの層を曲げます）。</small></div>`;
     }
+    if (n === 1) return note('この場所の紙は1枚だけなので、選ばなくてかまいません。');
     if (cards.length < 2) return note('折る側の紙はぜんぶつながっているので、まとめて折ります。');
     // 絵の大きさと位置をそろえて、くらべやすくする
     const box = G.bbox([].concat(facets, ...cards.map((c) => c.st)).map((q) => q.pts));
