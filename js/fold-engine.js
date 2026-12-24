@@ -3081,6 +3081,7 @@
   // w（0〜π）だけ裏返したときの立体の位置
   // w はまとまりごとの配列でもよい
   function swingPose(cstep, w) {
+    swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
     return cstep.pieces.map((pc) => {
       const tr = T[pc.group || 0][pc.plate];
@@ -3110,6 +3111,26 @@
     }
     const top = Math.max(...level), lag = top ? SWING_LAG : 0;
     return level.map((l) => Math.PI * ease(Math.max(0, Math.min(1, (t - (top ? lag * l / top : 0)) / (1 - lag)))));
+  }
+  // 起き上がる向き（up）は、折り上がりの重なりで決める。1本の線で手前の紙と奥の紙を同時に曲げると、
+  // 線の山谷だけでは、どちらへ起きるか決まらない（ふくろを開いてつぶすときなど）。重なり順が後で直されたら、決め直す
+  function swingSides(cstep) {
+    if (!cstep.swings || !cstep.post) return;
+    if (!cstep.rests) {
+      const T = cstep.swings.map((k) => swingPlates(Object.assign({}, k, { up: 1 }), 0.5)), all = cstep.pieces.map((_, i) => i);
+      const still = all.filter((i) => !cstep.pieces[i].moved);
+      cstep.rests = [];
+      for (const i of all) {
+        const pc = cstep.pieces[i];
+        if (pc.plate !== 'X' && pc.plate !== 'Y') continue;
+        const h = O.Rigid.applyT(T[pc.group][pc.plate], G.centroid(pc.pts).concat([0]))[2];
+        const on = still.filter((j) => overlaps(cstep.post[i].pts, cstep.post[j].pts));
+        if (on.length && Math.abs(h) > 1e-6) cstep.rests.push([pc.group, i, on, Math.sign(h) * Math.abs(G.area(pc.pts))]);
+      }
+    }
+    const vote = cstep.swings.map(() => 0);
+    for (const [g, i, on, h] of cstep.rests) for (const j of on) vote[g] += h * Math.sign(cstep.post[i].z - cstep.post[j].z);
+    cstep.swings.forEach((k, g) => { if (Math.abs(vote[g]) > 1e-9) k.up = Math.sign(vote[g]); });
   }
   function swingPlates(k, w) {
     const R3 = O.Rigid, V3 = R3.V;
