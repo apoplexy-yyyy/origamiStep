@@ -673,8 +673,15 @@
       return l.every((x) => x.every((q) => Math.abs(G.cross(d, G.sub(q, P))) < 1e-4)) ? [d[0], d[1], 0] : null;
     });
     if (dirs.some((d) => !d)) return null;
-    const [hx, mx, hy, my] = dirs, ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
-    if (Math.abs(ang(hx, mx) - ang(hy, my)) > 1e-4 || Math.abs(ang(hx, hy) - ang(mx, my)) > 1e-4) return null;
+    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
+    // 折り目が点 P の両側へのびているとき（頭ごと軸で折るなど）は、角度の合うほうの向きを使う
+    const ways = dirs.map((d, k) => (segs[k].some((e) => e.some((q) => G.dot(d, G.sub(q, P)) < -1e-4)) ? [d, [-d[0], -d[1], 0]] : [d]));
+    const fit = [];
+    for (const a of ways[0]) for (const b of ways[1]) for (const c of ways[2]) for (const e of ways[3]) {
+      if (Math.abs(ang(a, b) - ang(c, e)) < 1e-4 && Math.abs(ang(a, c) - ang(b, e)) < 1e-4) fit.push([a, b, c, e]);
+    }
+    if (!fit.length) return null;
+    const [hx, mx, hy, my] = fit[0];
     const name = { [-1]: 'S', [X]: 'X', [Y]: 'Y', [M]: 'M' };
     return {
       plate: of.map((k) => name[k]),

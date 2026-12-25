@@ -155,6 +155,7 @@
     const rels = new Map();   // 重なっている組の前後（時間をまたいだ入れ替わりの検出用）
     const sameGroup = new Set();
     rels.sameGroup = sameGroup;
+    rels.at = new Map(items.map((it) => [it.id, it.p3]));   // そのときの立体の位置（crossings で使う）
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const A = items[i], B = items[j];
@@ -200,6 +201,16 @@
     return { order, issues, rels };
   }
 
+  // B がまるごと A の面のどちら側にあるか（A の頂点の順で決まる表側なら 1、裏側なら -1、またぐ・同じ平面なら 0）
+  function sideOf(A, B) {
+    let n = [0, 0, 0];
+    for (let i = 2; i < A.length; i++) n = V.add(n, V.cross(V.sub(A[i - 1], A[0]), V.sub(A[i], A[0])));
+    const L = V.len(n);
+    if (L < 1e-9) return 0;
+    const s = B.map((p) => V.dot(n, V.sub(p, A[0])) / L), lo = Math.min(...s), hi = Math.max(...s);
+    return lo > -1e-5 && hi > 1e-3 ? 1 : hi < 1e-5 && lo < -1e-3 ? -1 : 0;
+  }
+
   // 前のフレームと比べて、重なったままの組の前後が入れ替わったか（厚さ0の層の「すり抜け」）
   // 隣接している面どうしも含める（つながっていても、相手をすり抜けてはいけない）
   function crossings(prevRels, rels) {
@@ -211,6 +222,10 @@
       const p = prevRels.get(key);
       if (p && p !== r) {
         const [a, b] = key.split('|').map(Number);
+        // 面が真横を向いた瞬間は、すり抜けていなくても見かけの前後が入れ替わる。相手の面の同じ側にいるままなら数えない
+        const P = prevRels.at, Q = rels.at;
+        const stays = (x, y) => { const u = sideOf(P.get(x), P.get(y)); return u && u === sideOf(Q.get(x), Q.get(y)); };
+        if (P && Q && P.has(a) && P.has(b) && (stays(a, b) || stays(b, a))) continue;
         out.push({ type: 'crossing', a, b });
       }
     }
