@@ -680,13 +680,30 @@
     for (const a of ways[0]) for (const b of ways[1]) for (const c of ways[2]) for (const e of ways[3]) {
       if (Math.abs(ang(a, b) - ang(c, e)) < 1e-4 && Math.abs(ang(a, c) - ang(b, e)) < 1e-4) fit.push([a, b, c, e]);
     }
-    if (!fit.length) return null;
-    const [hx, mx, hy, my] = fit[0];
+    // 平らに開いた4枚を畳むとき（つまみ折りなど）は、向かい合う角度の和が 180°。2本の線の曲がり方は、角度の半分の tan の比がいつも同じ
+    const flat = !fit.length && ways.every((l) => l.length === 1) ? flatSwing(dirs, r.pieces, of, X, Y) : null;
+    if (!fit.length && !flat) return null;
+    const [hx, mx, hy, my] = flat ? dirs : fit[0];
     const name = { [-1]: 'S', [X]: 'X', [Y]: 'Y', [M]: 'M' };
     return {
       plate: of.map((k) => name[k]),
-      swing: { P: [P[0], P[1], 0], hx, mx, hy, my, up: r.pieces.find((_, i) => of[i] === X).kind === 'mountain' ? -1 : 1 },
+      swing: Object.assign({ P: [P[0], P[1], 0], hx, mx, hy, my, up: r.pieces.find((_, i) => of[i] === X).kind === 'mountain' ? -1 : 1 }, flat ? { flat } : {}),
     };
+  }
+  function flatSwing([hx, mx, hy, my], pieces, of, X, Y) {
+    const R3 = O.Rigid, V3 = R3.V, ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, V3.dot(a, b))));
+    if (Math.abs(ang(hx, mx) + ang(hy, my) - Math.PI) > 1e-4 || Math.abs(ang(hx, hy) + ang(mx, my) - Math.PI) > 1e-4) return null;
+    const kind = (k) => (pieces.find((_, i) => of[i] === k).kind === 'mountain' ? -1 : 1), rel = kind(X) * kind(Y);
+    const lift = (h, m, w) => R3.matVec(R3.axisRot(h, (Math.sign(R3.matVec(R3.axisRot(h, 0.1), m)[2]) || 1) * w), m);
+    // X を少し起こしたとき、M の角度が変わらない Y の起こし方
+    const w = 1, to = lift(hx, mx, w), c0 = V3.dot(mx, my), f = (b) => V3.dot(to, lift(hy, my, rel * b)) - c0;
+    for (let k = 1, n = 600; k < n; k++) {
+      let a = Math.PI * k / n, b = Math.PI * (k + 1) / n;
+      if (f(a) * f(b) > 0) continue;
+      for (let i = 0; i < 60; i++) { const c = (a + b) / 2; if (f(a) * f(c) <= 0) b = c; else a = c; }
+      return { rel, k: Math.tan(a / 2) / Math.tan(w / 2) };
+    }
+    return null;
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
   // sheet：選んだ層を、折りすじで分かれていても平らに続いている紙全体に広げる（折りすじの多い紙では、同じ1枚でも面ごとに高さがちがうため）
@@ -3253,6 +3270,56 @@
     const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
     return fits(0, P) && fits(1, c.post);
   }
+  // 2つ折りの胴の背を少し開き、首の付け根を間へ押しこみながら首を持ち上げて閉じる（open.neck）。形（post）は、閉じたまま折ったときと同じ。
+  //   mid: 紙の中心線（紙の座標）  at: 首と胴の背（折り目）の上で、段の2本の線が集まる点  crease: 胴の側の線の先  fold: 首の側の線の先
+  //   neck: 首の先  tail: しっぽ { at: 付け根の点（背の折り目の上）, crease: 付け根の折り目の先, tip: しっぽの先 }  angle: 開く角度（度）
+  // 手前と奥は、背をふくむ面について対称に動く。どの紙も板のままで、のびない。しっぽは、開いた胴に合わせて少しだけ上下する
+  // 段の紙は、胴の側の線のまわりに半回転する。その線で折り返してある前脚は、同じ1枚なので、いっしょに前へ出る
+  function neckMotion(c, o) {
+    const R3 = O.Rigid, V3 = R3.V, P = c.pieces, C = o.at;
+    const side = P.map((pc) => Math.sign(G.side(affInv(pc.m || ID, G.centroid(pc.pts)), o.mid[0], o.mid[1])));
+    const top = P.reduce((b, pc, i) => (pc.zStart > P[b].zStart ? i : b), 0), front = side.map((v) => v === side[top]);
+    // 折り返しが奇数回なら段の紙（と前脚）、偶数回なら首
+    const zone = P.map((pc) => (!pc.ops.length ? 'S' : reflectCount(pc.ops) % 2 ? 'K' : 'N'));
+    // 背の折り目の向き a（しっぽ → 首）と、それに直角で胴のある向き y
+    const a = G.norm(G.sub(o.neck, C)), y0 = [-a[1], a[0]], y = G.dot(G.sub(o.crease, C), y0) > 0 ? y0 : G.mul(y0, -1);
+    const uv = (p, o0) => [G.dot(G.sub(p, o0 || C), a), G.dot(G.sub(p, o0 || C), y)], to = (u, v, h) => { const q = G.add(C, G.add(G.mul(a, u), G.mul(y, v))); return [q[0], q[1], h]; };
+    const v3 = (u, v, h) => V3.sub(to(u, v, h), [C[0], C[1], 0]), at3 = (p) => [p[0], p[1], 0];
+    const Q = o.tail.at, onQ = (q) => q.seg.every((p) => Math.abs(G.side(p, Q, o.tail.crease)) < 1e-6), js = joints(P);
+    // しっぽ：先をふくみ、付け根の折り目の手前までつながる紙
+    spread(js.filter((q) => zone[q.i] === 'S' && zone[q.j] === 'S' && !onQ(q)), P.map((_, i) => i).filter((i) => zone[i] === 'S' && P[i].pts.some((p) => G.len(G.sub(p, o.tail.tip)) < 1e-5)), () => true).forEach((i) => { zone[i] = 'T'; });
+    const e = uv(o.crease), m0 = uv(o.fold), th = Math.atan2(m0[1], m0[0]), M0 = v3(Math.cos(th), Math.sin(th), 0), A3 = v3(1, 0, 0);
+    const hinge0 = V3.norm(v3(e[0], e[1], 0)), spin = -(Math.sign(R3.matVec(R3.axisRot(hinge0, 0.1), M0)[2]) || 1);
+    const f0 = uv(o.tail.crease, Q), t0 = uv(o.tail.tip, Q), F0 = v3(...G.norm(f0), 0), T0 = v3(...G.norm(t0), 0), tau = Math.acos(V3.dot(F0, T0));
+    const part = (t, x0, x1) => ease(Math.max(0, Math.min(1, (t - x0) / (x1 - x0))));
+    // 背をふくむ面の中で、折り目 m との角度 w を保つ向き
+    const keep = (m, w, k) => { const mu = V3.dot(m, A3), mv = V3.dot(m, v3(0, 1, 0)), psi = Math.atan2(mv, mu) + k * Math.acos(Math.max(-1, Math.min(1, Math.cos(w) / Math.hypot(mu, mv)))); return v3(Math.cos(psi), Math.sin(psi), 0); };
+    c.opens = true; c.endRanked = true;
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    c.poseAt = (t) => {
+      const half = (o.angle || 60) * Math.PI / 360 * (part(t, 0, 0.28) - part(t, 0.74, 1)), w = Math.PI * part(t, 0.16, 0.84);
+      const tip = R3.axisRot(A3, (G.cross(a, y) > 0 ? 1 : -1) * half), hinge = R3.matVec(tip, hinge0);
+      const K = R3.matMul(R3.axisRot(hinge, spin * w), tip), m = R3.matVec(K, M0);
+      // 首の背は、2枚のまん中の面の上で、段の線との角度を保つ
+      const N = R3.frameRot(M0, A3, m, keep(m, th, -1)), F1 = R3.matVec(tip, F0), T = R3.frameRot(F0, T0, F1, keep(F1, tau, 1));
+      const R = { K, N, T, S: tip }, flip = [1, 1, -1];
+      const pose = P.map((pc, i) => {
+        const z = zone[i], f = front[i];
+        return { id: i, pc, with: z + (f ? 'f' : 'b'), R: f ? R[z] : R[z].map((row, x) => row.map((n, g) => n * flip[x] * flip[g])),
+          p3: pc.pts.map((p) => { const q = R3.applyT({ R: R[z], c: at3(z === 'T' ? Q : C) }, at3(p)); return f ? q : [q[0], q[1], -q[2]]; }) };
+      });
+      // 段の紙のうち、始めに胴の内側にはさまっている角は、たわんで抜けてくる。胴との前後は、始めから終わりまで変わらない
+      pose.tie = (A, B) => {
+        const [k, q] = zone[A.id] === 'K' ? [A.id, B.id] : [B.id, A.id];
+        return zone[k] === 'K' && zone[q] === 'S' && front[k] === front[q] && (P[k].zStart < P[q].zStart) === front[k] && overlaps(P[k].pts, P[q].pts) ? Math.sign(A.pc.zStart - B.pc.zStart) : 0;
+      };
+      return pose;
+    };
+    const ax = A3, tilt = Math.sign(R3.matVec(R3.axisRot(ax, 0.1), v3(0, 1, 0))[2]) || 1;
+    c.camAt = (t) => ({ R: R3.axisRot(ax, tilt * (o.tilt == null ? 24 : o.tilt) * Math.PI / 180 * Math.sin(Math.PI * t)), c: at3(C) });
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
+    return fits(0, P) && fits(1, c.post);
+  }
   function swingPose(cstep, w) {
     swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
@@ -3264,12 +3331,18 @@
   // 時刻 t に、まとまりごとにどれだけ回っているか（0〜π）。折り上がりで重なるまとまりどうしは、
   // 同時にたおすとぶつかるので、下になるほうを少し先に、上になるほうを少しあとにする
   const SWING_LAG = 0.17;
+  const sameSwing = (p, q) => {
+    const eq = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+    return eq(p.P, q.P) && ((eq(p.hx, q.hx) && eq(p.hy, q.hy)) || (eq(p.hx, q.hy) && eq(p.hy, q.hx)));
+  };
   function swingTurns(cstep, t) {
     const n = cstep.swings ? cstep.swings.length : 1, post = cstep.post;
     if (n < 2) return [Math.PI * ease(t)];
     if (!cstep.meets) {
       cstep.meets = [];
+      // 同じ点に集まる同じ線で動くまとまり（重なった紙や、手前と奥の紙）は、時間をずらさず、いっしょに動かす
       for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+        if (sameSwing(cstep.swings[a], cstep.swings[b])) continue;
         const of = (g) => post.map((_, i) => i).filter((i) => cstep.pieces[i].moved && cstep.pieces[i].group === g);
         for (const i of of(a)) {
           const j = of(b).find((k) => overlaps(post[i].pts, post[k].pts));
@@ -3331,16 +3404,18 @@
       }
     }
     // 同じまとまりの紙は、いっしょに抜けきる（1枚ずつ切りかえると、前後がひと回りして決まらなくなる）
+    const team = cstep.swings.map((k, g) => cstep.swings.findIndex((q, h) => h === g || (q.up === k.up && sameSwing(k, q))));
     cstep.swings.forEach((_, g) => {
-      const own = [...out].filter(([id]) => P[+id.split('|')[0]].group === g).map(([, q]) => q);
+      const mine = (i) => team[P[i].group] === g;
+      const own = [...out].filter(([id]) => mine(+id.split('|')[0])).map(([, q]) => q);
       const to = Math.max(0, ...own.map((q) => q.to || 0)), from = Math.min(Math.PI, ...own.map((q) => (q.last ? q.from : Math.PI)));
       for (const q of own) { if (q.to) q.to = to; if (q.last) q.from = from; }
       // 始め（終わり）には重なっていなくても、途中でその紙にかかる仲間は、同じ側を通る
       for (const [id, q] of [...out]) {
         const [m, j] = id.split('|').map(Number);
-        if (P[m].group !== g) continue;
+        if (!mine(m)) continue;
         for (const i of all) {
-          if (i === m || !P[i].moved || P[i].group !== g) continue;
+          if (i === m || !P[i].moved || !mine(i)) continue;
           const had = out.get(i + '|' + j) || {};
           if (q.to && !had.to && !overlaps(P[i].pts, P[j].pts)) Object.assign(had, { to, first: q.first });
           if (q.last && !had.last && !overlaps(cstep.post[i].pts, cstep.post[j].pts)) Object.assign(had, { from, last: q.last });
@@ -3354,6 +3429,14 @@
   function swingPlates(k, w) {
     const R3 = O.Rigid, V3 = R3.V;
     const tilt = Math.sign(R3.matVec(R3.axisRot(k.hx, 0.1), k.mx)[2]) || 1;
+    if (k.flat) {
+      const q = Math.sqrt(k.flat.k), turn = (v) => (w >= Math.PI ? Math.PI : 2 * Math.atan(v * Math.tan(w / 2))), ty = Math.sign(R3.matVec(R3.axisRot(k.hy, 0.1), k.my)[2]) || 1;
+      const X = R3.axisRot(k.hx, tilt * k.up * turn(1 / q)), Y = R3.axisRot(k.hy, ty * k.up * k.flat.rel * turn(q));
+      return {
+        S: { R: R3.IDENT, c: k.P }, X: { R: X, c: k.P }, Y: { R: Y, c: k.P },
+        M: { R: R3.frameRot(k.mx, k.my, R3.matVec(X, k.mx), R3.matVec(Y, k.my)), c: k.P },
+      };
+    }
     const RX = R3.axisRot(k.hx, tilt * k.up * w), mx = R3.matVec(RX, k.mx);
     // 向かい合う辺の長さが等しいので、hx ↔ my・mx ↔ hy を入れかえる半回転の軸がある
     const a = V3.norm(V3.add(mx, k.hy)), my = V3.sub(V3.mul(a, 2 * V3.dot(a, k.hx)), k.hx);
@@ -3789,7 +3872,7 @@
       // 開く動きが、この形に合わないとき（線を書きかえたあとなど）は、ふつうの動きのままにする
       const keep = Object.assign({}, c);
       let ok = false;
-      try { ok = (step.open.nose ? noseMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
+      try { ok = (step.open.nose ? noseMotion : step.open.neck ? neckMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
       if (!ok) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, keep); }
     }
     if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });
