@@ -3187,6 +3187,72 @@
     const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
     return fits(0, pieces) && fits(1, post);
   }
+  // 頭だけを下側から少し開き、鼻先を2枚の間へ押しこみながら段に折って、また閉じる（open.nose）。形（post）は、閉じたまま折ったときと同じ。
+  //   mid: 紙の中心線（紙の座標）  tip: 鼻先  head: 頭の背の、首の側の先  stem: 頭と首のさかいの線
+  //   at: 段の2本の線が集まる、下のふちの点  folds: 2本の線が背と交わる点（首に近いほうから）  angle: 開く角度（度）
+  // 手前と奥は、背をふくむ面について対称に動く。首に近いほど開き方を小さくするので、頭の紙はわずかにたわみ、首から後ろは動かない。
+  function noseMotion(c, o) {
+    const R3 = O.Rigid, V3 = R3.V, P = c.pieces, [A, B] = o.folds, Q = o.at, T = o.tip;
+    const side = P.map((pc) => Math.sign(G.side(affInv(pc.m || ID, G.centroid(pc.pts)), o.mid[0], o.mid[1])));
+    const top = P.reduce((b, pc, i) => (pc.zStart > P[b].zStart ? i : b), 0), front = side.map((v) => v === side[top]);
+    const js = joints(P), onStem = (q) => q.seg.every((p) => Math.abs(G.side(p, o.stem[0], o.stem[1])) < 1e-6);
+    const inner = js.filter((q) => front[q.i] === front[q.j] && (q.flat || !onStem(q)));
+    const head = spread(inner, P.map((_, i) => i).filter((i) => P[i].moved), () => true);
+    const zone = P.map((pc, i) => (pc.ops.length > 1 ? 'N' : pc.ops.length ? 'W' : head.has(i) ? 'H' : 'S'));
+    // 背の向き a（鼻先 → 首）と、それに直角で頭のある向き y
+    const a = G.norm(G.sub(o.head, T)), y0 = [-a[1], a[0]], y = G.dot(G.sub(Q, T), y0) > 0 ? y0 : G.mul(y0, -1);
+    const uv = (p) => [G.dot(G.sub(p, T), a), G.dot(G.sub(p, T), y)];   // 背の上の位置と、背からの離れ
+    const sA = Math.max(...c.post.flatMap((f, i) => (zone[i] === 'W' ? f.pts.map((p) => uv(p)[0]) : []))), sEnd = uv(o.head)[0], pt = (u, v, h) => { const q = G.add(T, G.add(G.mul(a, u), G.mul(y, v))); return [q[0], q[1], h]; };
+    const turn = (p, half) => {   // 頭の点：背のまわりに half だけ開く
+      const [u, v] = uv(p), k = Math.max(0, Math.min(1, (sEnd - u) / (sEnd - sA)));
+      return v <= 0 ? pt(u, v, 0) : pt(u, v * Math.cos(half * k), v * Math.sin(half * k));
+    };
+    const rot = (v, w) => [v[0] * Math.cos(w) - v[1] * Math.sin(w), v[0] * Math.sin(w) + v[1] * Math.cos(w)];
+    const lenAB = G.len(G.sub(B, A)), lenBT = G.len(G.sub(T, B)), lenQT = G.len(G.sub(T, Q)), hand = Math.sign(G.side(T, B, Q));
+    const part = (t, x0, x1) => ease(Math.max(0, Math.min(1, (t - x0) / (x1 - x0))));
+    // 3点のうつり先から、同じ面の点をうつす
+    const plane = (f, g) => {
+      const e1 = G.sub(f[1], f[0]), e2 = G.sub(f[2], f[0]), det = G.cross(e1, e2), E1 = V3.sub(g[1], g[0]), E2 = V3.sub(g[2], g[0]);
+      return {
+        R: R3.frameRot([e1[0], e1[1], 0], [e2[0], e2[1], 0], E1, E2),
+        pt: (p) => { const d = G.sub(p, f[0]), x = G.cross(d, e2) / det, z = G.cross(e1, d) / det; return V3.add(g[0], V3.add(V3.mul(E1, x), V3.mul(E2, z))); },
+      };
+    };
+    const at3 = (p) => [p[0], p[1], 0];
+    c.opens = true; c.endRanked = true;
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    c.poseAt = (t) => {
+      const half = (o.angle || 80) * Math.PI / 360 * (part(t, 0, 0.32) - part(t, 0.68, 1)), u = part(t, 0.24, 0.72);
+      const Q3 = turn(Q, half), Q2 = [Q3[0], Q3[1]];
+      // 背のうちの段の部分 AB は、2枚の間を通って反対側へ押しこまれる
+      const b0 = G.norm(G.sub(B, A)), q = G.norm(G.sub(Q2, A)), beta = Math.atan2(G.cross(b0, q), G.dot(b0, q));
+      const B2 = G.add(A, G.mul(rot(b0, 2 * beta * u), lenAB));
+      // 鼻先は、B と Q からの長さを保つ
+      const d = G.sub(Q2, B2), L = G.len(d), r2 = lenQT * lenQT - Q3[2] * Q3[2], x = (lenBT * lenBT - r2 + L * L) / (2 * L), z = Math.sqrt(Math.max(0, lenBT * lenBT - x * x));
+      const n = [-d[1] / L, d[0] / L], cand = [1, -1].map((k) => G.add(G.add(B2, G.mul(d, x / L)), G.mul(n, k * z)));
+      const T2 = cand.find((p) => Math.sign(G.side(p, B2, Q2)) === hand) || cand[0];
+      const W = plane([A, Q, B], [at3(A), Q3, at3(B2)]), N = plane([B, Q, T], [at3(B2), Q3, at3(T2)]);
+      const H = { R: R3.axisRot([a[0], a[1], 0], (G.cross(a, y) > 0 ? 1 : -1) * half), pt: (p) => turn(p, half) }, S = { R: R3.IDENT, pt: at3 };
+      const M = { W, N, H, S };
+      const pose = P.map((pc, i) => {
+        const m = M[zone[i]], f = front[i], k = [1, 1, -1];
+        return { id: i, pc, with: zone[i] + (f ? 'f' : 'b'), R: f ? m.R : m.R.map((row, e) => row.map((v, g) => v * k[e] * k[g])),
+          p3: pc.pts.map((p) => { const v = m.pt(p); return f ? v : [v[0], v[1], -v[2]]; }) };
+      });
+      // たわんだ頭の紙どうしと、首から後ろの紙の前後は、始めの重なりのまま
+      // 鼻先は頭の2枚の間にあるので、手前の頭より奥、奥の頭より手前
+      const calm = (i) => zone[i] === 'H' || zone[i] === 'S';
+      pose.tie = (X, Y) => {
+        const p = calm(X.id), q = calm(Y.id);
+        return p && q ? Math.sign(X.pc.zStart - Y.pc.zStart) : p ? (front[X.id] ? 1 : -1) : q ? (front[Y.id] ? -1 : 1) : 0;
+      };
+      return pose;
+    };
+    const ax = [a[0], a[1], 0], tilt = Math.sign(R3.matVec(R3.axisRot(ax, 0.1), at3(y))[2]) || 1;
+    c.camAt = (t) => ({ R: R3.axisRot(ax, tilt * (o.tilt == null ? 30 : o.tilt) * Math.PI / 180 * Math.sin(Math.PI * t)), c: at3(A) });
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
+    return fits(0, P) && fits(1, c.post);
+  }
   function swingPose(cstep, w) {
     swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
@@ -3723,7 +3789,7 @@
       // 開く動きが、この形に合わないとき（線を書きかえたあとなど）は、ふつうの動きのままにする
       const keep = Object.assign({}, c);
       let ok = false;
-      try { ok = openMotion(c, step.open); } catch (e) { ok = false; }
+      try { ok = (step.open.nose ? noseMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
       if (!ok) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, keep); }
     }
     if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });
@@ -4055,7 +4121,7 @@
     if (cstep.opens) {
       if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
-      return frameFromPose(cstep, cstep.poseAt(t), null, t > 0.5, opts);
+      return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt ? cstep.camAt(t) : null, t > 0.5, opts);
     }
     if (cstep.wrap && cstep.poseAt) {
       if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
