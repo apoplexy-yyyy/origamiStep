@@ -171,6 +171,7 @@
         }
         if (!opts.check) continue;
         if (r.zfight) issues.push({ type: 'zfight', a: A.id, b: B.id });
+        if (!fx && opts.loose && opts.loose(A, B)) continue;   // わずかにたわんで通る紙（真横を向いて、重なって見えない一瞬）
         if (fx || fx === null || isAdj(A, B)) continue;  // つながった面は折り線で接しているので衝突判定から除く
         const x = edgePierces(A, B) || edgePierces(B, A);
         if (x) issues.push({ type: 'penetration', a: A.id, b: B.id, at: x });

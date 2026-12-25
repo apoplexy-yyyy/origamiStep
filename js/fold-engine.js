@@ -1454,6 +1454,8 @@
     const tol = cstep.kin && cstep.kin.two ? 1e-4 : undefined;
     // 外の紙の外側が見えているとき（手前の半分は表向き、奥の半分は裏向き）は、外の紙が手前
     const fixed = cstep.cover && (cstep.cover.size || pose.tucked) ? (A, B) => {
+      const near = pose.tie && pose.tie(A, B);
+      if (near) return near;
       const q = pose.tucked && pose.tucked.get(A.id + '|' + B.id);
       if (q) {
         const nz = (cstep.wrap.zone[A.id][0] === 'T' || cstep.wrap.zone[A.id][0] === 'X' ? B : A).R[2][2];   // 首・胴の側の向き
@@ -1470,7 +1472,7 @@
     const seen = cstep.swings ? pose.map((it) => Object.assign({}, it, {
       p3: it.p3.map((p) => project([p[0], p[1]], p[2], view).concat([p[2] * view.f / (view.f - p[2])])),
     })) : pose;
-    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed });
+    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed, loose: cstep.wrap && cstep.wrap.root.soft ? pose.tie : null });
     const hits = new Set();
     for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
     const zOf = new Array(pose.length);
@@ -1644,7 +1646,7 @@
     let ld = G.norm(G.sub(lb, la)), sd = G.norm(G.sub(hb, ha));
     if (Math.sign(G.side(G.add(P, ld), ha, hb)) !== legSide) ld = G.mul(ld, -1);
     if (Math.sign(G.side(G.add(P, sd), la, lb)) !== tipSign) sd = G.mul(sd, -1);
-    if (G.dot(ld, sd) <= 0) return null;                       // この傾きでは、中へ入らない
+    if (G.dot(ld, sd) < -1e-9) return null;                    // この傾きでは、中へ入らない（ちょうど直角なら、背の上へまっすぐもどるので入る）
     // 折り線と背の間の、先のすぐ内側の点で、重なっている紙を調べる
     const at = G.add(P, G.mul(G.norm(G.add(ld, sd)), Math.min(0.01, 0.1 * G.dot(G.sub(step.tip, P), sd))));
     const hit = facets.map((f, i) => i).filter((i) => contains(facets[i].pts, at)).sort((i, j) => facets[j].z - facets[i].z);
@@ -1652,8 +1654,11 @@
     // 折り線より先の側でのつながりだけを見る（先がほかの紙の中に隠れていても、外側の紙と分けられるように）
     const js = joints(facets).filter((q) => q.seg.some((p) => G.side(p, la, lb) * tipSign > 1e-6));
     let best = null;
+    // 折りこむ先の点をふくむ紙があれば、その紙だけを動かす（まわりを包む首などは動かさない）
+    const nose = (i) => facets[i].pts.some((p) => G.len(G.sub(p, step.tip)) < 1e-4), own = step.open && hit.some(nose);
     for (const q of js) {
       if (!onHinge(q)) continue;
+      if (own && !(nose(q.i) && nose(q.j))) continue;
       const cut = (z(q.i) + z(q.j)) / 2, side = (i) => z(i) > cut;
       if (!hit.includes(q.i) || !hit.includes(q.j)) continue;
       const all = spread(js.filter((r) => hit.includes(r.i) && hit.includes(r.j)), [q.i, q.j], () => true);
@@ -1740,6 +1745,11 @@
       const root = k.root, T = {};
       T.R = mapOf(root.b, root.r, at2(root.b), [root.r[0] * Math.cos(a), root.r[1] * Math.cos(a), Math.sin(a)], root.o, at2(root.o));
       let near = T.R;
+      const loose = root.soft && ((p) => {
+        const d = G.sub(p, root.o), u = G.dot(d, root.b), v = G.dot(d, root.r), w = a * Math.max(0, Math.min(1, (root.soft[1] - u) / (root.soft[1] - root.soft[0])));
+        const q = G.add(root.o, G.add(G.mul(root.b, u), G.mul(root.r, v * Math.cos(w))));
+        return [q[0], q[1], v * Math.sin(w)];
+      });
       for (const nk of k.necks) near = T[nk.name] = bend(nk, near);
       const L = near.dir(k.l), s3 = near.dir(k.s), m = G.norm([L[0], L[1]]), s = [s3[0], s3[1]];
       const n = G.dot(s, m) < 0 ? G.mul(m, -1) : m, half = Math.atan2(G.cross(s, n), G.dot(s, n));
@@ -1749,8 +1759,26 @@
       const pose = P.map((pc, i) => {
         const M = T[k.zone[i]], back = k.half[i] < 0, S = [1, 1, -1];
         return { id: i, pc, with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
-          p3: pc.pts.map((p) => { const q = M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
+          p3: pc.pts.map((p) => { const q = loose && k.zone[i] === 'R' ? loose(p) : M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
       });
+      // たわんだ紙どうしの前後は、始めの重なりのまま。先は、中割り折りなら手前と奥の間を、かぶせ折りなら両外を通る
+      if (loose) {
+        const soft = (i) => k.zone[i] === 'R', face = (it) => (G.area(it.p3) * G.area(it.pc.pts) > 0 ? 1 : -1);   // 見る人から見て、始めと同じ向きか
+        pose.tie = (X, Y) => {
+          const p = soft(X.id), q = soft(Y.id);
+          if (p && q) {
+            if (face(X) === face(Y)) return face(X) * Math.sign(X.pc.zStart - Y.pc.zStart);
+            // 開いた側から見ているときは内側の紙ほど手前、背の側から見ているときは外側の紙ほど手前
+            const d = Math.abs(X.pc.zStart - root.mid) - Math.abs(Y.pc.zStart - root.mid), f = k.half[X.id] > 0 ? X : Y;
+            if (k.half[X.id] !== k.half[Y.id]) return face(f) * Math.sign(d);
+            // 同じ半分の紙は、ほぼ同じ向きに開く。真横に近くて食い違うときは、大きいほうの紙の向きで決める
+            return face(Math.abs(G.area(X.pc.pts)) > Math.abs(G.area(Y.pc.pts)) ? X : Y) * Math.sign(X.pc.zStart - Y.pc.zStart);
+          }
+          const tipOf = (i) => k.zone[i] === 'T' || k.zone[i][0] === 'X', u = tipOf(X.id), v = tipOf(Y.id);
+          if (u === v) return 0;
+          return v ? face(X) * (k.inside ? k.half[X.id] : -k.half[Y.id]) : -face(Y) * (k.inside ? k.half[Y.id] : -k.half[X.id]);
+        };
+      }
       pose.tucked = over >= 1 ? c.tuck : over <= 0 ? c.tuck0 : null;   // 入る前と、入ったあと
       return pose;
     };
@@ -1784,7 +1812,17 @@
     return tuck;
   }
   // かぶせ折りの骨組み。この形でなければ、その理由（文字）を返す
+  // 胴まで開けない形（しっぽが曲がっているなど）は、折る所の近くだけを開く（soft）。付け根へ向かって開き方が小さくなるので、紙はわずかにたわむ
   function wrapKin(c, step) {
+    const full = wrapKinOf(c, step);
+    if (typeof full !== 'string') return full;
+    for (let m = 3; m >= 0; m--) {
+      const k = wrapKinOf(c, step, m);
+      if (typeof k !== 'string') return k;
+    }
+    return full;
+  }
+  function wrapKinOf(c, step, soft) {
     const fs2 = step.folds || [];
     let P = c.pieces;
     if (fs2.length !== 2 || new Set(fs2.map((f) => f.kind || 'valley')).size !== 2) return '同じ線の谷折りと山折りの2つが要ります';
@@ -1859,7 +1897,7 @@
       }
     };
     let away = G.mul(s, -1);
-    while (other.length) {
+    while (other.length && !(soft != null && necks.length >= soft)) {
       const L = lines[lines.length - 1];
       // 次の背：今の背の、先と反対の端から始まるもの
       const end = [from].concat(spine.filter((q) => on(q.seg, L) && !(tip[q.i] && tip[q.j])).flatMap((q) => q.seg)).reduce((x, p) => (G.dot(G.sub(p, x), away) > 0 ? p : x));
@@ -1906,8 +1944,19 @@
     }
     if (tipSpine.some((q) => !on(q.seg, lineFor[zone[q.i]]))) return '先の手前と奥が、背以外でつながっています';
     ids.forEach((i) => { if (!zone[i]) zone[i] = 'R'; });
-    if (spine.some((q) => !tip[q.i] && !tip[q.j] && !on(q.seg, lineFor[zone[q.i]]))) return '手前と奥が、背以外でつながっています';
+    if (spine.some((q) => !tip[q.i] && !tip[q.j] && !(soft != null && zone[q.i] === 'R') && !on(q.seg, lineFor[zone[q.i]]))) return '手前と奥が、背以外でつながっています';
     root.r = perp(root.b, ids.filter((i) => zone[i] === 'R'), root.o);
+    if (soft != null) {
+      // 背から離れた頂点のうち、折る所の近くのものだけを開く。近い組と遠い組の境は、背にそっていちばん間のあいた所
+      if (necks.length < soft || !other.length) return '近くだけを開く形ではありません';
+      const far2 = [...new Set(ids.filter((i) => zone[i] === 'R').flatMap((i) => P[i].pts).map((p) => G.sub(p, root.o)).filter((d) => Math.abs(G.dot(d, root.r)) > 1e-4).map((d) => +G.dot(d, root.b).toFixed(6)))].sort((x, y) => x - y);
+      const at = far2.slice(1).map((v, i) => [far2[i], v].sort((x, y) => Math.abs(x) - Math.abs(y))).filter(([x]) => Math.abs(x) < 0.1).sort((x, y) => Math.abs(y[1] - y[0]) - Math.abs(x[1] - x[0]))[0];
+      if (!at || Math.abs(at[1] - at[0]) < 0.05) return '近くだけを開ける長さがありません';
+      root.soft = at;
+      // 手前の半分と奥の半分の境の高さ（開く所の紙で見る）
+      const near2 = (h) => ids.filter((i) => zone[i] === 'R' && half[i] === h && P[i].pts.some((p) => Math.abs(G.dot(G.sub(p, root.o), root.b) - at[0]) < 1e-3 && Math.abs(G.dot(G.sub(p, root.o), root.r)) > 1e-4)).map((i) => P[i].zStart);
+      root.mid = (Math.min(...near2(1)) + Math.max(...near2(-1))) / 2;
+    }
     return { js, half, zone, o, s, l, r: perp(s, tips, o), necks, outs, root, inside };
   }
 
@@ -3958,6 +4007,8 @@
       case 'pull': return compilePull(facets, step);
       case 'squash': return compileSquash(facets, step);
       case 'reverse': {
+        // open：先だけでなく、まわりの紙もいっしょに開く（首の間に入っている先を、もう一度折りこむときなど）
+        if (step.open) { const c = compileReverseBent(facets, step); if (c) return c; }
         try {
           const r = compileReverse(facets, step, strict);
           // 折り上がりが突き抜けたり、紙がちぎれたりするのは、背の曲がった先にあてはめたとき。曲がり用の折り方でできるなら、そちらにする
