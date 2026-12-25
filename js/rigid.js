@@ -225,7 +225,10 @@
         // 面が真横を向いた瞬間は、すり抜けていなくても見かけの前後が入れ替わる。相手の面の同じ側にいるままなら数えない
         const P = prevRels.at, Q = rels.at;
         const stays = (x, y) => { const u = sideOf(P.get(x), P.get(y)); return u && u === sideOf(Q.get(x), Q.get(y)); };
-        if (P && Q && P.has(a) && P.has(b) && (stays(a, b) || stays(b, a))) continue;
+        // 同じ平面に重なった2枚が、いっしょに裏返ったときも同じ
+        const turns = (x) => Math.sign(planeOf(P.get(x)).n[2]) !== Math.sign(planeOf(Q.get(x)).n[2]);
+        const level = (M) => { const { n, d } = planeOf(M.get(a)); return M.get(b).every((p) => Math.abs(V.dot(n, p) - d) < 1e-5); };
+        if (P && Q && P.has(a) && P.has(b) && (stays(a, b) || stays(b, a) || (level(P) && level(Q) && turns(a) && turns(b)))) continue;
         out.push({ type: 'crossing', a, b });
       }
     }

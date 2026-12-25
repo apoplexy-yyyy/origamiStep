@@ -185,7 +185,7 @@
   function durFactor(cs) {
     if (cs.type === 'together') return Math.max(0.8, ...cs.acts.map(durFactor)) * cs.dur;
     if (cs.type === 'sequence') return cs.parts.reduce((s, p) => s + Math.max(0.8, durFactor(p) * 0.8), 0);
-    return cs.type === 'crease' ? 1.4 : cs.type === 'flip' ? 0.8 : cs.type === 'petal' ? 1.6 : cs.type === 'reverse' ? 2.2 : cs.type === 'collapse' ? (cs.tipFold ? 2.2 : 1.8) : cs.type === 'pull' || cs.type === 'squash' ? 2.2 : 1;
+    return cs.opens ? 2.6 : cs.type === 'crease' ? 1.4 : cs.type === 'flip' ? 0.8 : cs.type === 'petal' ? 1.6 : cs.type === 'reverse' ? 2.2 : cs.type === 'collapse' ? (cs.tipFold ? 2.2 : 1.8) : cs.type === 'pull' || cs.type === 'squash' ? 2.2 : 1;
   }
   function segDur(cs) {
     return SPEEDS[app.speed] * durFactor(cs);

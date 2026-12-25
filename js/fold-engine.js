@@ -3091,6 +3091,102 @@
   }
   // w（0〜π）だけ裏返したときの立体の位置
   // w はまとまりごとの配列でもよい
+  // ---- いったん開いてから折る（step.open）---------------------------------
+  // 2つ折りの形を中心の折り目で開き、しっぽ（先）の付け根を内側で段に折って下げながら、また閉じる。形（post）は、閉じたまま折ったときと同じ。
+  //   mid: 紙の中心線（紙の座標。これより手前の半分が、手前へ開く）  at: 首の点  body: 胴の背の先  head: 頭の背の先
+  //   stem: 首の帯と頭のさかいの線  cut: 首の帯と胴のさかいの線（いくつでも）  bend: 首の帯が開くときにたわむ線の先
+  //   tail: しっぽの付け根の点  folds: 段折りの2本の線の先（胴に近いほうから）  angle: 開く角度（度）
+  // 手前の半分は、2点の間の線で回す動き（swingPlates）と同じ4本の線で開く。しっぽは、付け根の点のまわりの球面三角形で決まるので、紙はのびない。
+  function openMotion(c, o) {
+    const R3 = O.Rigid, V3 = R3.V, at3 = (v) => [v[0], v[1], 0], dir = (p, q) => at3(G.norm(G.sub(q, p)));
+    // 首の帯は、開くあいだだけ bend の線でたわむ（折りすじは描かない）
+    const js0 = joints(c.pieces);
+    const onL = (p, [a, b]) => Math.abs(G.side(p, a, b)) < 1e-5 * G.len(G.sub(b, a)) + 1e-9;
+    const paperSide = (pc) => Math.sign(G.side(affInv(pc.m || ID, G.centroid(pc.pts)), o.mid[0], o.mid[1]));
+    const sides = c.pieces.map(paperSide), top = c.pieces.reduce((b, pc, i) => (pc.zStart > c.pieces[b].zStart ? i : b), 0);
+    const front = sides.map((v) => v === sides[top]);
+    const lineOf = (q, ls) => !q.flat && ls.some((l) => q.seg.every((p) => onL(p, l)));
+    const parts = (js) => {
+      const g = front.map(() => -1);
+      let n = 0;
+      front.forEach((f, i) => { if (f && g[i] < 0) { spread(js, [i], () => true).forEach((k) => { g[k] = n; }); n++; } });
+      return g;
+    };
+    const inner = js0.filter((q) => front[q.i] && front[q.j]);
+    const bodyG = parts(inner.filter((q) => !lineOf(q, o.cut)));
+    const headG = parts(inner.filter((q) => !lineOf(q, o.cut) && !lineOf(q, [o.stem])));
+    const P = o.at;
+    const inHead = c.pieces.map((pc, i) => front[i] && pc.pts.some((p) => G.len(G.sub(p, o.tip)) < 1e-5));
+    const isBody = c.pieces.map((pc, i) => front[i] && pc.pts.some((p) => G.len(G.sub(p, o.tail)) < 1e-5));
+    const bodies = new Set(bodyG.filter((g, i) => isBody[i])), heads = new Set(headG.filter((g, i) => inHead[i]));
+    const plate = c.pieces.map((pc, i) => {
+      const f = front[i];
+      if (pc.ops.length) return (pc.ops.length > 1 ? 'T' : 'W') + (f ? 'f' : 'b');
+      return !f ? 'S' : bodies.has(bodyG[i]) ? 'Y' : heads.has(headG[i]) ? 'X' : 'M';
+    });
+    const bend = [P, o.bend], headSide = Math.sign(G.side(o.head, P, o.bend));
+    const pieces = [], post = [];
+    c.pieces.forEach((pc, i) => {
+      const add = (pts, pl, seam) => {
+        const tag = seam ? [ghostTag(seam.map((p) => affInv(pc.m || ID, p)))] : [];
+        pieces.push(Object.assign({}, pc, { pts, plate: pl, tags: pc.tags.concat(tag) }));
+        post.push(Object.assign({}, c.post[i], { pts: pts.map((p) => applyOps(p, pc.ops, 1)), tags: c.post[i].tags.concat(tag) }));
+      };
+      if (plate[i] !== 'M') { add(pc.pts, plate[i]); return; }
+      const h = halves(pc, bend[0], bend[1], headSide), big = (g) => g && Math.abs(G.area(g.pts)) > 1e-7;
+      if (big(h.mv) && big(h.st)) { const e = edgeOn(h.mv, bend[0], bend[1]); add(h.mv.pts, 'X', e); add(h.st.pts, 'M', e); }
+      else add(pc.pts, big(h.mv) ? 'X' : 'M');
+    });
+    c.pieces = pieces; c.post = post;
+    const js = joints(pieces).filter((q) => G.len(G.sub(q.seg[1], q.seg[0])) > 2e-3);
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    c.opens = true; c.endRanked = true;
+    // つなぎ目で同じ点にある頂点の組
+    const knot = new Map();
+    for (const q of js) for (const p of q.seg) {
+      const vs = [q.i, q.j].map((i) => [i, pieces[i].pts.findIndex((x) => G.len(G.sub(x, p)) < 1e-6)]);
+      if (vs.some(([, v]) => v < 0)) continue;
+      const [a, b] = vs.map((x) => knot.get(x.join()) || [x]), all = a === b ? a : a.concat(b);
+      all.forEach((x) => knot.set(x.join(), all));
+    }
+    const knots = [...new Set(knot.values())].filter((l) => new Set(l.map(([i]) => pieces[i].plate)).size > 1);
+    const k = { P: at3(P), hx: dir(P, o.head), mx: dir(P, o.bend), hy: dir(P, o.body), my: dir(P, o.cut[0][1]), up: 1 };
+    const down = V3.norm(V3.sub(k.my, V3.mul(k.hy, V3.dot(k.my, k.hy))));   // 背から見た、体の側
+    if (R3.matVec(swingPlates(k, 0.5).Y.R, down)[2] < 0) k.up = -1;
+    const v0 = dir(o.tail, o.folds[0]), m0 = dir(o.tail, o.folds[1]), h = k.hy, c0 = at3(o.tail);
+    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, V3.dot(a, b))));
+    const tau = ang(m0, h), inward = Math.sign(R3.matVec(R3.axisRot(v0, 0.1), m0)[2]) || 1;
+    const step = (t, a, b) => ease(Math.max(0, Math.min(1, (t - a) / (b - a))));
+    c.poseAt = (t) => {
+      const w = (o.angle || 120) * Math.PI / 180 * (step(t, 0, 0.36) - step(t, 0.62, 1)), u = step(t, 0.34, 0.64);
+      const T = swingPlates(k, w), y = R3.matVec(T.Y.R, down);
+      const phi = Math.atan2(y[2], V3.dot(y, down)), e = R3.matVec(R3.axisRot(h, (V3.dot(V3.cross(h, down), y) < 0 ? -1 : 1) * Math.abs(phi) / 2), down);
+      // 段の折り目 m：胴とつながる折り目 v0 を軸に、内側（開いた側）へ 0〜180度 起きて裏返る
+      const m = R3.matVec(R3.axisRot(v0, inward * Math.PI * u), m0);
+      // しっぽの背は、開いた体のまん中の面の中で、m との角度 tau を保って下がる
+      const A = V3.dot(m, h), B = V3.dot(m, e);
+      const th = Math.atan2(B, A) - Math.acos(Math.max(-1, Math.min(1, Math.cos(tau) / Math.hypot(A, B))));
+      const tl = V3.add(V3.mul(h, Math.cos(th)), V3.mul(e, Math.sin(th)));
+      const n = V3.norm(V3.cross(h, e)), mir = (v) => V3.sub(v, V3.mul(n, 2 * V3.dot(v, n)));
+      T.Wb = { R: R3.frameRot(v0, m0, v0, m), c: c0 };
+      T.Tb = { R: R3.frameRot(h, m0, tl, m), c: c0 };
+      T.Wf = { R: R3.frameRot(v0, m0, mir(v0), mir(m)), c: c0 };
+      T.Tf = { R: R3.frameRot(h, m0, tl, mir(m)), c: c0 };
+      // 付け根の点は背の上にあるので、どの板の回転でも動かない
+      const p3 = pieces.map((pc) => pc.pts.map((p) => R3.applyT(T[pc.plate], p)));
+      for (const s of knots) {   // 折りこんだ角の、わずかなたわみ：首の側の点を、胴の側にそろえる
+        const [f0, v0] = s.find(([f]) => pieces[f].plate === 'Y') || s[0];
+        for (const [f, v] of s) if (pieces[f].plate === 'M') p3[f][v] = p3[f0][v0];
+      }
+      // 開いて裏返った半分どうしが同じ平面に並ぶときの前後は、もとの重なりの逆になる
+      const view = viewOf(c), away = (pl) => V3.dot(R3.matVec(T[pl].R, [0, 0, 1]), V3.sub([view.c[0], view.c[1], view.f], k.P)) < 0;   // 見る人から見て裏返っているか
+      const turned = (pl) => (/^[YWT]/.test(pl) ? pl[1] !== 'b' && away('Y') : away(pl));
+      return pieces.map((pc, i) => ({ id: i, pc, R: T[pc.plate].R, p3: p3[i], at: (turned(pc.plate) ? -1 : 1) * (t > 0.5 ? pc.zEnd : pc.zStart) }));
+    };
+    // 始めと終わりが、平らな形と合うときだけ使う
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
+    return fits(0, pieces) && fits(1, post);
+  }
   function swingPose(cstep, w) {
     swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
@@ -3623,6 +3719,13 @@
     if (strict && (!c.pieces.some((p) => p.moved) || torn(c.pieces, c.post))) throw new Error('この形には折れません');
     settle(c, step);
     if (step.wrap && c.type !== 'reverse') wrapMotion(c, step);
+    if (step.open && !c.layerIssue) {
+      // 開く動きが、この形に合わないとき（線を書きかえたあとなど）は、ふつうの動きのままにする
+      const keep = Object.assign({}, c);
+      let ok = false;
+      try { ok = openMotion(c, step.open); } catch (e) { ok = false; }
+      if (!ok) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, keep); }
+    }
     if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });
     return c;
   }
@@ -3949,6 +4052,11 @@
     return { key: cstep.pieces.map((pc) => (pc.segOps[seg] ? 'm' : '')), e: ease(v < 1 ? v : 2 - v) };
   }
   function rawFrame(cstep, t, opts) {
+    if (cstep.opens) {
+      if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      return frameFromPose(cstep, cstep.poseAt(t), null, t > 0.5, opts);
+    }
     if (cstep.wrap && cstep.poseAt) {
       if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));

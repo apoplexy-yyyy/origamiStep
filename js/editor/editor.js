@@ -1125,7 +1125,7 @@
       const facets = facetsBefore(path);
       if (!facets) return null;
       out = JSON.parse(JSON.stringify(it));
-      delete out.front;
+      delete out.front; delete out.open;
       if (it.folds) {
         if (it.folds.some((x) => x.chain || x.clip || x.whole)) return null;
         const bb = how === 'fb' ? null : boxForPart(path, how);
@@ -1203,7 +1203,7 @@
       const add = made.filter((x) => !list.some((y) => sameFold(x, y)));
       if (!add.length) return null;
       const step = clean(Object.assign({}, owner, { folds: list.concat(add) }));
-      for (const k of ['flipBefore', 'flipAxis', 'retag', 'front']) delete step[k];
+      for (const k of ['flipBefore', 'flipAxis', 'retag', 'front', 'open']) delete step[k];
       foldOnce(facets, step);
       return add;
     } catch (e) { return null; }
