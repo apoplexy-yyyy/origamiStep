@@ -82,11 +82,22 @@
   const TOL_Z = 1e-7;     // これより奥行きの差が小さければ「同じ平面で接している」とみなす
   const TOL_IN = 1e-6;    // 境界から内側への余裕（境界で触れているだけは貫通にしない）
 
+  // 上から見た範囲が離れていれば、重なりを調べるまでもない
+  const NONE = { rel: 0 };
+  const boxOf = (it) => {
+    if (it.box) return it.box;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of it.p2) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    return (it.box = [x0, y0, x1, y1]);
+  };
+  const apart = (A, B) => { const a = boxOf(A), b = boxOf(B); return a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]; };
+
   // A と B の前後関係：+1 = A が手前、-1 = B が手前、0 = 重ならない
   // mixed: 重なりの中で前後が入れ替わる（＝どこかで突き抜けている）
   // tol：これより奥行きの差が小さければ同じ平面とみなす（ふだんは TOL_Z）
   function relation(A, B, tol) {
     tol = tol || TOL_Z;
+    if (apart(A, B)) return NONE;
     const ov = overlap2(A.p2, B.p2);
     if (!ov.length || Math.abs(G.area(ov)) < 1e-9) return { rel: 0 };
     const c = G.centroid(ov);
@@ -111,6 +122,8 @@
     if (!pos && !neg) return { rel: 0, zfight };
     return { rel: pos >= neg ? 1 : -1, mixed: pos > 0 && neg > 0, zfight };
   }
+
+  const meets = (A, B) => { const ov = overlap2(A.p2, B.p2); return ov.length > 0 && Math.abs(G.area(ov)) >= 1e-9; };
 
   // 3次元で A の辺が B の内部を横切るか（境界で触れているだけは除く）
   function edgePierces(A, B) {
@@ -146,6 +159,7 @@
     for (const it of items) {
       it.p2 = it.p3.map((p) => [p[0], p[1]]);
       it.pl = planeOf(it.p3);
+      it.box = null;
     }
     const n = items.length;
     const above = items.map(() => []);   // above[i] = i より手前にあるもの
@@ -159,9 +173,19 @@
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const A = items[i], B = items[j];
-        let r = relation(A, B, opts.tol);
-        // fixed：前後が決まっている組（重なって見えるときだけ使う）
-        const fx = r.rel && opts.fixed ? opts.fixed(A, B) : 0;
+        if (!opts.check && apart(A, B)) continue;
+        let r, fx;
+        // 描くだけのとき：前後が決まっている組は、重なって見えるかどうかだけを調べる
+        const known = !opts.check && opts.loose ? opts.fixed(A, B) : 0;
+        if (known) {
+          const seen = opts.rest && opts.rest(A, B);
+          if (!(seen == null ? meets(A, B) : seen)) continue;
+          r = { rel: fx = known };
+        } else {
+          r = relation(A, B, opts.tol);
+          // fixed：前後が決まっている組（重なって見えるときだけ使う）
+          fx = r.rel && opts.fixed ? opts.fixed(A, B) : 0;
+        }
         if (fx || fx === null) r = { rel: fx || 0 };
         if (r.rel > 0) { above[j].push(i); indeg[i]++; }
         else if (r.rel < 0) { above[i].push(j); indeg[j]++; }

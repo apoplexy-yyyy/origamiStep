@@ -1472,7 +1472,7 @@
     const seen = cstep.swings ? pose.map((it) => Object.assign({}, it, {
       p3: it.p3.map((p) => project([p[0], p[1]], p[2], view).concat([p[2] * view.f / (view.f - p[2])])),
     })) : pose;
-    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed, loose: cstep.wrap && cstep.wrap.root.soft ? pose.tie : null });
+    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed, loose: cstep.wrap && cstep.wrap.root.soft ? pose.tie : null, rest: pose.rest });
     const hits = new Set();
     for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
     const zOf = new Array(pose.length);
@@ -1763,7 +1763,15 @@
       });
       // たわんだ紙どうしの前後は、始めの重なりのまま。先は、中割り折りなら手前と奥の間を、かぶせ折りなら両外を通る
       if (loose) {
-        const soft = (i) => k.zone[i] === 'R', face = (it) => (G.area(it.p3) * G.area(it.pc.pts) > 0 ? 1 : -1);   // 見る人から見て、始めと同じ向きか
+        const soft = (i) => k.zone[i] === 'R', face = (it) => it.side || (it.side = G.area(it.p3) * G.area(it.pc.pts) > 0 ? 1 : -1);   // 見る人から見て、始めと同じ向きか
+        // 動かない紙（胴など）どうしの重なりは、コマが変わっても同じなので、1度だけ調べる
+        const far = k.calm || (k.calm = P.map((pc, i) => soft(i) && pc.pts.every((p) => (root.soft[1] - G.dot(G.sub(p, root.o), root.b)) / (root.soft[1] - root.soft[0]) <= 0 || Math.abs(G.dot(G.sub(p, root.o), root.r)) < 1e-9))), met = k.met || (k.met = new Map());
+        pose.rest = (X, Y) => {
+          if (!far[X.id] || !far[Y.id]) return null;
+          const id = X.id * P.length + Y.id;
+          if (!met.has(id)) met.set(id, overlaps(X.pc.pts, Y.pc.pts));
+          return met.get(id);
+        };
         pose.tie = (X, Y) => {
           const p = soft(X.id), q = soft(Y.id);
           if (p && q) {

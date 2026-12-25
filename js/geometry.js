@@ -23,11 +23,16 @@
   G.clip = (poly, a, b, sign) => {
     const out = [];
     const n = poly.length;
+    if (!n) return out;
+    // G.side と同じ計算。線の向きは1度だけ求める（コマごとに何万回も呼ばれるため）
+    const d = G.norm(G.sub(b, a)), side = (p) => (d[0] * (p[1] - a[1]) - d[1] * (p[0] - a[0])) * sign;
+    const first = side(poly[0]);
+    let next = first;
     for (let i = 0; i < n; i++) {
       const p = poly[i];
       const q = poly[(i + 1) % n];
-      const sp = G.side(p, a, b) * sign;
-      const sq = G.side(q, a, b) * sign;
+      const sp = next;
+      const sq = next = i + 1 < n ? side(q) : first;
       if (sp >= -EPS) out.push(p);
       if ((sp > EPS && sq < -EPS) || (sp < -EPS && sq > EPS)) {
         const t = sp / (sp - sq);
