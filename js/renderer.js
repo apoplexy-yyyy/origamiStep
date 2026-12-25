@@ -208,7 +208,7 @@
       if (this.opts.guides && guides && guides.length && guideAlpha > 0) {
         out.push(`<g opacity="${fmt(guideAlpha)}">`);
         // 合わせる所の印は、折り線や矢印の下に描く。折り線が通る点の印だけは、線に隠れないように上に描く
-        const via = (g) => g.type === 'align' && g.role === 'via';
+        const via = (g) => g.type === 'align' && (g.role === 'via' || g.role === 'at');   // 折り線の上にある点の印は、線に隠れないよう最後に描く
         for (const g of guides) if (!via(g)) out.push(this.guideSvg(g, u));
         for (const g of guides) if (via(g)) out.push(this.guideSvg(g, u));
         out.push('</g>');
@@ -274,7 +274,7 @@
     // 合わせる所の印：紙の線と同じ色で、少しだけ太い線（角どうしなら、小さな丸）
     alignSvg(g, u) {
       const c = 'rgba(70,50,30,0.8)';
-      if (!Array.isArray(g.shape[0])) return `<circle cx="${fmt(g.shape[0])}" cy="${fmt(g.shape[1])}" r="${fmt(u * (g.role === 'via' ? 1.1 : 0.7))}" fill="${c}"/>`;
+      if (!Array.isArray(g.shape[0])) return `<circle cx="${fmt(g.shape[0])}" cy="${fmt(g.shape[1])}" r="${fmt(u * (g.role === 'via' || g.role === 'at' ? 1.1 : 0.7))}" fill="${c}"/>`;
       const [a, b] = g.shape;
       return `<line x1="${fmt(a[0])}" y1="${fmt(a[1])}" x2="${fmt(b[0])}" y2="${fmt(b[1])}" stroke="${c}" stroke-width="2.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
     }

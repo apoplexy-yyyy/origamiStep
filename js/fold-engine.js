@@ -4452,7 +4452,7 @@
       else if (passes(f.line, f.align.through)) { f.align.through.forEach((p) => name(p, 'via')); via = true; }
     }
     for (const a of Array.isArray(step.align) ? step.align : []) {
-      if (a && isMark(a.at)) name(a.at, 'to');
+      if (a && isMark(a.at)) name(a.at, 'at');
       else if (a && isMark(a.from) && isMark(a.to)) put(a, null);
     }
     return { spots, pairs, via };
