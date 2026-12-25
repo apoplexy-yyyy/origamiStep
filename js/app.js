@@ -85,9 +85,9 @@
     buildProgress();
     app.renderer.setTarget(targetBox(0), true);
     updatePanel();
+    fitText();
     app.dirty = true;
   }
-
 
   function buildProgress() {
     const bar = $('#progress');
@@ -130,6 +130,26 @@
     return bb;
   }
 
+  // 手順 i の説明文（最後の次は、できあがりの文）
+  function stepText(m, i) {
+    const cur = m.compiled[i];
+    return T(i >= m.steps.length ? (m.finishText || `${m.name}のできあがり！`) : (cur.text || O.Engine.autoText(cur)));
+  }
+  // 説明文の欄を、いちばん長い手順の高さにそろえる（文の長さで、下の「折る」ボタンの位置がずれないように）
+  function fitText() {
+    const el = $('#step-text'), m = app.model;
+    if (!el || !m || !el.clientWidth) return;
+    const probe = el.cloneNode(false);
+    probe.removeAttribute('id');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;margin:0;width:${el.getBoundingClientRect().width}px`;
+    el.parentNode.appendChild(probe);
+    let h = 0;
+    for (let i = 0; i <= m.steps.length; i++) { probe.textContent = stepText(m, i); h = Math.max(h, probe.getBoundingClientRect().height); }
+    probe.remove();
+    el.style.minHeight = Math.ceil(h) + 'px';
+  }
+
   function updatePanel() {
     const m = app.model;
     const n = m.steps.length;
@@ -137,7 +157,7 @@
     const done = i >= n;
     const cur = done ? null : m.compiled[i];
     $('#step-count').textContent = T(done ? '完成！' : `手順 ${i + 1} / ${n}`);
-    $('#step-text').textContent = T(done ? (m.finishText || `${m.name}のできあがり！`) : (cur.text || O.Engine.autoText(cur)));
+    $('#step-text').textContent = stepText(m, i);
     const badge = $('#step-kind');
     const kind = done ? 'done' : stepKind(cur);
     badge.dataset.kind = kind;
@@ -671,6 +691,11 @@
     if (viewerReady) return;
     viewerReady = true;
     app.renderer = new O.Renderer($('#stage'), { pad: 0.22 });
+    // 画面の幅が変わると文の行数も変わるので、測り直す
+    if (window.ResizeObserver) {
+      let w = 0;
+      new ResizeObserver(() => { const v = $('#step-text').clientWidth; if (v !== w) { w = v; fitText(); } }).observe($('#step-text'));
+    }
     $('#btn-next').addEventListener('click', () => { setAuto(false); next(); });
     $('#btn-prev').addEventListener('click', () => { setAuto(false); prev(); });
     $('#btn-replay').addEventListener('click', () => { setAuto(false); replay(); });

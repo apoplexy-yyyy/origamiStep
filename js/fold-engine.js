@@ -1417,9 +1417,11 @@
   }
 
   // 同じ剛体に乗っている面の印：group（剛体の名前。いまだけ別の剛体と一緒に動いていれば with の名前）、flip（裏返っているか）、zs（元の重なり順）
+  // 面の法線（元は +z）の z 成分。たわんだ紙（bent）は、その場の実際の形の向きで決める（正なら始めと同じ面が見えている）
+  const faceUp = (it) => (it.bent ? G.area(it.p3) / G.area(it.pc.pts) : it.R[2][2]);
   function tagGroup(it) {
     it.group = it.with || it.pc.plate;
-    it.flip = it.R[2][2] < 0;
+    it.flip = faceUp(it) < 0;
     it.zs = it.pc.zStart;
     return it;
   }
@@ -1478,7 +1480,7 @@
     const zOf = new Array(pose.length);
     res.order.forEach((idx, r) => { zOf[idx] = r; });
     const items = pose.map((it, i) => {
-      const nz = it.R[2][2];   // 面の法線（元は +z）の z 成分
+      const nz = faceUp(it);
       return {
         id: it.id,
         pts: it.p3.map((p) => project([p[0], p[1]], p[2], view)),
@@ -1758,7 +1760,7 @@
       for (const x of k.outs) end = T[x.name] = bend(x, end, 1 - 2 * over);   // 先が裏返ると、その先の曲がりも逆向きになる
       const pose = P.map((pc, i) => {
         const M = T[k.zone[i]], back = k.half[i] < 0, S = [1, 1, -1];
-        return { id: i, pc, with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
+        return { id: i, pc, bent: !!loose && k.zone[i] === 'R', with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
           p3: pc.pts.map((p) => { const q = loose && k.zone[i] === 'R' ? loose(p) : M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
       });
       // たわんだ紙どうしの前後は、始めの重なりのまま。先は、中割り折りなら手前と奥の間を、かぶせ折りなら両外を通る
