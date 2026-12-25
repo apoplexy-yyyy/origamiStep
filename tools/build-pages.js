@@ -452,7 +452,7 @@ for (const sm of SUBMITTED) {
     paper: sm.paperText || '折り紙1枚',
     desc: sm.desc || `${sm.name}の折り方を、紙が動くアニメーションで1手ずつ紹介します。`,
     intro: sm.intro && sm.intro.length ? sm.intro : [sm.desc || `${sm.name}は、利用者から投稿していただいた作品です。`],
-    points: sm.points || [], faq: sm.faq || [], submitted: !sm.creator, author: sm.author || '', creator: sm.creator || '',
+    points: sm.points || [], faq: sm.faq || [], submitted: !sm.creator, author: sm.author || '', creator: sm.creator || '', creatorUrl: /^https?:\/\//.test(sm.creatorUrl || '') ? sm.creatorUrl : '',
   });
 }
 // GitHub のプルリクエストで送られた作品（contrib/<id>.json）。js/contrib/<id>.js を作って読みこむ
@@ -880,7 +880,8 @@ ${adTopAfterApp(APP_SCRIPTS)}
         <tr><th>目安の時間</th><td>${m.time}</td></tr>
         <tr><th>用意するもの</th><td>${esc(m.paper)}</td></tr>${m.submitted ? `
         <tr><th>作品</th><td>利用者からの投稿作品${m.author ? `（投稿：${m.authorUrl ? `<a href="${esc(m.authorUrl)}" target="_blank" rel="noopener">${esc(m.author)}</a>` : esc(m.author)}さん）` : ''}</td></tr>` : ''}${m.creator ? `
-        <tr><th>創作</th><td>${esc(m.creator)}さん</td></tr>` : ''}
+        <tr><th>創作</th><td>${esc(m.creator)}さん</td></tr>${m.creatorUrl ? `
+        <tr><th>もとの折り図</th><td><a href="${esc(m.creatorUrl)}" target="_blank" rel="noopener" style="overflow-wrap:anywhere">${esc(m.creatorUrl)}</a></td></tr>` : ''}` : ''}
       </table>
 
       <h2>${m.name}について</h2>

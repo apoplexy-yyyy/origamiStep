@@ -68,6 +68,12 @@ for (const w of works) {
           return q && [topAt(P, (f) => f.zStart, q), topAt(fr, (f) => f.z, q)].some((k) => k === i || k === j);
         })).length;
         if (n) { bad++; notes.push(`NG 手順${i + 1}：動き始めに紙が突き抜ける（${n} 枚）`); }
+        // 終わる直前と折り上がりで、見えている紙の前後が入れかわるのも、同じように不自然
+        const fe = E.frame(c, 0.98, { prevRels: prev }), Q = c.post, e = Q.filter((a, i) => Q.some((b, j) => {
+          const q = j > i && (a.z - b.z) * (fe[i].z - fe[j].z) < 0 && meet(a.pts, b.pts);
+          return q && [topAt(Q, (f) => f.z, q), topAt(fe, (f) => f.z, q)].some((k) => k === i || k === j);
+        })).length;
+        if (e) { bad++; notes.push(`NG 手順${i + 1}：折り終わる直前と直後で、紙の前後が入れかわる（${e} 枚）`); }
       }
       if (hit.length) { bad++; notes.push(`NG 手順${i + 1}：途中で紙が交差する（${N} コマ中 ${hit.length} コマ。t=${(hit[0] / N).toFixed(2)}〜${(hit[hit.length - 1] / N).toFixed(2)}）`); }
       if (gap > 1e-3) { bad++; notes.push(`NG 手順${i + 1}：途中でつなぎ目が ${gap.toFixed(3)} 離れる`); }

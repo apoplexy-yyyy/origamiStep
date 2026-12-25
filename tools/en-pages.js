@@ -373,6 +373,7 @@ module.exports = {
   '途中で形が合わなくなりました': 'My model no longer matches',
   'ひとつ前の手順にもどり、アニメーションの最後の形と見比べてみましょう。「この手順をくり返す」で、同じ手順だけを何度も見られます。': 'Go back one step and compare yours with the shape at the end of the animation. “Repeat this step” lets you watch the same step as often as you like.',
   '創作': 'Designer',
+  'もとの折り図': 'Original diagrams',
   'さいたともはるさん': 'さいたともはる (Saita Tomoharu)',
   'ティラノサウルスは、さいたともはるさんの創作作品です。正方形の折り紙1枚を使い、全35手順で折り上げます。はじめは、白い面を上にして置きます。': 'This Tyrannosaurus is an original design by さいたともはる (Saita Tomoharu). It is folded from one square sheet in 35 steps. Start with the white side up.',
   '中割り折りと折りすじに沿って畳む折り方など、少しむずかしい折り方が出てくる作品です。図とアニメーションを見比べながら、1手ずつゆっくり進めましょう。': 'It includes some harder techniques, such as inside reverse folds and a collapse along creases. Compare your paper with the diagram and the animation, and take it slowly, one step at a time.',

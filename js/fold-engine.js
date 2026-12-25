@@ -696,14 +696,15 @@
     const kind = (k) => (pieces.find((_, i) => of[i] === k).kind === 'mountain' ? -1 : 1), rel = kind(X) * kind(Y);
     const lift = (h, m, w) => R3.matVec(R3.axisRot(h, (Math.sign(R3.matVec(R3.axisRot(h, 0.1), m)[2]) || 1) * w), m);
     // X を少し起こしたとき、M の角度が変わらない Y の起こし方
-    const w = 1, to = lift(hx, mx, w), c0 = V3.dot(mx, my), f = (b) => V3.dot(to, lift(hy, my, rel * b)) - c0;
+    // 紙の動き方は2通りあることがある（どちらの紙が先にたおれるか）。どちらにするかは、折り上がりの重なりで決める（swingSides）
+    const ks = [], w = 1, to = lift(hx, mx, w), c0 = V3.dot(mx, my), f = (b) => V3.dot(to, lift(hy, my, rel * b)) - c0;
     for (let k = 1, n = 600; k < n; k++) {
       let a = Math.PI * k / n, b = Math.PI * (k + 1) / n;
       if (f(a) * f(b) > 0) continue;
       for (let i = 0; i < 60; i++) { const c = (a + b) / 2; if (f(a) * f(c) <= 0) b = c; else a = c; }
-      return { rel, k: Math.tan(a / 2) / Math.tan(w / 2) };
+      ks.push(Math.tan(a / 2) / Math.tan(w / 2));
     }
-    return null;
+    return ks.length ? { rel, k: ks[0], ks } : null;
   }
   // subs の線（2点の間）で同時にたたむ。pair のときは [山, 谷] の2本で、谷の線を山の線で折り返した位置もつなぎ目にする
   // sheet：選んだ層を、折りすじで分かれていても平らに続いている紙全体に広げる（折りすじの多い紙では、同じ1枚でも面ごとに高さがちがうため）
@@ -3330,7 +3331,7 @@
   }
   // 時刻 t に、まとまりごとにどれだけ回っているか（0〜π）。折り上がりで重なるまとまりどうしは、
   // 同時にたおすとぶつかるので、下になるほうを少し先に、上になるほうを少しあとにする
-  const SWING_LAG = 0.17;
+  const SWING_LAG = 0.17, SWING_MIN = 1e-3;
   const sameSwing = (p, q) => {
     const eq = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
     return eq(p.P, q.P) && ((eq(p.hx, q.hx) && eq(p.hy, q.hy)) || (eq(p.hx, q.hy) && eq(p.hy, q.hx)));
@@ -3377,6 +3378,14 @@
     const vote = cstep.swings.map(() => 0);
     for (const [g, i, on, h] of cstep.rests) for (const j of on) vote[g] += h * Math.sign(cstep.post[i].z - cstep.post[j].z);
     cstep.swings.forEach((k, g) => { if (Math.abs(vote[g]) > 1e-9) k.up = Math.sign(vote[g]); });
+    // つまみ折りで X と Y が同じ側へたおれるときは、折り上がりで外側（動かない紙から遠いほう）になる紙を、あとからかぶせる
+    cstep.swings.forEach((k, g) => {
+      if (!k.flat || k.flat.ks.length < 2 || k.flat.rel < 0) return;
+      const of = (n) => cstep.pieces.map((_, i) => i).filter((i) => cstep.pieces[i].group === g && cstep.pieces[i].plate === n);
+      let v = 0;
+      for (const i of of('X')) for (const j of of('Y')) if (overlaps(cstep.post[i].pts, cstep.post[j].pts)) v += Math.sign(cstep.post[i].z - cstep.post[j].z);
+      if (v) k.flat.k = Math[v * k.up > 0 ? 'max' : 'min'](...k.flat.ks);
+    });
   }
   // 動かない紙の下から引き出される紙は、紙がたわんで抜けてくる。板のまま持ち上げると、動き始めたとたんに
   // 上の紙を突き抜けて手前へ飛び出して見えるので、抜けきるまで（重なって見えなくなるまで）は、始めの前後のままにする。
@@ -3384,7 +3393,7 @@
   const SWING_STEPS = 48;
   function swingHidden(cstep) {
     swingSides(cstep);
-    const key = cstep.swings.map((k) => k.up).join();
+    const key = cstep.swings.map((k) => k.up + (k.flat ? '/' + k.flat.k : '')).join();
     if (cstep.hidden && cstep.hidden.key === key) return cstep.hidden;
     const P = cstep.pieces, all = P.map((_, i) => i), out = new Map();
     const poses = Array.from({ length: SWING_STEPS - 1 }, (_, n) => swingPose(cstep, Math.PI * (n + 1) / SWING_STEPS));
@@ -4238,7 +4247,8 @@
       if (t <= 0) return cstep.pieces.map((pc) => ({ id: pc.id, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: cstep.pieces[i].id, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       if (cstep.ears) { const w = Math.PI * ease(t); return frameFromPose(cstep, earPose(cstep, w), null, w > Math.PI / 2, opts); }
-      const w = swingTurns(cstep, t), pose = swingPose(cstep, w), hid = cstep.swings ? swingHidden(cstep).map : new Map();
+      // 動き始めと終わりの、座標の丸めと区別がつかないほど小さい角度は、小さな面の前後が乱れるので、わずかに開いた角度（約0.06°）にそろえる
+      const w = swingTurns(cstep, t).map((v) => (v > 0 && v < SWING_MIN ? SWING_MIN : v < Math.PI && v > Math.PI - SWING_MIN ? Math.PI - SWING_MIN : v)), pose = swingPose(cstep, w), hid = cstep.swings ? swingHidden(cstep).map : new Map();
       if (hid.size) pose.tie = (A, B) => {
         const s = A.pc.moved ? 1 : -1, [m, o] = s > 0 ? [A, B] : [B, A], q = hid.get(m.id + '|' + o.id), v = w[m.pc.group || 0];
         return !q ? 0 : q.to && v <= q.to ? s * q.first : q.last && v >= q.from ? s * q.last : 0;
