@@ -1723,7 +1723,7 @@
     c.type = 'reverse';
     settle(c, Object.assign({}, step, { type: 'fold' }));
     if (c.layerIssue) return null;      // どう重ねても紙が突き抜ける形
-    wrapMotion(c, { folds });
+    wrapMotion(c, { folds, tilt: step.tilt });
     return c.wrap ? c : null;
   }
   function wrapMotion(c, step) {
@@ -1762,7 +1762,8 @@
       });
       for (const nk of k.necks) near = T[nk.name] = bend(nk, near);
       const L = near.dir(k.l), s3 = near.dir(k.s), m = G.norm([L[0], L[1]]), s = [s3[0], s3[1]];
-      const n = G.dot(s, m) < 0 ? G.mul(m, -1) : m, half = Math.atan2(G.cross(s, n), G.dot(s, n));
+      // 先は、中割り折りなら開いた口の側へ、かぶせ折りなら背の側へ回る。折り線が背とちょうど直角のときも、丸めの誤差で逆に回らないようにする
+      const sm = G.dot(s, m), n = (Math.abs(sm) < 1e-6 ? !k.inside : sm < 0) ? G.mul(m, -1) : m, half = Math.atan2(G.cross(s, n), G.dot(s, n));
       T.T = mapOf(k.l, k.s, L, at2(rot2(s, 2 * half * over)), k.o, near.pt(k.o));
       let end = T.T;
       for (const x of k.outs) end = T[x.name] = bend(x, end, 1 - 2 * over);   // 先が裏返ると、その先の曲がりも逆向きになる
@@ -1808,7 +1809,9 @@
     };
     // かぶせ折りは背の側から見る（先が背を越えて、両側へかぶさるのが見える）。中割り折りも、背を押しこむ所が見えるように、同じ側から見る。胴の背を軸に傾けるので、胴は動かない
     const ax = at2(k.root.b), dir = Math.sign(R3.matVec(R3.axisRot(ax, 0.1), at2(k.root.r))[2]) || 1;
-    c.camAt = (t) => ({ R: R3.axisRot(ax, -dir * 58 * Math.PI / 180 * Math.sin(Math.PI * t)), c: at2(k.root.o) });
+    // tilt: 傾ける角度（度）。負にすると逆の側（開いた口の側）から見る
+    const tilt = (step.tilt == null ? 58 : step.tilt) * Math.PI / 180;
+    c.camAt = (t) => ({ R: R3.axisRot(ax, -dir * tilt * Math.sin(Math.PI * t)), c: at2(k.root.o) });
   }
   // 首（N…）の外側に、胴（R）についた紙（腕など）がかぶさっている組。首を起こすと、角がわずかに腕へ当たる。
   // 実物では腕がたわんでよけるので、首と胴の紙は、動いている間も、折る前の外・内の重なりを保つ
