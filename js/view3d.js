@@ -102,9 +102,9 @@
   //   finish3d: { type: 'bend', lines: [{ line: [[x, y], [x, y]], out: [x, y] }], deg: 曲げる角度, tags: { 名前: 角度 }, yaw: 向き, elev: 見下ろす角度 }
   //     out: 曲げる側の点   tags: その名前の紙だけ、別の角度にする（足の上にかぶさる紙を、少しだけ開いておくときなど）
   //     open: true … 平らな図は横から見た姿。線の外側の紙を、つながった組ごとに分けて、手前の組は手前へ、奥の組は奥へ開く（シュモクザメの頭など）。
-  //                 線をまたぐ紙は、線で曲げる。模型の上下の軸のまわりに回して見せる
-  // 面ごとに、手前へ開くなら true
-  function openUp(st, l) {
+  //                 開くのは、out の点にある紙と、線の外側でそれにつながった紙だけ。線をまたぐ紙は、線で曲げる。模型の上下の軸のまわりに回して見せる
+  // 面ごとに、手前へ開くなら 1、奥へ開くなら -1、開かないなら 0
+  function openUp(st, l, at) {
     const G = O.G, off = (p) => G.dot(G.sub(p, l.a), l.n), inn = st.map((f) => f.pts.some((p) => off(p) > 1e-4));
     const js = O.Engine.joints(st).filter((q) => q.seg.some((p) => off(p) > 1e-4)), of = st.map(() => -1), parts = [];
     st.forEach((_, s) => {
@@ -117,8 +117,10 @@
       }
       parts.push(part);
     });
-    const mid = parts.map((part) => part.reduce((t, i) => t + st[i].z, 0) / part.length), cut = mid.length ? (Math.max(...mid) + Math.min(...mid)) / 2 : 0;
-    return of.map((k) => k >= 0 && mid[k] > cut);
+    const on = (f) => f.pts.every((p, i) => G.side(at, p, f.pts[(i + 1) % f.pts.length]) * G.area(f.pts) > 0);
+    const hit = parts.map((part) => part.some((i) => on(st[i]))), use = (v) => v.filter((_, k) => hit[k]);
+    const mid = parts.map((part) => part.reduce((t, i) => t + st[i].z, 0) / part.length), cut = (Math.max(...use(mid)) + Math.min(...use(mid))) / 2;
+    return of.map((k) => (k < 0 || !hit[k] ? 0 : mid[k] > cut ? 1 : -1));
   }
   function buildBend(m) {
     const G = O.G, cfg = m.finish3d, st = m.states[m.states.length - 1];
@@ -133,12 +135,12 @@
       const tag = k < 0 ? null : Object.keys(cfg.tags || {}).find((x) => f.tags.includes(x));
       polys.push({ id: polys.length, face: f.face, z: f.z, pts, k, deg: (tag ? cfg.tags[tag] : cfg.deg || 90) * (up ? -1 : 1), group: k + '|' + (tag || '') + (up ? 'u' : ''), src: O.Engine.paperPts(Object.assign({}, f, { pts })) });
     };
-    const ups = cfg.open ? lines.map((l) => openUp(st, l)) : null;
+    const ups = cfg.open ? lines.map((l, k) => openUp(st, l, cfg.lines[k].out)) : null;
     for (const [i, f] of st.entries()) {
       let rest = f.pts;
       lines.forEach((l, k) => {
-        if (!G.isValid(rest)) return;
-        add(f, G.clip(rest, l.a, l.b, l.sgn), k, ups && ups[k][i]);
+        if (!G.isValid(rest) || (ups && !ups[k][i])) return;
+        add(f, G.clip(rest, l.a, l.b, l.sgn), k, ups && ups[k][i] > 0);
         rest = G.clip(rest, l.a, l.b, -l.sgn);
       });
       add(f, rest, -1);
