@@ -4519,7 +4519,7 @@
         return {
           pts: pc.pts.map((p) => { const r = opsWithLift(p, [op], e, sign); return project(r.q, r.h, view); }),
           face: e > 0.5 ? flipFace(pc.face) : pc.face,
-          z: e > 0.5 ? 1000 - pc.zStart : 1000 + pc.zStart,
+          z: sign * 1000 + (e > 0.5 ? -pc.zStart : pc.zStart),   // 山折りは、動かない紙の奥
           shade: 1 - Math.abs(Math.cos(Math.PI * e)),
         };
       });
