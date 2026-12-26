@@ -574,12 +574,20 @@
       // 端の点が、ほかの線の途中にのっているときも、つながっているとみなす
       const upon = (p, [a, b]) => Math.abs(G.len(G.sub(p, a)) + G.len(G.sub(p, b)) - G.len(G.sub(a, b))) < 1e-6;
       const touch = (a, b) => a.line.some((p) => upon(p, b.line)) || b.line.some((p) => upon(p, a.line));
-      const seen = new Set([0]);
-      for (let grew = true; grew;) {
-        grew = false;
-        subs.forEach((sf, i) => { if (!seen.has(i) && [...seen].some((j) => touch(sf, subs[j]))) { seen.add(i); grew = true; } });
+      const linked = (k) => {
+        const seen = new Set([k]);
+        for (let grew = true; grew;) {
+          grew = false;
+          subs.forEach((sf, i) => { if (!seen.has(i) && [...seen].some((j) => touch(sf, subs[j]))) { seen.add(i); grew = true; } });
+        }
+        return seen;
+      };
+      if (linked(0).size !== subs.length) {
+        // 左右・上下など、つながっていない組がいくつもあるときは、どの組も4本以上で、層を選んであれば、組ごとに同時にたたむ（できなければ、ふつうの折り）
+        if (!subs.every((sf, k) => sf.pick && linked(k).size > 3)) return null;
+        const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true, true);
+        return r && rigidSwing(facets, r, subs);
       }
-      if (seen.size !== subs.length) return null;
       // 層を選んでいない線は、まずその点のすべての層、だめなら一番上の層だけを動かす
       const r = trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true) || trySwing(facets, subs, false, true, true);
       if (r) return rigidSwing(facets, r, subs);
