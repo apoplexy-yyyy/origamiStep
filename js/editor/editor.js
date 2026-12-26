@@ -20,6 +20,8 @@
     fold: '折る', crease: '折りすじをつける', collapse: '折りすじに沿って畳む', flip: 'うら返す', rotate: '向きを変える',
     reverse: '中割り折り', petal: '花弁折り', pull: '角を引き出す', squash: '袋を開いてつぶす', sequence: '続けて行う（まとめて1手）', decorate: '顔などを描く',
   };
+  // 編集ページでは追加できず、下書きのデータにだけ書ける種類
+  const typeName = (t) => TYPES[t] || (t === 'refold' ? 'かくれた紙を引き出す' : t);
   const KIND_OPTS = [['valley', '谷折り（手前に折る）'], ['mountain', '山折り（うしろに折る）']];
 
   // 各手順の項目。t: 種類、k: データの名前、req: 必須
@@ -93,6 +95,7 @@
     ],
     sequence: [FLIP_BEFORE, { k: 'together', t: 'together' }, { k: 'parts', t: 'parts', label: '続けて行う動き' }],
     decorate: [{ k: 'marks', t: 'marks', label: '描き込み' }],
+    refold: [],
   };
   const NEW_STEP = {
     fold: () => ({ type: 'fold', folds: [{ kind: 'valley' }] }),
@@ -710,7 +713,7 @@
       const flat = !bad && res.m.compiled[i] && res.m.compiled[i].wrapIssue;
       const msg = i === res.errStep ? `<span class="ed-err">${esc(res.err)}</span>` : bad ? '<span class="ed-err soft">前の手順を直すと確認できます</span>' : thru ? '<span class="ed-err soft">紙が突き抜ける重なりになっています。折り線や、動かす紙の選び方を見直してください</span>' : flat ? `<span class="ed-err soft">かぶせ折りの動きにできないので、ふつうの折りとして動かします（${esc(flat)}）</span>` : '';
       return `<li class="${i === sel ? 'on' : ''}${bad ? ' bad' : ''}" data-i="${i}">
-        <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(TYPES[s.type] || s.type)}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(O.Engine.autoText(s))}</span>${msg}</button>
+        <button class="ed-step-pick" data-act="select" data-i="${i}"><b>${i + 1}</b> ${esc(typeName(s.type))}${s.flipBefore ? '（先にうら返す）' : ''}<span class="ed-step-text">${esc(O.Engine.autoText(s))}</span>${msg}</button>
         <span class="ed-step-tools">
           <button data-act="up" data-i="${i}" title="上へ" ${i === 0 ? 'disabled' : ''}>↑</button>
           <button data-act="down" data-i="${i}" title="下へ" ${i === steps.length - 1 ? 'disabled' : ''}>↓</button>
@@ -1342,7 +1345,7 @@
     const path = ['model', 'steps', sel];
     // 作り直しても、横に並べた折りのスクロール位置はそのまま。折りが増えたら、増えた所まで動かす
     const rows = new Map([...box.querySelectorAll('.ef-row')].map((r) => [r.dataset.row, [r.scrollLeft, r.children.length]]));
-    box.innerHTML = TH(`<h3>手順 ${sel + 1}：${esc(TYPES[step.type] || step.type)}</h3>
+    box.innerHTML = TH(`<h3>手順 ${sel + 1}：${esc(typeName(step.type))}</h3>
       <div id="ed-lack">${(findLack(), lackHtml())}</div>
       ${suggestHtml(path)}${fieldsHtml(SCHEMA[step.type] || [], step, path, sel)}${reverseHtml(path)}${layersHtml(step)}${joinHtml()}
       <details class="ef-adv ef-json"><summary>上級：この手順のデータを直接編集</summary>

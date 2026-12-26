@@ -128,6 +128,7 @@ h1 { font-size: 26px; margin: 8px 0 4px; }
 .speed label { cursor: pointer; color: var(--ink); }
 .controls.sub.frames { margin-top: 6px; }
 .controls.sub.hold { grid-template-columns: 1fr; margin-top: 6px; }
+.controls.sub.show { grid-template-columns: repeat(2, 1fr); margin-top: 6px; }
 .controls.sub.hold .btn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .controls.sub.frames .btn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 

@@ -759,6 +759,10 @@ const VIEWER = `    <section id="viewer" class="viewer">
           <div class="controls sub hold">
             <button id="btn-back" class="btn ghost" aria-pressed="false" title="押している間だけ、紙を裏から見た図になります（B）">押している間、裏を見る</button>
           </div>
+          <div class="controls sub show">
+            <button id="btn-arrows" class="btn ghost active" aria-pressed="true" title="折る向きの矢印を、表示する・しないを切り替えます">矢印：表示</button>
+            <button id="btn-lines" class="btn ghost active" aria-pressed="true" title="谷折り・山折りの線を、表示する・しないを切り替えます">折り線：表示</button>
+          </div>
           <div class="speed repeat" role="radiogroup" aria-label="この手順のくり返し">
             <span>この手順をくり返す</span>
             <label><input type="radio" name="repeat" value="" checked> しない</label>
@@ -970,7 +974,7 @@ page({
       <h2>3. アニメーションで確かめる</h2>
       <p><button id="ed-preview" class="btn primary">プレビューを再生する</button> <span id="ed-preview-msg" class="ed-err"></span></p>
 ${VIEWER.replace('<section id="viewer" class="viewer">', '<section id="viewer" class="viewer" hidden>')
-  .replace('          <div class="speed repeat"', '          <div class="controls sub">\n            <button id="btn-copy-img" class="btn ghost" title="今の図を画像（PNG）にして、クリップボードにコピーします">⧉ 画像をコピー</button>\n            <button id="btn-arrows" class="btn ghost active" aria-pressed="true" title="折る向きの矢印を、表示する・しないを切り替えます">矢印：表示</button>\n            <button id="btn-lines" class="btn ghost active" aria-pressed="true" title="谷折り・山折りの線を、表示する・しないを切り替えます">折り線：表示</button>\n          </div>\n          <div class="speed repeat"')}
+  .replace('          <div class="controls sub show">\n', '          <div class="controls sub">\n            <button id="btn-copy-img" class="btn ghost" title="今の図を画像（PNG）にして、クリップボードにコピーします">⧉ 画像をコピー</button>\n')}
 
       <h2>4. 投稿する</h2>
       <div class="article ed-rules">
@@ -1109,7 +1113,7 @@ page({
       <p>情報の使われ方は、<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a>をご覧ください。アクセス解析を止めたいときは、ブラウザの設定で Cookie を無効にするか、<a href="https://tools.google.com/dlpage/gaoptout?hl=ja" target="_blank" rel="noopener">Google アナリティクス オプトアウト アドオン</a>をお使いください。</p>
 
       <h2>ブラウザに保存する情報</h2>
-      <p>アニメーションの「速さ」の設定を、次回も同じ速さで表示するために、お使いのブラウザ（localStorage）に保存しています。また、<a href="submit.html">作品の投稿ページ</a>で作っている途中の作品（下書き）も、同じくお使いのブラウザに保存します。これらの情報は、投稿ボタンを押すまで当サイトのサーバーには送信されません。</p>
+      <p>アニメーションの「速さ」と、矢印・折り線を表示するかどうかの設定を、次回も同じように表示するために、お使いのブラウザ（localStorage）に保存しています。また、<a href="submit.html">作品の投稿ページ</a>で作っている途中の作品（下書き）も、同じくお使いのブラウザに保存します。これらの情報は、投稿ボタンを押すまで当サイトのサーバーには送信されません。</p>
 
       <h2>作品の投稿でいただく情報</h2>
       <p><a href="submit.html">作品の投稿ページ</a>から投稿された場合、次の情報を受け取り、Cloudflare 社のサーバーに保存します。</p>

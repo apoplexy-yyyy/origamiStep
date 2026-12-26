@@ -9,6 +9,7 @@ window.Origami.addEN({
   '折りすじに沿って畳む': 'Collapse along creases',
   '花弁折り': 'Petal fold',
   '角を引き出す': 'Pull out a corner',
+  'かくれた紙を引き出す': 'Pull out hidden paper',
   '袋を開いてつぶす': 'Open a pocket and squash',
   '続けて行う（まとめて1手）': 'Several moves in a row (as one step)',
   '顔などを描く': 'Draw a face or details',

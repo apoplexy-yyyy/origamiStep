@@ -1247,6 +1247,65 @@
     return { pieces, post: finish(rejoin(facets, work, pieces, marks)), guides: guides.filter(Boolean), segments: subs.length };
   }
 
+  // ---- refold（ひだをずらして、紙を引き出す）--------------------------------
+  // かくれているひだを開いたりずらしたりして、紙を引き出す。引き出したあとの形を、元の紙の区画（regions）ごとに書く。
+  //   regions: [{ poly: [[x,y],…]（元の紙の座標。凸多角形）, m: [[x,y],[x,y],[x,y]]（元の紙の (0,0),(1,0),(0,1) の行き先） または turn: 度（pivot のまわりに回すだけ） }]
+  //   pivot: [x,y]  ずらす折りすじがぜんぶ通る点（今の座標）。どの紙も、この点からの距離を保ったまま回るので、のびたり離れたりしない
+  // どの区画にも入らない紙は動かない
+  function compileRefold(facets, step) {
+    const spin = (q, a) => { const d = G.sub(q, step.pivot), c = Math.cos(a), k = Math.sin(a); return G.add(step.pivot, [d[0] * c - d[1] * k, d[0] * k + d[1] * c]); };
+    let work = facets.map((f) => ({ f: clone(f), src: origPoly(f), to: null }));
+    for (const r of step.regions) {
+      const next = [], n = r.poly.length, mid = G.centroid(r.poly);
+      for (const w of work) {
+        if (w.to || !overlaps(w.src, r.poly)) { next.push(w); continue; }
+        // 区画のふちで切り分ける。中に残ったものだけが動く
+        let rest = w;
+        for (let i = 0; i < n; i++) {
+          const a = r.poly[i], b = r.poly[(i + 1) % n], sign = Math.sign(G.side(mid, a, b)), h = halves(Object.assign(clone(rest.f), { pts: rest.src }), a, b, sign);
+          if (!h.mv || Math.abs(G.area(h.mv.pts)) < 1e-9 || !h.st || Math.abs(G.area(h.st.pts)) < 1e-9) continue;
+          const e = edgeOn(h.mv, a, b), extra = e ? minus(e, [[a, b]]).map(ghostTag) : [];
+          const make = (pts) => ({ f: Object.assign(clone(rest.f), { pts: pts.map((q) => aff(rest.f.m || ID, q)), tags: rest.f.tags.concat(extra) }), src: pts, to: null });
+          next.push(make(h.st.pts)); rest = make(h.mv.pts);
+        }
+        const m0 = rest.f.m || ID;
+        rest.to = r.m || m0.map((q) => spin(q, r.turn * Math.PI / 180));
+        if (r.tag && !rest.f.tags.includes(r.tag)) rest.f.tags.push(r.tag);
+        next.push(rest);
+      }
+      work = next;
+    }
+    const hand = (m) => Math.sign(G.cross(G.sub(m[1], m[0]), G.sub(m[2], m[0])));
+    const pieces = work.map(({ f, src, to }) => {
+      const m0 = f.m || ID, moved = !!to && to.some((q, i) => G.len(G.sub(q, m0[i])) > 1e-7);
+      return { pts: f.pts, face: f.face, tags: f.tags, m: m0, zStart: f.z, zEnd: f.z, ops: [], moved, src, to: moved ? to : m0 };
+    });
+    const post = pieces.map((pc) => ({ pts: pc.src.map((q) => aff(pc.to, q)), face: hand(pc.to) === hand(pc.m) ? pc.face : flipFace(pc.face), z: pc.zStart, tags: pc.tags.slice(), m: pc.to }));
+    const js = joints(pieces);
+    if (torn(pieces, post)) throw new Error('引き出したあとの形（regions）で、紙のつながりが切れています');
+    const ranks = rankZ(post.map((f) => f.z));
+    post.forEach((f, i) => { f.z = ranks[i]; pieces[i].zEnd = ranks[i]; });
+    const arrow = step.arrow || null;
+    const guides = arrow ? [{ type: 'line', seg: step.show || null, kind: 'valley', mode: 'fold', arrow }] : [];
+    return { type: 'refold', pieces, post, guides, adjSet: new Set(js.map((q) => q.i + '|' + q.j)) };
+  }
+  // 引き出している途中：どの点も、pivot からの距離を保って回る
+  function refoldFrame(cstep, t) {
+    const o = cstep.pivot, u = ease(t);
+    return cstep.pieces.map((pc, i) => {
+      const b = cstep.post[i];
+      if (!pc.moved) return { id: i, pts: pc.pts, face: pc.face, z: t > 0.5 ? b.z : pc.zStart, shade: 0 };
+      const pts = pc.pts.map((p, k) => {
+        const d = G.sub(p, o), e = G.sub(b.pts[k], o), r = G.len(d);
+        if (r < 1e-9) return p;
+        const a = Math.atan2(G.cross(d, e), G.dot(d, e)) * u, c = Math.cos(a), s = Math.sin(a);
+        return G.add(o, [d[0] * c - d[1] * s, d[0] * s + d[1] * c]);
+      });
+      return { id: i, pts, face: Math.sign(G.area(pts)) === Math.sign(G.area(pc.pts)) ? pc.face : flipFace(pc.face), z: t > 0.5 ? b.z : pc.zStart, shade: 0 };
+    });
+  }
+  // ---- refold おわり
+
   // ---- flip / rotate ------------------------------------------------------
   function compileFlip(facets, step) {
     const bb = G.bbox(facets.map((f) => f.pts));
@@ -1704,6 +1763,9 @@
       if (F.length && B.length && (!best || gap < best.gap)) best = { F, B, gap, cut, q };
     }
     if (!best) return null;
+    const side0 = (i) => z(i) > best.cut;
+    let lift = 0, raised = () => false;
+    const zq = (i) => z(i) + (raised(i) ? lift : 0);
     const zs = [...new Set(hit.map(z))], pick = (list) => [...new Set(list.map((i) => zs.indexOf(z(i))))].sort((a, b) => a - b);
     const folds = [['mountain', best.F], ['valley', best.B]].map(([kind, list]) => Object.assign({ kind, line: step.line, move: at, pick: pick(list) }, step.tag ? { tag: step.tag } : {}));
     const c = compileFold(facets, { type: 'fold', folds, ownOrder: true });
@@ -1712,12 +1774,29 @@
     const size = (on) => c.pieces.reduce((t, pc) => t + (pc.moved === on ? Math.abs(G.area(pc.pts)) : 0), 0);
     if (size(true) > size(false)) return null;
     // 先の中に、前の手順で折りこんだ紙があるときも、手前の半分と奥の半分に分ける
-    for (const pc of c.pieces) if (pc.moved) { pc.sub = pc.zStart > best.cut ? 0 : 1; pc.kind = folds[pc.sub].kind; }
+    // 高さの数字は、重なっていない紙どうしでは前後を表さない。元の紙で背の線の両側にきれいに分かれるなら、どちら側かで分ける
+    const [sa, sb] = best.q.seg.map((p) => affInv(facets[best.q.i].m || ID, p)), sl = G.len(G.sub(sb, sa));
+    const off = (poly) => { const v = poly.map((p) => G.side(p, sa, sb) / sl), x = Math.min(...v), y = Math.max(...v); return x < -1e-4 && y > 1e-4 ? 0 : x + y > 0 ? 1 : -1; };
+    const upper = off(origPoly(facets[best.q.i])) * (side0(best.q.i) ? 1 : -1), clean = sl > 1e-3 && c.pieces.every((pc) => !pc.moved || off(origPoly(pc)));
+    const known = best.F.every((i) => off(origPoly(facets[i])) === upper) && best.B.every((i) => off(origPoly(facets[i])) === -upper);
+    for (const pc of c.pieces) if (pc.moved) { pc.sub = (clean && known ? off(origPoly(pc)) === upper : pc.zStart > best.cut) ? 0 : 1; pc.kind = folds[pc.sub].kind; }
+    // 手前の半分の番号が、奥の半分の番号とまざっているときは、重なり順を変えずに、手前の半分（とその上の紙）をまとめて上へ寄せる
+    const zOf = (sub) => c.pieces.filter((pc) => pc.moved && pc.sub === sub).map((pc) => pc.zStart);
+    if (O.Layers && Math.min(...zOf(0)) <= Math.max(...zOf(1))) {
+      const Q = c.pieces, high = new Set(Q.map((_, i) => i).filter((i) => Q[i].moved && Q[i].sub === 0));
+      const over = Array.from(O.Layers.overlapPairs(Q)).filter(([, area]) => area > 1e-7).map(([k]) => k.split('|').map(Number)).map(([i, j]) => (Q[i].zStart > Q[j].zStart ? [i, j] : [j, i]));
+      for (let more = true; more;) { more = false; for (const [i, j] of over) if (high.has(j) && !high.has(i)) { high.add(i); more = true; } }
+      if (![...high].some((i) => Q[i].moved && Q[i].sub === 1)) {
+        const all = Q.map((pc) => pc.zStart), up = Math.max(...all) - Math.min(...all) + 1;
+        for (const i of high) { Q[i].zStart += up; Q[i].zEnd += up; }
+        lift = up; raised = (pt) => best.F.includes(pt);
+      }
+    }
     if (typeof wrapKin(c, { folds }) === 'string') return null;   // 動かせない形なら、時間のかかる重なりの計算をしない
     const mv = c.pieces.filter((pc) => pc.moved), F = mv.filter((pc) => pc.kind === 'mountain'), B = mv.filter((pc) => pc.kind === 'valley');
     // 入る所：折り返した先と重なる紙のうち、手前の半分のいちばん奥と、奥の半分のいちばん手前の間。
     // 手前の半分か奥の半分かは、もとの紙で、背の線のどちら側にあるかで分かる
-    let lo = Math.min(...best.F.map(z)), hi = Math.max(...best.B.map(z));
+    let lo = Math.min(...best.F.map(zq)), hi = Math.max(...best.B.map(zq));
     const [pa, pb] = best.q.seg.map((p) => affInv(facets[best.q.i].m || ID, p)), onSide = (pc) => Math.sign(G.side(G.centroid(origPoly(pc)), pa, pb));
     const front = onSide(F[0]), ends = mv.map((pc) => pc.pts.map((p) => applyOps(p, pc.ops, 1)));
     const met = c.pieces.filter((pc) => !pc.moved && ends.some((e) => Math.abs(G.area(O.Rigid.overlap2(e, pc.pts))) > 1e-6));
@@ -1739,7 +1818,7 @@
       const flat = finish(c.pieces), conds = O.Layers.conditions(flat, O.Layers.joints(flat));
       const bad = () => conds.filter((q) => q.vars.reduce((r, [i, j]) => r * Math.sign(c.pieces[i].zEnd - c.pieces[j].zEnd), 1) < 0).length;
       if (bad()) {
-        const all = gapsIn(Math.max(...best.B.map(z)), Math.min(...best.F.map(z)));
+        const all = gapsIn(Math.max(...best.B.map(zq)), Math.min(...best.F.map(zq)));
         // どこにも入らなければ、もとの所へ入れて、重なり順の直し（settle）にまかせる
         if (!all.some((g) => { put(g); return !bad(); })) put(gapsIn(hi, lo)[0]);
       }
@@ -1917,7 +1996,10 @@
         half = one.map((v) => v * up);
         // 前の手順で先が裏へ回っていると、先と胴とで手前・奥が逆になる。胴のほうに合わせる（合わせないと、動く間だけ胴の裏が見える）
         const zs2 = P.map((pc) => pc.zStart), zm = (Math.min(...zs2) + Math.max(...zs2)) / 2;
-        if (P.reduce((v, pc, i) => v + (tip[i] ? 0 : half[i] * Math.sign(pc.zStart - zm)), 0) < 0) half = half.map((v) => -v);
+        // 高さの数字は、重なっていない紙どうしでは前後を表さないので、実際に重なっている手前と奥の紙でくらべる。重なっていなければ、番号のまん中でくらべる
+        const vote = Array.from(O.Layers.overlapPairs(P)).reduce((v, [k, area]) => { const [i, j] = k.split('|').map(Number); return tip[i] || tip[j] || half[i] === half[j] ? v : v + area * half[i] * Math.sign(P[i].zStart - P[j].zStart); }, 0);
+        const same = Math.abs(vote) > 1e-6 ? vote : P.reduce((v, pc, i) => v + (tip[i] ? 0 : half[i] * Math.sign(pc.zStart - zm)), 0);
+        if (same < 0) half = half.map((v) => -v);
         break;
       }
     }
@@ -2006,12 +2088,16 @@
       // 折り線がななめで、組の間に背の折れる点（0）がはさまるときは、先の側を開き、胴の側を閉じておく
       const at = far2.slice(1).map((v, i) => [far2[i], v].sort((x, y) => (x * y < 0 ? x - y : Math.abs(x) - Math.abs(y)))).filter(([x]) => Math.abs(x) < 0.1).sort((x, y) => Math.abs(y[1] - y[0]) - Math.abs(x[1] - x[0]))[0];
       // 開き方を少しずつ小さくする長さがないとき（すぐそばに、前に折った角があるなど）は、付け根で、折り線の上だけを開く
-      const tight = !at || Math.abs(at[1] - at[0]) < 0.05;
+      // 開く範囲に、曲がった背（手前と奥がつながる所）が入ると、そこで紙が離れてしまうので、そのときも折り線の上だけを開く
+      const torn2 = at && spine.some((q) => zone[q.i] === 'R' && zone[q.j] === 'R' && q.seg.some((p) => { const d = G.sub(p, root.o); return Math.abs(G.dot(d, root.r)) > 0.01 && (at[1] - G.dot(d, root.b)) / (at[1] - at[0]) > 0.01; }));
+      const tight = !at || torn2 || Math.abs(at[1] - at[0]) < 0.05;
       if (tight && soft) return '近くだけを開ける長さがありません';
       root.soft = tight ? [0, 1] : at;
       // 開き方（0〜1）。折り線がななめで、背の折れる点より先の側までもどるときは、折り線の上の点だけを開く（首がすぐ胴につながる形で、しっぽなどを開かないように）
       const reachL = Math.max(...tips.flatMap((i) => P[i].pts).filter((p) => Math.abs(G.cross(l, G.sub(p, o))) < 1e-5).map((p) => G.dot(G.sub(p, o), l)));
       root.only = tight || (at[0] < 0 && at[1] > 0);
+      // 開くのは折り線の上の点なので、開く向きは、折り線のある側で決める（胴が背の反対側にあると、手前と奥が逆になる）
+      if (root.only && G.dot(root.r, l) < -1e-9) root.r = G.mul(root.r, -1);
       root.near = root.only
         ? (p) => { const d = G.sub(p, o), v = G.dot(d, l); return Math.abs(G.cross(l, d)) < 1e-5 && v > -1e-6 && v < reachL + 1e-6 ? 1 : 0; }
         : (p) => Math.max(0, Math.min(1, (at[1] - G.dot(G.sub(p, root.o), root.b)) / (at[1] - at[0])));
@@ -4223,6 +4309,7 @@
       }
       case 'decorate': return compileDecorate(facets, step);
       case 'crease': return compileCrease(facets, step);
+      case 'refold': return Object.assign(compileRefold(facets, step), { pivot: step.pivot });
       case 'flip': return compileFlip(facets, step);
       case 'rotate': return compileRotate(facets, step);
       default: return compileFold(facets, step);
@@ -4325,7 +4412,7 @@
   }
   function settle(c, step) {
     if (!O.Layers || !c.post || !c.pieces || c.pieces.length !== c.post.length) return;
-    if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'together'].includes(c.type || step.type || 'fold')) return;
+    if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'refold', 'together'].includes(c.type || step.type || 'fold')) return;
     const js = O.Layers.joints(c.post), had = { js, conditions: O.Layers.conditions(c.post, js) };
     const bad = O.Layers.check(c.post, js, had.conditions);
     if (!bad.length && !step.front) return;
@@ -4442,7 +4529,7 @@
   function frame(cstep, t, opts) {
     const items = rawFrame(cstep, t, opts);
     if (cstep.type === 'sequence') return items;   // 中の動きの frame で付けてある
-    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || cstep.type === 'together' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing || cstep.ears);
+    const ended = t >= 1 && (cstep.type === 'petal' || cstep.type === 'reverse' || cstep.type === 'refold' || cstep.type === 'together' || (cstep.type === 'collapse' && cstep.kin) || cstep.swing || cstep.ears);
     const from = ended ? cstep.post : cstep.pieces;
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
     if (opts && opts.loose) {
@@ -4469,6 +4556,11 @@
       if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
       if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
       return frameFromPose(cstep, cstep.poseAt(t), cstep.camAt(t), t > 0.5, opts);
+    }
+    if (cstep.type === 'refold') {
+      if (t <= 0) return cstep.pieces.map((pc, i) => ({ id: i, pts: pc.pts, face: pc.face, z: pc.zStart, shade: 0 }));
+      if (t >= 1) return cstep.post.map((f, i) => ({ id: i, pts: f.pts, face: f.face, z: f.z, shade: 0 }));
+      return refoldFrame(cstep, t);
     }
     if (cstep.type === 'petal') {
       // 折る前・折った後は、平らな状態をそのまま返す（逆再生でも同じ状態に戻る）
@@ -4701,6 +4793,7 @@
         return pre + (w && w.wings.length > 1 ? '左右の先を外へかぶせて曲げながら、まん中の線で半分に折ります。' : '折りすじに沿って、平らに畳みます。');
       }
       case 'squash': return pre + '袋を開いて、平らにつぶします。';
+      case 'refold': return pre + '中にかくれている紙を引き出して広げます。';
       case 'pull': return pre + '角をつまんで外へ引き出し、平らにします。';
       case 'together': if (step.squashPull) return pre + '角をつまんで外へ引き出し、平らにつぶします。';
       // fallthrough
