@@ -102,11 +102,11 @@
   // A と B の前後関係：+1 = A が手前、-1 = B が手前、0 = 重ならない
   // mixed: 重なりの中で前後が入れ替わる（＝どこかで突き抜けている）
   // tol：これより奥行きの差が小さければ同じ平面とみなす（ふだんは TOL_Z）
-  function relation(A, B, tol, skipHair) {
+  function relation(A, B, tol) {
     tol = tol || TOL_Z;
     if (apart(A, B)) return NONE;
     const ov = overlap2(A.p2, B.p2);
-    if (!ov.length || Math.abs(G.area(ov)) < 1e-9 || (skipHair && hair(ov))) return { rel: 0 };
+    if (!ov.length || Math.abs(G.area(ov)) < 1e-9) return { rel: 0 };
     const c = G.centroid(ov);
     // 重なりの内側に少し寄せた点で比べる（辺の上の点は接しているだけのことがある）
     const samples = [c].concat(ov.map((p) => G.lerp(p, c, 0.15)));
@@ -127,7 +127,7 @@
       if (s > 0) pos++; else if (s < 0) neg++;
     }
     if (!pos && !neg) return { rel: 0, zfight };
-    return { rel: pos >= neg ? 1 : -1, mixed: pos > 0 && neg > 0, zfight };
+    return { rel: pos >= neg ? 1 : -1, mixed: pos > 0 && neg > 0, zfight, ov };
   }
 
   const meets = (A, B) => { const ov = overlap2(A.p2, B.p2); return ov.length > 0 && Math.abs(G.area(ov)) >= 1e-9; };
@@ -189,9 +189,11 @@
           if (!(seen == null ? meets(A, B) : seen)) continue;
           r = { rel: fx = known };
         } else {
-          r = relation(A, B, opts.tol, opts.check);
+          r = relation(A, B, opts.tol);
           // fixed：前後が決まっている組（重なって見えるときだけ使う）
           fx = r.rel && opts.fixed ? opts.fixed(A, B) : 0;
+          // 細すぎる重なりの前後は数えない（前後が決まっている組は、決まりのほうを使う。3次元で突き抜けているかは、このあとも調べる）
+          if (opts.check && !fx && fx !== null && r.rel && hair(r.ov)) r = { rel: 0 };
         }
         if (fx || fx === null) r = { rel: fx || 0 };
         if (r.rel > 0) { above[j].push(i); indeg[i]++; }
