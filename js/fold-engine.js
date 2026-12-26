@@ -4892,6 +4892,32 @@
   // 2点の間の線（3本以上・層は選んである）で、同時にたためるか。重なり順は見ない（足りない線を探すときの、軽い確かめ）
   const spanOk = (facets, subs) => !!(trySwing(facets, subs, false, false) || trySwing(facets, subs, false, true, true));
 
-  O.Engine = { spanOk, autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  // この手順で折る（動く）紙の範囲。元の紙での形の並び（図で、色を少し濃くして見せる）。うら返す・回す・紙ぜんぶが動く手順では空
+  const FULL = 0.98;
+  function foldArea(cstep) {
+    if (cstep.area) return cstep.area;
+    let out = [];
+    const size = (l) => l.reduce((t, p) => t + Math.abs(G.area(p)), 0);
+    const total = size(cstep.pieces.map(paperPts));
+    if (cstep.type === 'sequence') {
+      for (const p of cstep.parts) {
+        if (p.type === 'flip' || p.type === 'rotate') break;
+        out.push(...foldArea(p));
+      }
+    } else if (cstep.type === 'crease') {
+      const segs = Array.from({ length: cstep.segments }, (_, k) => cstep.pieces.filter((pc) => pc.segOps[k]));
+      // 交わる折りすじを続けてつけるときは、範囲が重なってどこを折るのか分からなくなるので、出さない
+      if (!cstep.pieces.some((pc) => segs.filter((s) => s.includes(pc)).length > 1)) out = [].concat(...segs).map(paperPts);
+    } else if (cstep.type !== 'flip' && cstep.type !== 'rotate' && cstep.post && cstep.post.length === cstep.pieces.length) {
+      out = cstep.pieces.filter((pc, i) => {
+        const a = pc.m || ID, b = cstep.post[i].m || ID;
+        return a.some((p, k) => G.len(G.sub(p, b[k])) > 1e-4);
+      }).map(paperPts);
+    }
+    if (size(out) > total * FULL && cstep.type !== 'sequence') out = [];
+    return (cstep.area = out);
+  }
+
+  O.Engine = { foldArea, spanOk, autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});

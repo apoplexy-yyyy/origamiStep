@@ -29,6 +29,7 @@
     b.setAttribute('aria-pressed', on);
     try { localStorage.setItem('origami-step.' + k, on ? 'on' : 'off'); } catch (e) { /* 保存できない環境では覚えない */ }
   }
+  const AREA_FADE = 0.15;   // 折る範囲の濃い色が消えるまでの、動きの進み
   const KIND_LABEL = { valley: '谷折り', mountain: '山折り' };
   // URL に ?debug を付けると、花弁折りの交差判定（赤く表示・コンソールに記録）と段階ごとの停止ボタンが出る
   const DEBUG = /[?&]debug\b/.test(location.search);
@@ -423,7 +424,9 @@
           { marks: marksUntil(m, base), alpha: 1 },
           { marks: m.compiled[base].marks || [], alpha: stepDone },
         ];
-        app.renderer.render(items, [], 0, markGroups);
+        // 折る範囲の濃い色は、動き始めるとすぐに薄れて消える
+        const fade = seg.step == null ? 0 : 1 - tt / AREA_FADE;
+        app.renderer.render(items, [], 0, markGroups, fade > 0 ? { polys: O.Engine.foldArea(seg.cs), alpha: fade } : null);
         if (t >= 1 && !a.loop && !app.paused) {
           if (a.k + 1 < a.segs.length) {
             a.k += 1;
@@ -447,7 +450,7 @@
         const i = app.index;
         const st = m.shown[i];
         const guides = i < m.steps.length ? m.compiled[i].guides : [];
-        app.renderer.render(O.Engine.still(st, DEBUG ? 0 : 1), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }]);
+        app.renderer.render(O.Engine.still(st, DEBUG ? 0 : 1), guides, 1, [{ marks: marksUntil(m, i), alpha: 1 }], i < m.steps.length ? { polys: O.Engine.foldArea(m.compiled[i]), alpha: 1 } : null);
         app.dirty = false;
       }
     }

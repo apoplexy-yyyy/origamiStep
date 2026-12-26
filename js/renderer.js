@@ -15,6 +15,36 @@
     const k = 1 - amount;
     return `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
   }
+  // 折る範囲の紙を、どれだけ濃くするか
+  const AREA = 0.11;
+  // 面 it のうち、折る範囲 area（元の紙での形の並び）に入っている部分の、図での形
+  function areaOf(it, area) {
+    const src = it.src, out = [];
+    if (!src || src.length !== it.pts.length) return out;
+    const n = src.length, box = G.bbox([src]);
+    // 元の紙の点 → 図の点。ふちの上の点は、ふちの同じ所へ（重なりを見せるために少しずらした面でも、ぴったり合う）
+    const at = (p) => {
+      for (let k = 0; k < n; k++) {
+        const a = src[k], b = src[(k + 1) % n], d = G.sub(b, a), l = G.len(d), t = l && G.dot(G.sub(p, a), d) / l / l;
+        if (l && t > -1e-6 && t < 1 + 1e-6 && Math.abs(G.cross(d, G.sub(p, a))) / l < 1e-6) return G.lerp(it.pts[k], it.pts[(k + 1) % n], t);
+      }
+      let best = null;
+      for (let k = 1; k + 1 < n; k++) {
+        const w = G.cross(G.sub(src[k], src[0]), G.sub(src[k + 1], src[0]));
+        if (!best || Math.abs(w) > Math.abs(best.w)) best = { k, w };
+      }
+      const a = src[0], u = G.sub(src[best.k], a), v = G.sub(src[best.k + 1], a), q = G.sub(p, a);
+      const x = G.cross(q, v) / best.w, y = G.cross(u, q) / best.w, [A, B, C] = [it.pts[0], it.pts[best.k], it.pts[best.k + 1]];
+      return [0, 1].map((i) => A[i] + x * (B[i] - A[i]) + y * (C[i] - A[i]));
+    };
+    for (const p of area) {
+      const q = G.bbox([p]);
+      if (q.x0 > box.x1 || q.x1 < box.x0 || q.y0 > box.y1 || q.y1 < box.y0) continue;
+      const o = O.Rigid.overlap2(src, p);
+      if (o.length >= 3 && Math.abs(G.area(o)) > 1e-7) out.push(o.map(at));
+    }
+    return out;
+  }
   const fmt = (v) => (Math.round(v * 10000) / 10000).toString();
   const pathOf = (pts) => 'M' + pts.map((p) => fmt(p[0]) + ' ' + fmt(p[1])).join('L') + 'Z';
 
@@ -133,9 +163,10 @@
       return res;
     }
     // 1枚の面を、塗りと線で描く
-    paperSvg(pts, fill, cr) {
-      const d = pathOf(pts);
-      if (!cr.length) return `<path d="${d}" fill="${fill}" ${EDGE} stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    // dark: { polys, fill }（折る範囲。その部分だけ濃い色で塗る）
+    paperSvg(pts, fill, cr, dark) {
+      const d = pathOf(pts), deep = dark && dark.polys.length ? `<path d="${dark.polys.map(pathOf).join('')}" fill="${dark.fill}"/>` : '';
+      if (!cr.length) return (deep ? `<path d="${d}" fill="${fill}"/>` : '') + deep + `<path d="${d}" fill="${deep ? 'none' : fill}" ${EDGE} stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       let solid = '', dash = '', join = '', pen = null;
       const seg = (p, q) => `M${fmt(p[0])} ${fmt(p[1])}L${fmt(q[0])} ${fmt(q[1])}`;
       const line = (p, q) => {
@@ -153,21 +184,36 @@
         if (t < 1 - 1e-4) line(G.lerp(p, q, t), q);
       });
       const at = 'fill="none" vector-effect="non-scaling-stroke"';
-      return `<path d="${d}" fill="${fill}"/>` +
+      // 折る範囲の側の折りすじは、濃い色の線でつなぐ
+      let joinDeep = '';
+      if (deep) for (const c of cr) {
+        if (!c.draw) continue;
+        const a = onEdge(pts, c, 0), b = onEdge(pts, c, 1), v = G.sub(b, a), l = G.len(v);
+        if (l < 1e-6) continue;
+        for (const poly of dark.polys) poly.forEach((p, k) => {
+          const q = poly[(k + 1) % poly.length];
+          if ([p, q].some((x) => Math.abs(G.cross(v, G.sub(x, a))) / l > 1e-5)) return;
+          const [x, y] = [p, q].map((z) => Math.max(0, Math.min(1, G.dot(G.sub(z, a), v) / l / l))).sort((m, n) => m - n);
+          if (y > x + 1e-5) joinDeep += seg(G.lerp(a, b, x), G.lerp(a, b, y));
+        });
+      }
+      return `<path d="${d}" fill="${fill}"/>` + deep +
         // 折りすじの両側の面の間に、下の色が細く見えないように、同じ色の線でつなぐ
         (join ? `<path d="${join}" ${at} stroke="${fill}" stroke-width="1.4"/>` : '') +
+        (joinDeep ? `<path d="${joinDeep}" ${at} stroke="${dark.fill}" stroke-width="1.4"/>` : '') +
         (dash ? `<path d="${dash}" ${at} ${CREASE}/>` : '') +
         (solid ? `<path d="${solid}" ${at} ${EDGE} stroke-linecap="round" stroke-linejoin="round"/>` : '');
     }
 
     // items: [{pts, face, z, shade, src}]（src: 元の紙での形。なければ、まわりをぜんぶ実線で描く）, guides: エンジンの guides、markGroups: [{marks, alpha}] 描き込み
-    render(items, guides, guideAlpha, markGroups) {
+    // area: { polys: 折る範囲（Engine.foldArea）, alpha }。その範囲の紙の色を少し濃くする（折り線を表示しないときは出さない）
+    render(items, guides, guideAlpha, markGroups, area) {
       const vb = this.vb;
       // 裏から見る（opts.back）：左右を反対にし、重なりの上下と、紙の表裏を入れかえる。折り線・矢印・表の描き込み・影は出さない
       if (this.opts.back) {
         const w = 2 * vb.x + vb.w;
         items = items.filter((it) => !it.cast).map((it) => Object.assign({}, it, { pts: it.pts.map((p) => [w - p[0], p[1]]), z: -it.z, face: it.face === 'front' ? 'back' : 'front' }));
-        guides = markGroups = null;
+        guides = markGroups = area = null;
       }
       this.svg.setAttribute('viewBox', `${fmt(vb.x)} ${fmt(vb.y)} ${fmt(vb.w)} ${fmt(vb.h)}`);
       const u = vb.w / 100; // 画面幅の1%
@@ -183,6 +229,7 @@
       }
       out.push('<g>');
       const creases = this.creases(sorted);
+      const deep = area && area.alpha > 0 && area.polys.length && this.opts.lines ? AREA * area.alpha : 0;
       for (const [n, it] of sorted.entries()) {
         // cast: 起き上がった紙が、下の紙に落とす影
         if (it.cast) { out.push(`<path d="${pathOf(it.pts)}" fill="#3a2410" opacity="0.26"/>`); continue; }
@@ -194,7 +241,8 @@
           out.push(`<path d="${pathOf(it.pts)}" fill="#ff1a1a" fill-opacity="0.85" stroke="#5c0000" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
           continue;
         }
-        out.push(this.paperSvg(it.pts, fill, creases[n]));
+        const dark = deep && !it.hole ? { polys: areaOf(it, area.polys), fill: shadeColor(base, 1 - (1 - (it.shade || 0) * 0.28) * (1 - deep)) } : null;
+        out.push(this.paperSvg(it.pts, fill, creases[n], dark));
       }
       out.push('</g>');
 

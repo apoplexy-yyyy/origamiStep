@@ -298,16 +298,17 @@
     if (sel >= n) return { facets: m.shown[n], guides: [], label: `手順 ${sel + 1} を折る前（前の手順までは折れています）` };
     if (showAfter) return { facets: m.states[sel + 1], guides: [], label: `手順 ${sel + 1} を折ったあと` };
     let facets = m.shown[sel];
-    let guides = m.compiled[sel].guides;
+    let guides = m.compiled[sel].guides, area = O.Engine.foldArea(m.compiled[sel]);
     const part = active && active.path[3] === 'parts' ? active.path[4] : -1;
     const step = doc.model.steps[sel];
     if (step.type === 'sequence' && part > 0) {
       try {
         for (let j = 0; j < part; j++) facets = O.Engine.compileStep(facets, clean(step.parts[j])).post;
         guides = [];
+        area = [];
       } catch (e) { /* 前の動きが未完成 */ }
     }
-    return { facets, guides, label: `手順 ${sel + 1} を折る前` + (part > 0 ? `（${part} 番目の動きのあと）` : '') };
+    return { facets, guides, area, label: `手順 ${sel + 1} を折る前` + (part > 0 ? `（${part} 番目の動きのあと）` : '') };
   }
   function marksBefore() {
     const m = res.m, marks = [];
@@ -478,7 +479,7 @@
     let bb = G.bbox(st.facets.map((f) => f.pts));
     for (const g of st.guides) if (g.type === 'line') { if (g.seg) bb = G.bboxUnion(bb, G.bbox([g.seg])); if (g.arrow) bb = G.bboxUnion(bb, G.bbox([g.arrow])); }
     renderer.setTarget(bb, true);
-    renderer.render(O.Engine.still(st.facets), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }]);
+    renderer.render(O.Engine.still(st.facets), st.guides, 1, [{ marks: marksBefore(), alpha: 1 }], st.area && { polys: st.area, alpha: 1 });
     buildSnaps(st.facets);
     buildGrid(st.facets, renderer.vb);
     drawOverlay();
