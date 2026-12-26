@@ -101,6 +101,25 @@
   // 完成した平らな図は上から見た姿。線（lines）の外側の紙を下へ曲げて、足で立たせる。まん中の紙が背中になる。
   //   finish3d: { type: 'bend', lines: [{ line: [[x, y], [x, y]], out: [x, y] }], deg: 曲げる角度, tags: { 名前: 角度 }, yaw: 向き, elev: 見下ろす角度 }
   //     out: 曲げる側の点   tags: その名前の紙だけ、別の角度にする（足の上にかぶさる紙を、少しだけ開いておくときなど）
+  //     open: true … 平らな図は横から見た姿。線の外側の紙を、つながった組ごとに分けて、手前の組は手前へ、奥の組は奥へ開く（シュモクザメの頭など）。
+  //                 線をまたぐ紙は、線で曲げる。模型の上下の軸のまわりに回して見せる
+  // 面ごとに、手前へ開くなら true
+  function openUp(st, l) {
+    const G = O.G, off = (p) => G.dot(G.sub(p, l.a), l.n), inn = st.map((f) => f.pts.some((p) => off(p) > 1e-4));
+    const js = O.Engine.joints(st).filter((q) => q.seg.some((p) => off(p) > 1e-4)), of = st.map(() => -1), parts = [];
+    st.forEach((_, s) => {
+      if (!inn[s] || of[s] >= 0) return;
+      const part = [s];
+      of[s] = parts.length;
+      for (let n = 0; n < part.length; n++) for (const u of js) {
+        const b = u.i === part[n] ? u.j : u.j === part[n] ? u.i : -1;
+        if (b >= 0 && inn[b] && of[b] < 0) { of[b] = parts.length; part.push(b); }
+      }
+      parts.push(part);
+    });
+    const mid = parts.map((part) => part.reduce((t, i) => t + st[i].z, 0) / part.length), cut = mid.length ? (Math.max(...mid) + Math.min(...mid)) / 2 : 0;
+    return of.map((k) => k >= 0 && mid[k] > cut);
+  }
   function buildBend(m) {
     const G = O.G, cfg = m.finish3d, st = m.states[m.states.length - 1];
     const bb = G.bbox(st.map((f) => f.pts)), c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];
@@ -109,16 +128,17 @@
       return { a, b, n, sgn: Math.sign(G.side(out, a, b)) };
     });
     const polys = [];
-    const add = (f, pts, k) => {
+    const add = (f, pts, k, up) => {
       if (!G.isValid(pts)) return;
       const tag = k < 0 ? null : Object.keys(cfg.tags || {}).find((x) => f.tags.includes(x));
-      polys.push({ id: polys.length, face: f.face, z: f.z, pts, k, deg: tag ? cfg.tags[tag] : cfg.deg || 90, group: k + '|' + (tag || ''), src: O.Engine.paperPts(Object.assign({}, f, { pts })) });
+      polys.push({ id: polys.length, face: f.face, z: f.z, pts, k, deg: (tag ? cfg.tags[tag] : cfg.deg || 90) * (up ? -1 : 1), group: k + '|' + (tag || '') + (up ? 'u' : ''), src: O.Engine.paperPts(Object.assign({}, f, { pts })) });
     };
-    for (const f of st) {
+    const ups = cfg.open ? lines.map((l) => openUp(st, l)) : null;
+    for (const [i, f] of st.entries()) {
       let rest = f.pts;
       lines.forEach((l, k) => {
         if (!G.isValid(rest)) return;
-        add(f, G.clip(rest, l.a, l.b, l.sgn), k);
+        add(f, G.clip(rest, l.a, l.b, l.sgn), k, ups && ups[k][i]);
         rest = G.clip(rest, l.a, l.b, -l.sgn);
       });
       add(f, rest, -1);
@@ -134,7 +154,10 @@
     const elev = (90 - b * (90 - (cfg.elev || 24))) * D, yaw = (b * (cfg.yaw == null ? -25 : cfg.yaw) + Math.max(0, t - BLEND) * SPIN) * D;
     const se = Math.sin(elev), ce = Math.cos(elev), cy = Math.cos(yaw), sy = Math.sin(yaw);
     // 模型の座標（x, y, 上向き z）→ 画面と奥行き（大きいほど手前）
-    const view = (x, y, z) => { const x2 = x * cy - y * sy, y2 = x * sy + y * cy; return [x2, y2 * se - z * ce, y2 * ce + z * se]; };
+    // open のときは、横から見た図を立てたまま、上下の軸のまわりに回して、少し上から見る
+    const tilt = b * (cfg.elev == null ? 20 : cfg.elev) * D, st = Math.sin(tilt), ct = Math.cos(tilt);
+    const view = cfg.open ? (x, y, z) => { const x2 = x * cy + z * sy, z2 = z * cy - x * sy; return [x2, y * ct + z2 * st, z2 * ct - y * st]; }
+      : (x, y, z) => { const x2 = x * cy - y * sy, y2 = x * sy + y * cy; return [x2, y2 * se - z * ce, y2 * ce + z * se]; };
     const items = v.polys.map((pl) => {
       const l = v.lines[pl.k], w = b * pl.deg * D;
       const p3 = pl.pts.map((p) => {
