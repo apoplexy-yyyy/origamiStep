@@ -4447,7 +4447,8 @@
     items.forEach((it, i) => { if (!it.cast && from[i] && from[i].pts.length === it.pts.length) it.src = paperPts(from[i]); });
     if (opts && opts.loose) {
       const e = ease(Math.max(0, Math.min(1, t)));
-      loosen(items, cstep.pieces, cstep.post || cstep.pieces, e, opts.loose, motionOf(cstep, t, e));
+      // 折りすじをつける手順は、動いている間と終わったあとで、紙の分かれ方がちがうことがある（rejoin）。形は変わらないので、動いている間の分かれ方にそろえる
+      loosen(items, cstep.pieces, cstep.type === 'crease' ? cstep.pieces : cstep.post || cstep.pieces, e, opts.loose, motionOf(cstep, t, e));
     }
     return items;
   }
