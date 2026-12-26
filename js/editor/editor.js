@@ -271,14 +271,18 @@
   const partFields = (type) => (SCHEMA[type] || []).filter((f) => f.k !== 'flipBefore');
 
   // ---- 組み立て（エンジンで折る）---------------------------------------------
-  function compileDoc() {
+  // 項目が足りない、はじめの手順 [番号, 理由]。なければ [-1, null]
+  function firstMissing() {
     const steps = doc.model.steps;
-    let errStep = -1, err = null;
     for (let i = 0; i < steps.length; i++) {
       const m = SCHEMA[steps[i].type] ? missing(steps[i], SCHEMA[steps[i].type]) : '種類がわかりません';
-      if (m) { errStep = i; err = m; break; }
+      if (m) return [i, m];
     }
-    const n = errStep >= 0 ? errStep : steps.length;
+    return [-1, null];
+  }
+  function compileDoc() {
+    const [errStep, err] = firstMissing();
+    const n = errStep >= 0 ? errStep : doc.model.steps.length;
     try {
       res = { m: O.Engine.compileModel(toModel(n)), err, errStep };
     } catch (e) {
@@ -849,10 +853,14 @@
     // 同じ紙を同じように折った結果は、使い回す（ほかの欄を直すたびに、同じ計算をくり返さない）
     if (!foldedOf.has(facets)) foldedOf.set(facets, new Map());
     const memo = foldedOf.get(facets), key = JSON.stringify(folds);
+    // まだなら、仕事に足しておく（renderForm が少しずつ進めて、そろったら作り直す）
     if (!memo.has(key)) {
-      let post = null;
-      try { post = O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { /* 折れない */ }
-      memo.set(key, post);
+      formJobs.push(function* () {
+        if (memo.has(key)) return;
+        let post = null;
+        try { post = O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { /* 折れない */ }
+        memo.set(key, post);
+      });
     }
     return memo.get(key);
   }
@@ -935,7 +943,7 @@
     if (!n) return note('「動かす側の点」が紙の上にありません。');
     const own = getAt(doc, path.slice(0, -2));
     if (n > 1 && obj.span && own.type === 'fold') return sheetPickHtml(obj, p, lab, facets, at);
-    if (picksLater && !foldedOf.has(facets)) { picksWait = true; return note('折ったあとの絵を作っています…'); }
+    const jobs = formJobs.length;
     const seen = new Set(), cards = [];
     const put = (c) => {
       const st = foldedWith(facets, path, c.pick);
@@ -952,6 +960,7 @@
     const now = foldedWith(facets, path, obj.pick && obj.pick.length ? obj.pick : null);
     const nowKey = now && stateKey(now);
     if (now && !seen.has(nowKey)) put({ pick: obj.pick, name: '今の指定' });
+    if (formJobs.length > jobs) return waitHtml(lab, '折ったあとの絵を作っています…');
     if (cards.length < 2 && n > 1 && !cards.length) {
       // 手順がまだ折れないので絵は出せない：点の場所の層を、上から数えて選べるようにする
       const cur = obj.pick && obj.pick.length ? obj.pick.join(',') : '';
@@ -977,8 +986,16 @@
     if (!LAYER_TYPES.includes(step.type) || (res.errStep >= 0 && res.errStep < sel)) return '';
     const lab = '<span class="ef-label">重なり方（任意）</span>', auto = step.front ? '<button data-act="layerset" data-n="-1">自動にもどす</button>' : '';
     if (layersAt !== sel) return `<div class="ef">${lab}<span class="ef-btns"><button data-act="layers">ほかの重なり方を見る</button>${auto}</span><small>${step.front ? '選んだ重なり方で折っています。' : '紙が突き抜けない順を、自動で選んでいます。'}図や実物と前後がちがうときは、ここで選べます。</small></div>`;
-    let list = [];
-    try { list = O.Engine.layerChoices(res.m.shown[sel], step); } catch (e) { list = []; }
+    const facets = res.m.shown[sel], key = JSON.stringify(Object.assign({}, step, { text: undefined }));
+    if (!layerMemo || layerMemo.facets !== facets || layerMemo.key !== key) {
+      formJobs.push(function* () {
+        let list = [];
+        try { list = yield* O.Engine.layerSearch(facets, step); } catch (e) { list = []; }
+        layerMemo = { facets, key, list };
+      });
+      return waitHtml(lab, 'ほかの重なり方をさがしています…');
+    }
+    const list = layerMemo.list;
     if (list.length < 2) return `<div class="ef">${lab}<small>${list.length ? 'ほかに、ありうる重なり方はありません。' : 'この折り線では、紙が突き抜けない重なり方が見つかりません。折り線や、動かす紙の選び方を見直してください。'}</small>${auto}</div>`;
     const box = G.bbox([].concat(...list.map((c) => c.post)).map((q) => q.pts));
     layerList = list;
@@ -988,7 +1005,7 @@
       return `<button type="button" class="pick-card${on ? ' on' : ''}" data-act="layerset" data-n="${i}" aria-pressed="${on}"><svg data-draw="${pickDraws.length - 1}" aria-hidden="true"></svg><span>${i ? '候補' + i : step.front ? '今の形' : '自動'}</span></button>`;
     }).join('')}</div>${auto}<small>どれも紙が突き抜けない重なり方です。図や実物に近いものを選ぶと、その形をもとに、次の候補が出ます。</small></div>`;
   }
-  let layerList = [];
+  let layerList = [], layerMemo = null;   // layerMemo: 前にさがした候補 { facets, key, list }
   function drawPicks(box) {
     box.querySelectorAll('svg[data-draw]').forEach((svg) => {
       const d = pickDraws[+svg.dataset.draw];
@@ -1332,12 +1349,49 @@
     return b.length ? `<div class="ef ed-join"><span class="ef-btns">${b.join('')}</span></div>` : '';
   }
 
-  // 読み込んだとき・手順を選んだときは、紙のえらび方の絵（まだ作っていなければ）をあとまわしにして、先に画面を出す
-  let picksLater = true, picksWait = false;
+  // 時間のかかる絵（紙のえらび方・重なり方）は、formJobs にためて、画面を止めずに少しずつ作る。その間は、その欄に進み具合を % で出す
+  let formJobs = [], formTurn = null;
+  const waitHtml = (lab, text) => `<div class="ef">${lab}<div class="form-wait"><small>${text} <b class="form-pct">0%</b></small><div class="busy-bar"><i></i></div></div></div>`;
   function renderForm() {
+    const me = formTurn = {};
+    formJobs = [];
+    buildForm();
+    const jobs = formJobs, n = jobs.length;
+    if (!n) return;
+    let k = 0, g = null, part = 0;
+    const work = (ms) => {   // ms の間だけ進める。ぜんぶ終わったら true
+      const t = performance.now();
+      while (k < n) {
+        if (!g) g = jobs[k]();
+        const r = g.next();
+        if (r.done) { k++; g = null; part = 0; } else part = r.value || 0;
+        if (k < n && performance.now() - t > ms) return false;
+      }
+      return true;
+    };
+    // できあがったら作り直す。文字を入れている途中なら、続きから打てるようにする
+    const again = () => {
+      const on = document.activeElement, path = on && $('#ed-form').contains(on) && on.dataset.path, pos = path && [on.selectionStart, on.selectionEnd];
+      renderForm();
+      const el = path && [...document.querySelectorAll('#ed-form [data-path]')].find((x) => x.dataset.path === path && x.tagName === on.tagName);
+      if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(...pos); } catch (e) { /* 文字の欄ではない */ } }
+    };
+    if (work(100)) return again();
+    const run = () => {
+      if (formTurn !== me) return;   // 手順が変わったら、やめる
+      if (work(document.hidden ? 800 : 40)) return again();
+      const at = (k + part) / n;
+      for (const x of document.querySelectorAll('#ed-form .form-wait')) {
+        x.querySelector('.form-pct').textContent = Math.floor(at * 100) + '%';
+        x.querySelector('i').style.transform = `scaleX(${at})`;
+      }
+      setTimeout(run, 0);
+    };
+    setTimeout(run, 20);
+  }
+  function buildForm() {
     const box = $('#ed-form');
     pickDraws = [];
-    picksWait = false;
     if (sel < 0 || sel >= doc.model.steps.length) {
       box.innerHTML = TH('<p class="ed-empty">左の一覧から手順を選ぶと、ここで中身を編集できます。</p>');
       return;
@@ -1360,8 +1414,6 @@
       if (old) r.scrollLeft = r.children.length > old[1] ? r.scrollWidth : old[0];
     }
     drawPicks(box);
-    picksLater = false;
-    if (picksWait) requestAnimationFrame(() => setTimeout(() => { if (picksWait) renderForm(); }, 0));
   }
 
   function renderMeta() {
@@ -1375,13 +1427,23 @@
     $('#ed-paper').value = md.paper;
   }
 
-  function refresh() {
+  // 組み立て直して、画面を作り直す。時間がかかるときは、進み具合を出しながら進める。opts: { label, done, fail }
+  function refresh(opts) {
+    const o = opts || {};
     syncMarks();
-    compileDoc();
-    renderSteps();
-    renderForm();
-    renderCanvas();
-    saveDraft();
+    const [k] = firstMissing();
+    O.Busy.run(O.Busy.warm(toModel(k < 0 ? undefined : k)), {
+      label: o.label || '折った形を計算しています…', lock: $('#editor'), fail: o.fail,
+      wait: () => { formTurn = null; lack = null; },   // 前の形についての、とちゅうの計算はやめる
+      done: () => {
+        compileDoc();
+        renderSteps();
+        renderForm();
+        renderCanvas();
+        saveDraft();
+        if (o.done) o.done();
+      },
+    });
   }
 
   // ---- 操作 -------------------------------------------------------------------
@@ -1451,7 +1513,7 @@
     const i = +b.dataset.i;
     const path = b.dataset.path ? JSON.parse(b.dataset.path) : null;
     switch (act) {
-      case 'select': sel = i; picksLater = true; active = null; showAfter = false; $('#ed-after').checked = false; break;
+      case 'select': sel = i; active = null; showAfter = false; $('#ed-after').checked = false; break;
       case 'up': [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; sel = i - 1; break;
       case 'down': [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; sel = i + 1; break;
       case 'dup': steps.splice(i + 1, 0, JSON.parse(JSON.stringify(steps[i]))); sel = i + 1; break;
@@ -1564,17 +1626,22 @@
   // 折れている手順のうち、まだ目印のないものに、合わせる所の目印をつける
   function addMarks() {
     const steps = doc.model.steps, n = res.errStep >= 0 ? res.errStep : steps.length;
-    let k = 0;
-    for (let i = 0; i < n; i++) {
-      if (O.Engine.alignOf(steps[i]).spots.length) continue;
-      const s = O.Suggest.markStep(res.m.shown[i], clean(steps[i]));
-      if (!s) continue;
-      const to = steps[i].folds || [steps[i]], from = s.folds || [s];
-      to.forEach((f, j) => { if (from[j] && from[j].align) f.align = from[j].align; else delete f.align; });
-      k++;
-    }
-    refresh();
-    $('#ed-marks-msg').textContent = T(k ? `${k} 手順につけました` : 'つけられる手順はありませんでした');
+    const work = function* () {
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        yield i / n;
+        if (O.Engine.alignOf(steps[i]).spots.length) continue;
+        const s = O.Suggest.markStep(res.m.shown[i], clean(steps[i]));
+        if (!s) continue;
+        const to = steps[i].folds || [steps[i]], from = s.folds || [s];
+        to.forEach((f, j) => { if (from[j] && from[j].align) f.align = from[j].align; else delete f.align; });
+        k++;
+      }
+      return k;
+    };
+    O.Busy.run(work(), { label: '目印をさがしています…', lock: $('#editor'), done: (k) => refresh({
+      done: () => { $('#ed-marks-msg').textContent = T(k ? `${k} 手順につけました` : 'つけられる手順はありませんでした'); },
+    }) });
   }
 
   function saveForGitHub() {
@@ -1633,24 +1700,29 @@
     return Array.isArray(d.model.paper) ? Object.assign({}, d.model, { paper: 'custom', paperPts: d.model.paper }) : d.model;
   }
   // 読んだ下書きに入れかえる。表示できないデータなら、元の下書きにもどす
-  function useDraft(m) {
+  function useDraft(m, done, fail) {
     const keep = [doc, sel];
-    picksLater = true;
+    const back = (err) => {
+      [doc, sel] = keep;
+      renderMeta();
+      refresh();
+      fail(err);
+    };
     try {
       doc = { model: Object.assign(newDoc().model, m) };
       sel = doc.model.steps.length - 1; active = null;
       renderMeta();
-      refresh();
-    } catch (err) {
-      [doc, sel] = keep;
-      renderMeta();
-      refresh();
-      throw err;
-    }
+      refresh({ label: '下書きを読み込んでいます…', done, fail: back });
+    } catch (err) { back(err); }
   }
   function importJson(file) {
     const fr = new FileReader();
-    fr.onload = () => { try { useDraft(parseDraft(fr.result)); } catch (err) { alert(T('読み込めませんでした：' + err.message)); } };
+    const bad = (err) => alert(T('読み込めませんでした：' + err.message));
+    fr.onload = () => {
+      let m = null;
+      try { m = parseDraft(fr.result); } catch (err) { bad(err); return; }
+      useDraft(m, null, bad);
+    };
     fr.readAsText(file);
   }
   // クリップボードから。作りかけがあるときは、入れかえる前に確かめる
@@ -1661,9 +1733,10 @@
       m = parseDraft(text);
     } catch (err) { barMsg('読み込めませんでした：' + err.message, true); return; }
     if (doc.model.steps.length && !confirm(T(`今の下書き（${doc.model.steps.length} 手順）を消して、貼り付けた下書き（${m.steps.length} 手順）に入れかえますか？`))) return;
-    try { useDraft(m); } catch (err) { barMsg('読み込めませんでした：' + err.message, true); return; }
-    $('#ed-paste-box').hidden = true;
-    barMsg('クリップボードの下書きを読み込みました。');
+    useDraft(m, () => {
+      $('#ed-paste-box').hidden = true;
+      barMsg('クリップボードの下書きを読み込みました。');
+    }, (err) => barMsg('読み込めませんでした：' + err.message, true));
   }
   async function pasteJson() {
     let text = null;
@@ -1681,12 +1754,15 @@
     const msg = $('#ed-preview-msg');
     if (res.errStep >= 0) { msg.textContent = T(`手順 ${res.errStep + 1} がまだ折れません。直してからプレビューしてください。`); return; }
     if (!doc.model.steps.length) { msg.textContent = T('手順を1つ以上作ってください。'); return; }
-    try {
-      O.Viewer.show(toModel());
-      msg.textContent = '';
-      $('#viewer').hidden = false;
-      $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (err) { msg.textContent = T('プレビューできませんでした：' + err.message); }
+    O.Viewer.open(toModel(), {
+      lock: $('#editor'),
+      done: () => {
+        msg.textContent = '';
+        $('#viewer').hidden = false;
+        $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      fail: (err) => { msg.textContent = T('プレビューできませんでした：' + err.message); },
+    });
   }
 
   // 投稿するデータ（管理ページ・取り込みツールもこの形を読む）

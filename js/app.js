@@ -34,6 +34,71 @@
   // URL に ?debug を付けると、花弁折りの交差判定（赤く表示・コンソールに記録）と段階ごとの停止ボタンが出る
   const DEBUG = /[?&]debug\b/.test(location.search);
 
+  // ---- 時間のかかる処理 -----------------------------------------------------
+  // gen（進み具合 0〜1 を返すジェネレーター）を少しずつ進めて、その間、進み具合を % で出す。すぐ終わるなら、何も出さずにその場で終える
+  //   opts: { label: 何をしているか, host: 表示を重ねる所（なければ画面ぜんぶ）, lock: 終わるまで操作できなくする所, done(結果), fail(エラー), wait(): 待つことになったとき }
+  const QUICK = 120, SLICE = 40;   // その場で続ける長さ・画面を止めずに一度に進める長さ（ミリ秒）
+  let busyNow = null;
+  function runBusy(gen, opts) {
+    if (busyNow) busyNow();   // 前の処理が残っていれば、やめる
+    const t0 = performance.now();
+    let at = 0, value, box = null, was = null, stopped = false;
+    const step = (go) => {
+      do { const r = gen.next(); if (r.done) { value = r.value; return true; } at = Math.max(at, r.value || 0); } while (go(performance.now()));
+      return false;
+    };
+    const close = () => {
+      stopped = true;
+      busyNow = null;
+      if (box) box.remove();
+      if (opts.lock) opts.lock.inert = false;
+      if (was && was.isConnected) was.focus({ preventScroll: true });
+    };
+    const finish = () => {
+      try { if (opts.done) opts.done(value); } catch (e) { if (!opts.fail) throw e; opts.fail(e); }
+    };
+    // あと少しで終わりそうなら、一瞬だけ表示が出るのをさけて、そのまま続ける
+    if (step((t) => t - t0 < (at > 0.6 ? 2 : 1) * QUICK)) return finish();
+    busyNow = close;
+    if (opts.wait) opts.wait();
+    was = document.activeElement;
+    if (opts.lock) opts.lock.inert = true;
+    box = document.createElement('div');
+    box.className = 'busy' + (opts.host ? '' : ' busy-page');
+    box.innerHTML = '<div class="busy-box"><p class="busy-label"></p><p class="busy-pct"></p><div class="busy-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>';
+    box.querySelector('.busy-label').textContent = T(opts.label);
+    box.querySelector('.busy-bar').setAttribute('aria-label', T(opts.label));
+    const draw = () => {
+      const p = Math.floor(at * 100);
+      box.querySelector('.busy-pct').textContent = p + '%';
+      box.querySelector('.busy-bar').setAttribute('aria-valuenow', p);
+      box.querySelector('i').style.transform = `scaleX(${at})`;
+    };
+    draw();
+    (opts.host || document.body).appendChild(box);
+    const run = () => {
+      if (stopped) return;
+      const t = performance.now();
+      // ほかのタブを見ている間は、呼ばれる回数がへるので、一度に長く進める
+      let end = false;
+      try { end = step((n) => n - t < (document.hidden ? 800 : SLICE)); } catch (e) { close(); if (!opts.fail) throw e; opts.fail(e); return; }
+      if (!end) { draw(); setTimeout(run, 0); return; }
+      at = 1;
+      draw();
+      setTimeout(() => { if (stopped) return; close(); finish(); }, 30);   // 100% を見せてから、画面を作る
+    };
+    setTimeout(run, 20);
+  }
+  // 作品を1手ずつ組み立てておく（エンジンが結果を覚えているので、このあとの compileModel はすぐ終わる）。折れない手順があれば、その前でやめる
+  function* warm(model) {
+    const n = model.steps.length, w = (k) => k * (k + 9);   // 手順が進むほど紙が細かくなり、時間がかかる
+    for (let k = 1; k <= n; k++) {
+      try { O.Engine.compileModel(Object.assign({}, model, { steps: model.steps.slice(0, k) })); } catch (e) { return; }
+      yield w(k) / w(n);
+    }
+  }
+  O.Busy = { run: runBusy, warm };
+
   // 作品データを組み立てる（折った後の状態・アニメーション用データ・立体表示）
   function compile(model) {
     const m = O.Engine.compileModel(model);
@@ -593,7 +658,10 @@
     if (fixed) {
       // 先に画面を出してから組み立てる
       $('#step-text').textContent = T('折り方を準備しています…');
-      requestAnimationFrame(() => setTimeout(() => openModel(fixed), 0));
+      const src = (O.models || []).find((m) => m.id === fixed);
+      requestAnimationFrame(() => setTimeout(() => runBusy(src ? warm(src) : [][Symbol.iterator](), {
+        label: '折り方を準備しています…', host: document.querySelector('.stage-wrap'), lock: $('#viewer'), done: () => openModel(fixed),
+      }), 0));
     }
   }
 
@@ -745,6 +813,10 @@
       setupViewer();
       openCompiled(m);
       return m;
+    },
+    // 進み具合を出しながら組み立てて、表示する。opts: { lock, done, fail }
+    open(model, opts) {
+      runBusy(warm(model), { label: '折り方を準備しています…', lock: opts.lock, fail: opts.fail, done: () => { O.Viewer.show(model); if (opts.done) opts.done(); } });
     },
   };
   // 広告の読み込みが遅くても待たずに動かせるよう、広告のあるページではビューアのすぐあとで呼ぶ

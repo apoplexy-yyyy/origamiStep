@@ -81,12 +81,11 @@
       <h2>${esc(m.name)}について</h2>${pg.intro.map((p) => `<p>${esc(p)}</p>`).join('')}
       <h2>折り方のポイント</h2><ol class="points">${pg.points.map(([h, t]) => `<li><strong>${esc(h)}</strong><p>${esc(t)}</p></li>`).join('')}</ol>
       <h2>うまくいかないときは</h2><dl class="faq">${pg.faq.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('')}</dl>`;
-    try {
-      O.Viewer.show(Object.assign({ id: 'sub-' + it.id, color: '#e05a47', level: pg.level, finishText: pg.finishText }, m));
-      $('#adm-fold-msg').textContent = '';
-    } catch (e) {
-      $('#adm-fold-msg').textContent = 'この作品は折れませんでした：' + e.message;
-    }
+    O.Viewer.open(Object.assign({ id: 'sub-' + it.id, color: '#e05a47', level: pg.level, finishText: pg.finishText }, m), {
+      lock: document.querySelector('main'),
+      done: () => { $('#adm-fold-msg').textContent = ''; },
+      fail: (e) => { $('#adm-fold-msg').textContent = 'この作品は折れませんでした：' + e.message; },
+    });
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

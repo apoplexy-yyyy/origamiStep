@@ -4441,6 +4441,11 @@
   // 2か所以上を変えたいときは、選んだものを step.front に入れて、もう一度呼ぶ。
   // 返り値：[{ front, post, cost }]（はじめが今の見え方。あとは元の決め方に近い順）
   function layerChoices(facets, step, most) {
+    const g = layerSearch(facets, step, most);
+    for (;;) { const r = g.next(); if (r.done) return r.value; }
+  }
+  // 同じことを少しずつ行う（ジェネレーター）。1つ調べるごとに、進み具合 0〜1 を返す
+  function* layerSearch(facets, step, most) {
     const s = Object.assign({}, step), had = step.front || []; delete s.front;
     const c = compileRaw(facets, s), post = c.post, P = c.pieces;
     if (!O.Layers || !post || !P || P.length !== post.length) return [];
@@ -4464,11 +4469,14 @@
       return { front, z: r.z, cost: r.cost, top };
     };
     const t0 = Date.now(), one = [], slow = () => Date.now() - t0 > 1500;   // 面が多いときも、待たせすぎない
-    pts.forEach(({ p, h }) => h.forEach((i) => {
-      if (slow() || i === out[0].top[pts.findIndex((q) => q.p === p)]) return;
+    const all = pts.reduce((n, { h }) => n + h.length, 0);
+    let done = 0;
+    for (const [k, { p, h }] of pts.entries()) for (const i of h) {
+      yield Math.min(1, Math.max(done++ / all, (Date.now() - t0) / 1500));
+      if (slow() || i === out[0].top[k]) continue;
       const x = tryIt(had.concat({ at: r6(p), paper: r6(affInv(post[i].m || ID, p)) }));
       if (x) one.push(x);
-    }));
+    }
     one.sort((x, y) => x.cost - y.cost);
     return out.concat(one).slice(0, most || 12)
       .map((x) => ({ front: x.front, cost: x.cost, post: post.map((f, i) => Object.assign({}, f, { z: x.z[i] })) }));
@@ -4530,7 +4538,7 @@
     let same = true;
     chain = now;
     const steps = model.steps.map((step, i) => {
-      const id = JSON.stringify(step);
+      const id = JSON.stringify(Object.assign({}, step, { text: undefined }));   // 説明文を直しただけなら、組み立て直さない
       same = same && !!old[i] && old[i].id === id;
       if (same) {
         now.steps.push(old[i]);
@@ -4565,6 +4573,7 @@
       }
     });
     shown.push(states[states.length - 1]);
+    if (same) now.steps.push(...old.slice(model.steps.length));   // 途中の手順までを組み立てたときも、その先の結果は残しておく
     return Object.assign({}, model, { states, shown, compiled: steps });
   }
 
@@ -4918,6 +4927,6 @@
     return (cstep.area = out);
   }
 
-  O.Engine = { foldArea, spanOk, autoText, alignOf, layerOrders, layerChoices, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
+  O.Engine = { foldArea, spanOk, autoText, alignOf, layerOrders, layerChoices, layerSearch, pickGroups, joints, realEdges, realSegs, compileModel, compileStep, frame, still, paperPts, applyOps, petalPose, petalTransforms, petalTimeOf, petalFrame, collapsePose, tipPose, pullSpots, swingSpots, earSpots, squashPullSpots, pockets, pullPose, swingPose, earPose, squashPose, reversePoseA, reverseParams, frameFromPose, ID };
   O.models = O.models || [];
 })(window.Origami = window.Origami || {});
