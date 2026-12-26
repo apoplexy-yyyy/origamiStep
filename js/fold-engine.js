@@ -1474,7 +1474,7 @@
     const seen = cstep.swings ? pose.map((it) => Object.assign({}, it, {
       p3: it.p3.map((p) => project([p[0], p[1]], p[2], view).concat([p[2] * view.f / (view.f - p[2])])),
     })) : pose;
-    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed, loose: cstep.wrap && cstep.wrap.root.soft ? pose.tie : null, rest: pose.rest });
+    const res = O.Rigid.analyze(seen, cstep.adjSet, { check: !!(opts && opts.check), tol, fixed, loose: cstep.wrap && cstep.wrap.root.soft ? pose.tie : null, rest: pose.rest, sure: pose.sure });
     const hits = new Set();
     for (const is of res.issues) if (is.type !== 'zfight') { hits.add(is.a); if (is.b != null) hits.add(is.b); }
     const zOf = new Array(pose.length);
@@ -1748,7 +1748,7 @@
       T.R = mapOf(root.b, root.r, at2(root.b), [root.r[0] * Math.cos(a), root.r[1] * Math.cos(a), Math.sin(a)], root.o, at2(root.o));
       let near = T.R;
       const loose = root.soft && ((p) => {
-        const d = G.sub(p, root.o), u = G.dot(d, root.b), v = G.dot(d, root.r), w = a * Math.max(0, Math.min(1, (root.soft[1] - u) / (root.soft[1] - root.soft[0])));
+        const d = G.sub(p, root.o), u = G.dot(d, root.b), v = G.dot(d, root.r), w = a * root.near(p);
         const q = G.add(root.o, G.add(G.mul(root.b, u), G.mul(root.r, v * Math.cos(w))));
         return [q[0], q[1], v * Math.sin(w)];
       });
@@ -1760,22 +1760,27 @@
       for (const x of k.outs) end = T[x.name] = bend(x, end, 1 - 2 * over);   // 先が裏返ると、その先の曲がりも逆向きになる
       const pose = P.map((pc, i) => {
         const M = T[k.zone[i]], back = k.half[i] < 0, S = [1, 1, -1];
-        return { id: i, pc, bent: !!loose && k.zone[i] === 'R', with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
+        return { id: i, pc, bent: !!loose && k.zone[i] === 'R' && !(root.only && pc.pts.some((p) => root.near(p) > 0 && Math.abs(G.dot(G.sub(p, root.o), root.r)) > 1e-9)), with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
           p3: pc.pts.map((p) => { const q = loose && k.zone[i] === 'R' ? loose(p) : M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
       });
       // たわんだ紙どうしの前後は、始めの重なりのまま。先は、中割り折りなら手前と奥の間を、かぶせ折りなら両外を通る
       if (loose) {
-        const soft = (i) => k.zone[i] === 'R', face = (it) => it.side || (it.side = G.area(it.p3) * G.area(it.pc.pts) > 0 ? 1 : -1);   // 見る人から見て、始めと同じ向きか
+        const soft = (i) => k.zone[i] === 'R', face = (it) => it.side || (it.side = (it.bent || !root.only ? G.area(it.p3) * G.area(it.pc.pts) : it.R[2][2]) > 0 ? 1 : -1);   // 見る人から見て、始めと同じ向きか
         // 動かない紙（胴など）どうしの重なりは、コマが変わっても同じなので、1度だけ調べる
-        const far = k.calm || (k.calm = P.map((pc, i) => soft(i) && pc.pts.every((p) => (root.soft[1] - G.dot(G.sub(p, root.o), root.b)) / (root.soft[1] - root.soft[0]) <= 0 || Math.abs(G.dot(G.sub(p, root.o), root.r)) < 1e-9))), met = k.met || (k.met = new Map());
+        const far = k.calm || (k.calm = P.map((pc, i) => soft(i) && pc.pts.every((p) => root.near(p) <= 0 || Math.abs(G.dot(G.sub(p, root.o), root.r)) < 1e-9))), met = k.met || (k.met = new Map());
         pose.rest = (X, Y) => {
-          if (!far[X.id] || !far[Y.id]) return null;
+          // 折り線の上だけを開く形では、付け根の紙がねじれた形になるので、もとの形で重なっていた同じ半分の組は、いつも重なっているとみなす
+          if (!(far[X.id] && far[Y.id]) && !(root.only && soft(X.id) && soft(Y.id) && k.half[X.id] === k.half[Y.id])) return null;
           const id = X.id * P.length + Y.id;
           if (!met.has(id)) met.set(id, overlaps(X.pc.pts, Y.pc.pts));
           return met.get(id);
         };
+        pose.sure = root.only;
         pose.tie = (X, Y) => {
           const p = soft(X.id), q = soft(Y.id);
+          // 折り線の上だけを開く形では、開かない紙との前後は、始めの重なりのまま
+          if (root.only && p && q && k.half[X.id] !== k.half[Y.id]) return k.half[X.id];
+          if (root.only && p && q && (far[X.id] || far[Y.id])) return Math.sign(X.pc.zStart - Y.pc.zStart);
           if (p && q) {
             if (face(X) === face(Y)) return face(X) * Math.sign(X.pc.zStart - Y.pc.zStart);
             // 開いた側から見ているときは内側の紙ほど手前、背の側から見ているときは外側の紙ほど手前
@@ -1786,6 +1791,7 @@
           }
           const tipOf = (i) => k.zone[i] === 'T' || k.zone[i][0] === 'X', u = tipOf(X.id), v = tipOf(Y.id);
           if (u === v) return 0;
+          if (root.only && k.half[X.id] !== k.half[Y.id]) return k.half[X.id];   // 手前の半分と奥の半分
           return v ? face(X) * (k.inside ? k.half[X.id] : -k.half[Y.id]) : -face(Y) * (k.inside ? k.half[Y.id] : -k.half[X.id]);
         };
       }
@@ -1960,12 +1966,23 @@
       // 背から離れた頂点のうち、折る所の近くのものだけを開く。近い組と遠い組の境は、背にそっていちばん間のあいた所
       if (necks.length < soft || !other.length) return '近くだけを開く形ではありません';
       const far2 = [...new Set(ids.filter((i) => zone[i] === 'R').flatMap((i) => P[i].pts).map((p) => G.sub(p, root.o)).filter((d) => Math.abs(G.dot(d, root.r)) > 1e-4).map((d) => +G.dot(d, root.b).toFixed(6)))].sort((x, y) => x - y);
-      const at = far2.slice(1).map((v, i) => [far2[i], v].sort((x, y) => Math.abs(x) - Math.abs(y))).filter(([x]) => Math.abs(x) < 0.1).sort((x, y) => Math.abs(y[1] - y[0]) - Math.abs(x[1] - x[0]))[0];
-      if (!at || Math.abs(at[1] - at[0]) < 0.05) return '近くだけを開ける長さがありません';
-      root.soft = at;
+      // 折り線がななめで、組の間に背の折れる点（0）がはさまるときは、先の側を開き、胴の側を閉じておく
+      const at = far2.slice(1).map((v, i) => [far2[i], v].sort((x, y) => (x * y < 0 ? x - y : Math.abs(x) - Math.abs(y)))).filter(([x]) => Math.abs(x) < 0.1).sort((x, y) => Math.abs(y[1] - y[0]) - Math.abs(x[1] - x[0]))[0];
+      // 開き方を少しずつ小さくする長さがないとき（すぐそばに、前に折った角があるなど）は、付け根で、折り線の上だけを開く
+      const tight = !at || Math.abs(at[1] - at[0]) < 0.05;
+      if (tight && soft) return '近くだけを開ける長さがありません';
+      root.soft = tight ? [0, 1] : at;
+      // 開き方（0〜1）。折り線がななめで、背の折れる点より先の側までもどるときは、折り線の上の点だけを開く（首がすぐ胴につながる形で、しっぽなどを開かないように）
+      const reachL = Math.max(...tips.flatMap((i) => P[i].pts).filter((p) => Math.abs(G.cross(l, G.sub(p, o))) < 1e-5).map((p) => G.dot(G.sub(p, o), l)));
+      root.only = tight || (at[0] < 0 && at[1] > 0);
+      root.near = root.only
+        ? (p) => { const d = G.sub(p, o), v = G.dot(d, l); return Math.abs(G.cross(l, d)) < 1e-5 && v > -1e-6 && v < reachL + 1e-6 ? 1 : 0; }
+        : (p) => Math.max(0, Math.min(1, (at[1] - G.dot(G.sub(p, root.o), root.b)) / (at[1] - at[0])));
       // 手前の半分と奥の半分の境の高さ（開く所の紙で見る）
-      const near2 = (h) => ids.filter((i) => zone[i] === 'R' && half[i] === h && P[i].pts.some((p) => Math.abs(G.dot(G.sub(p, root.o), root.b) - at[0]) < 1e-3 && Math.abs(G.dot(G.sub(p, root.o), root.r)) > 1e-4)).map((i) => P[i].zStart);
-      root.mid = (Math.min(...near2(1)) + Math.max(...near2(-1))) / 2;
+      const base = at ? at[0] : 0;
+      const near2 = (h) => ids.filter((i) => zone[i] === 'R' && half[i] === h && P[i].pts.some((p) => Math.abs(G.dot(G.sub(p, root.o), root.b) - base) < 1e-3 && Math.abs(G.dot(G.sub(p, root.o), root.r)) > 1e-4)).map((i) => P[i].zStart);
+      const hi = near2(1), lo = near2(-1), all = (h) => ids.filter((i) => zone[i] === 'R' && half[i] === h).map((i) => P[i].zStart);
+      root.mid = (Math.min(...(hi.length ? hi : all(1))) + Math.max(...(lo.length ? lo : all(-1)))) / 2;
     }
     return { js, half, zone, o, s, l, r: perp(s, tips, o), necks, outs, root, inside };
   }
@@ -3380,6 +3397,139 @@
     const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
     return fits(0, P) && fits(1, c.post);
   }
+  // 両側へかぶせてある首を、胴を本のように開いて、付け根の三角といっしょに2枚の間へ通し、細くしながら持ち上げて閉じる（open.slim）。
+  // 形（post）は、閉じたまま折ったときと同じ。座標は手順の前の形のもの
+  //   mid: 紙の中心線（紙の座標）  at: 胴の背の、開いても動かない点  top: 首をかぶせた線が背と交わる点  arm: その線の、背と反対の端（手の先）
+  //   cross: 折り線が集まる点  tip: 首の先  cuts: cross から首のふちへの2本の線の先（首に近いほうから）
+  //   tail: しっぽ { at: かぶせた線が背と交わる点, tip: しっぽの先 }  angle: 開く角度（度）
+  // 手前と奥は、背をふくむ面について対称に動く。cross のまわりの面は、どれも板のままで、のびない：
+  //   背の点 top が at のまわりに回るのにつれて、cross・首の先の順に、辺の長さから位置が決まる
+  function slimMotion(c, o) {
+    const R3 = O.Rigid, V3 = R3.V, P = c.pieces, C = o.at, len = (p, q) => G.len(G.sub(p, q));
+    const side = P.map((pc) => Math.sign(G.side(affInv(pc.m || ID, G.centroid(pc.pts)), o.mid[0], o.mid[1])));
+    const lead = P.reduce((b, pc, i) => (pc.zStart > P[b].zStart ? i : b), 0), front = side.map((v) => v === side[lead]);
+    const js = joints(P), on = (q, a, b) => q.seg.every((p) => Math.abs(G.side(p, a, b)) < 1e-6), has = (i, p) => P[i].pts.some((v) => len(v, p) < 1e-5);
+    // 首（かぶせてある紙）は、動く紙のうち、かぶせた線をこえずに首の先とつながるもの
+    const ids = P.map((_, i) => i), flap = spread(js.filter((q) => P[q.i].moved && P[q.j].moved && !on(q, o.top, o.arm)), ids.filter((i) => P[i].moved && has(i, o.tip)), () => true);
+    const tail = spread(js.filter((q) => !P[q.i].moved && !P[q.j].moved && !on(q, o.tail.at, o.arm)), ids.filter((i) => !P[i].moved && has(i, o.tail.tip)), () => true);
+    const Q = o.cross, beside = (p, a, r) => G.side(p, Q, a) * G.side(r, Q, a) > 0;
+    const [N1, N2] = o.cuts;
+    const zone = P.map((pc, i) => {
+      if (!pc.moved) return tail.has(i) ? 'L' : 'S';
+      const m = G.centroid(pc.pts);
+      if (!flap.has(i)) return beside(m, C, o.arm) ? 'B' : 'A';
+      return !beside(m, o.tip, N1) ? 'F' : beside(m, N1, o.tip) ? 'N' : beside(m, N2, N1) ? 'M' : 'H';
+    });
+    // at から手の先への向き a と、それに直角で top のある向き b
+    const a = G.norm(G.sub(o.arm, C)), b0 = [-a[1], a[0]], b = G.dot(G.sub(o.top, C), b0) > 0 ? b0 : G.mul(b0, -1);
+    const v3 = (u, v, h) => [a[0] * u + b[0] * v, a[1] * u + b[1] * v, h], at3 = (p) => [p[0], p[1], 0], C3 = at3(C);
+    const lCA = len(C, o.top), lCQ = len(C, Q), lCP = len(C, o.arm), lAT = len(o.top, o.tip), lQT = len(Q, o.tip);
+    const angQ = (p, q) => { const u = G.norm(G.sub(p, Q)), v = G.norm(G.sub(q, Q)); return Math.acos(Math.max(-1, Math.min(1, G.dot(u, v)))); };
+    const g1 = angQ(o.tip, N1), g2 = angQ(N1, N2), g3 = angQ(N2, o.arm);
+    const cA = G.dot(G.norm(G.sub(o.top, C)), G.norm(G.sub(Q, C))), cP = G.dot(a, G.norm(G.sub(Q, C)));
+    const hand0 = Math.sign(G.cross(G.sub(Q, o.top), G.sub(o.tip, o.top)));
+    // 3点のうつり先から、同じ面の点をうつす
+    const plane = (f, g) => {
+      const e1 = G.sub(f[1], f[0]), e2 = G.sub(f[2], f[0]), det = G.cross(e1, e2), E1 = V3.sub(g[1], g[0]), E2 = V3.sub(g[2], g[0]);
+      return {
+        R: R3.frameRot([e1[0], e1[1], 0], [e2[0], e2[1], 0], E1, E2),
+        pt: (p) => { const d = G.sub(p, f[0]), x = G.cross(d, e2) / det, z = G.cross(e1, d) / det; return V3.add(g[0], V3.add(V3.mul(E1, x), V3.mul(E2, z))); },
+      };
+    };
+    // 首のふちの側の3枚は、2本の線で同じ角度 w ずつ、逆向きに折れる。はしからはしまでの角度が合う w を探す
+    const chain = (w, k) => {
+      const X = [1, 0, 0], Z = [0, 0, 1], M1 = R3.matVec(R3.axisRot(Z, g1), X);
+      const R1 = R3.axisRot(M1, k * w), n1 = R3.matVec(R1, Z), M2 = R3.matVec(R3.axisRot(n1, g2), M1);
+      const n2 = R3.matVec(R3.axisRot(M2, -k * w), n1);
+      return [X, M1, M2, R3.matVec(R3.axisRot(n2, g3), M2)];
+    };
+    const part = (t, x0, x1) => ease(Math.max(0, Math.min(1, (t - x0) / (x1 - x0))));
+    const lift = o.lift || 1;
+    const solve = (h, psi) => {
+      const pa = v3(Math.cos(h), 0, Math.sin(h)), aa = v3(Math.cos(psi), Math.sin(psi), 0), u = V3.dot(pa, aa);
+      // cross：背・手の先との角度を保つ向き。はじめは上、終わりは2枚の間
+      const D = 1 - u * u, x = D < 1e-12 ? 0.5 : (cA - cP * u) / D, y = D < 1e-12 ? 0.5 : (cP - cA * u) / D, n = V3.cross(aa, pa);
+      const w0 = V3.add(V3.mul(aa, x), V3.mul(pa, y)), r2 = Math.max(0, 1 - V3.dot(w0, w0)), nl = Math.hypot(...n);
+      const up = v3(0, 1, 0), s = nl < 1e-9 ? [0, 0, 0] : V3.mul(n, (V3.dot(n, up) > 0 ? -1 : 1) * Math.sqrt(r2) / nl);
+      const q = nl < 1e-9 ? v3(cP, -Math.sqrt(1 - cP * cP), 0) : V3.add(w0, s);
+      const P3 = V3.add(C3, V3.mul(pa, lCP)), A3 = V3.add(C3, V3.mul(aa, lCA)), Q3 = V3.add(C3, V3.mul(q, lCQ));
+      // 首の先：背の面の中で、top・cross からの長さを保つ
+      const d = [Q3[0] - A3[0], Q3[1] - A3[1]], L = G.len(d), rq = lQT * lQT - Q3[2] * Q3[2], e = (lAT * lAT - rq + L * L) / (2 * L), z = Math.sqrt(Math.max(0, lAT * lAT - e * e));
+      const n2 = [-d[1] / L, d[0] / L], T3 = [1, -1].map((k) => [A3[0] + d[0] * e / L + n2[0] * k * z, A3[1] + d[1] * e / L + n2[1] * k * z, 0]).find((p) => Math.sign(G.cross(d, G.sub(p, A3))) === hand0) || [A3[0], A3[1], 0];
+      const td = V3.norm(V3.sub(T3, Q3)), pd = V3.norm(V3.sub(P3, Q3)), want = V3.dot(td, pd);
+      let lo = 0, hi = Math.PI;
+      for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (V3.dot(chain(m, 1)[0], chain(m, 1)[3]) < want) lo = m; else hi = m; }
+      const k = lift, ch = chain((lo + hi) / 2, k);
+      const flat = Math.hypot(...V3.cross(td, pd)) < 1e-9, R = flat ? R3.IDENT : R3.frameRot(ch[0], ch[3], td, pd);
+      const N3 = V3.add(Q3, V3.mul(R3.matVec(R, ch[1]), len(Q, N1))), M3 = V3.add(Q3, V3.mul(R3.matVec(R, ch[2]), len(Q, N2)));
+      return { P3, A3, Q3, T3, N3, M3 };
+    };
+    // しっぽ：背の面の中で、かぶせた線との角度を保つ
+    const B = o.tail.at, F0 = G.norm(G.sub(o.arm, B)), T0 = G.norm(G.sub(o.tail.tip, B)), tau = G.dot(F0, T0);
+    const tailTip = (P3) => {
+      const m = V3.norm(V3.sub(P3, at3(B))), ml = Math.hypot(m[0], m[1]), psi = Math.atan2(m[1], m[0]), w = Math.acos(Math.max(-1, Math.min(1, tau / ml))), k = Math.sign(G.cross(F0, T0));
+      return [B[0] + Math.cos(psi + k * w) * len(B, o.tail.tip), B[1] + Math.sin(psi + k * w) * len(B, o.tail.tip), 0];
+    };
+    c.opens = true; c.endRanked = true;
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    c.poseAt = (t) => {
+      const h = (o.angle || 120) * Math.PI / 360 * (part(t, 0, 0.36) - part(t, 0.72, 1)), psi = Math.PI / 2 * (1 - part(t, 0.2, 0.74));
+      const { P3, A3, Q3, T3, N3, M3 } = solve(h, psi), B3 = at3(B);
+      const M = {
+        S: plane([C, o.arm, B], [C3, P3, B3]), L: plane([B, o.arm, o.tail.tip], [B3, P3, tailTip(P3)]),
+        A: plane([C, o.top, Q], [C3, A3, Q3]), B: plane([C, Q, o.arm], [C3, Q3, P3]), F: plane([Q, o.top, o.tip], [Q3, A3, T3]),
+        N: plane([Q, o.tip, N1], [Q3, T3, N3]), M: plane([Q, N1, N2], [Q3, N3, M3]), H: plane([Q, N2, o.arm], [Q3, M3, P3]),
+      };
+      const flip = [1, 1, -1];
+      const pose = P.map((pc, i) => {
+        const m = M[zone[i]], f = front[i];
+        return { id: i, pc, with: zone[i] + (f ? 'f' : 'b'), R: f ? m.R : m.R.map((row, x) => row.map((v, g) => v * flip[x] * flip[g])),
+          p3: pc.pts.map((p) => { const v = m.pt(p); return f ? v : [v[0], v[1], -v[2]]; }) };
+      });
+      // しっぽの付け根は、足と胴の間にはさまったまま、わずかにたわむ。足・胴との前後は、始めから終わりまで変わらない
+      pose.tie = (X, Y) => (zone[X.id] + zone[Y.id] === 'SL' || zone[X.id] + zone[Y.id] === 'LS') && front[X.id] === front[Y.id] ? Math.sign(X.pc.zStart - Y.pc.zStart) : 0;
+      return pose;
+    };
+    const ax = [a[0], a[1], 0], tilt = Math.sign(R3.matVec(R3.axisRot(ax, 0.1), [b[0], b[1], 0])[2]) || 1;
+    c.camAt = (t) => ({ R: R3.axisRot(ax, -tilt * (o.tilt == null ? 30 : o.tilt) * Math.PI / 180 * Math.sin(Math.PI * t)), c: C3 });
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
+    return fits(0, P) && fits(1, c.post);
+  }
+  // 2つ折りの胴を下側から少し開き、しっぽを平らなまま下げながら、付け根を2枚の間へ押しこんで閉じる（open.sink）。形（post）は、閉じたまま折ったときと同じ。
+  //   mid: 紙の中心線（紙の座標）  at: 段の2本の線が集まる、上のふちの点  axis: 胴の上のふちの、反対の端  fold: 胴の側の線の先  back: しっぽの側の線の先（手前と奥がつながっている点）
+  // 手前と奥の胴は、上のふちを軸に対称に開く。しっぽと back は、まん中の面の中で at のまわりに回るだけ。どの紙も板のままで、のびない
+  function sinkMotion(c, o) {
+    const R3 = O.Rigid, P = c.pieces, C = o.at, at3 = (p) => [p[0], p[1], 0], C3 = at3(C);
+    const side = P.map((pc) => Math.sign(G.side(affInv(pc.m || ID, G.centroid(pc.pts)), o.mid[0], o.mid[1])));
+    const lead = P.reduce((b, pc, i) => (pc.zStart > P[b].zStart ? i : b), 0), front = side.map((v) => v === side[lead]);
+    const a = G.norm(G.sub(o.axis, C)), y0 = [-a[1], a[0]], y = G.dot(G.sub(o.fold, C), y0) > 0 ? y0 : G.mul(y0, -1);
+    const ang = (p) => Math.atan2(G.dot(G.sub(p, C), y), G.dot(G.sub(p, C), a)), v3 = (u, v, h) => [a[0] * u + y[0] * v, a[1] * u + y[1] * v, h];
+    const js = joints(P), top = (q) => q.seg.every((p) => Math.abs(G.side(p, C, o.axis)) < 1e-6);
+    // 胴：開く紙。動く紙ととなり合う、動かない紙から、上のふちをこえずにつながるもの
+    const seed = js.filter((q) => P[q.i].moved !== P[q.j].moved).map((q) => (P[q.i].moved ? q.j : q.i));
+    const body = spread(js.filter((q) => !P[q.i].moved && !P[q.j].moved && !top(q)), seed, () => true);
+    // 胴の外側に重なっている紙（足など）は、胴といっしょに開く
+    const zs = [...body].map((i) => P[i].zStart), outer = (i) => P[i].zStart > Math.max(...zs) || P[i].zStart < Math.min(...zs);
+    P.forEach((pc, i) => { if (!pc.moved && !body.has(i) && outer(i) && G.dot(G.sub(G.centroid(pc.pts), C), y) > 0) body.add(i); });
+    const zone = P.map((pc, i) => (pc.moved ? (reflectCount(pc.ops) % 2 ? 'K' : 'T') : body.has(i) ? 'S' : 'N'));
+    const f0 = ang(o.fold), b0 = ang(o.back), w = Math.abs(b0 - f0), F2 = v3(Math.cos(f0), Math.sin(f0), 0), B2 = v3(Math.cos(b0), Math.sin(b0), 0);
+    const spin = Math.sign(R3.matVec(R3.axisRot(at3(a), 0.1), at3(y))[2]) || 1, turn = Math.sign(G.cross(a, y));
+    c.opens = true; c.endRanked = true;
+    c.adjSet = new Set(js.map((q) => q.i + '|' + q.j));
+    c.poseAt = (t) => {
+      const b = b0 + 2 * (f0 - b0) * ease(t), ch = (Math.cos(w) - Math.cos(b) * Math.cos(f0)) / (Math.sin(b) * Math.sin(f0)), h = Math.acos(Math.max(-1, Math.min(1, ch)));
+      const S = R3.axisRot(at3(a), spin * h), F3 = R3.matVec(S, F2), B3 = v3(Math.cos(b), Math.sin(b), 0);
+      const M = { S, K: R3.frameRot(F2, B2, F3, B3), T: R3.axisRot([0, 0, 1], turn * (b - b0)), N: R3.IDENT }, flip = [1, 1, -1];
+      return P.map((pc, i) => {
+        const m = M[zone[i]], f = front[i];
+        return { id: i, pc, with: zone[i] + (f ? 'f' : 'b'), R: f ? m : m.map((row, u) => row.map((v, g) => v * flip[u] * flip[g])),
+          p3: pc.pts.map((p) => { const q = R3.applyT({ R: m, c: C3 }, at3(p)); return f ? q : [q[0], q[1], -q[2]]; }) };
+      });
+    };
+    c.camAt = (t) => ({ R: R3.axisRot(at3(a), -spin * (o.tilt == null ? 20 : o.tilt) * Math.PI / 180 * Math.sin(Math.PI * t)), c: C3 });
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
+    return fits(0, P) && fits(1, c.post);
+  }
   function swingPose(cstep, w) {
     swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
@@ -3940,7 +4090,7 @@
       // 開く動きが、この形に合わないとき（線を書きかえたあとなど）は、ふつうの動きのままにする
       const keep = Object.assign({}, c);
       let ok = false;
-      try { ok = (step.open.nose ? noseMotion : step.open.neck ? neckMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
+      try { ok = (step.open.nose ? noseMotion : step.open.neck ? neckMotion : step.open.slim ? slimMotion : step.open.sink ? sinkMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
       if (!ok) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, keep); }
     }
     if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });

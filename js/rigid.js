@@ -176,7 +176,7 @@
         if (!opts.check && apart(A, B)) continue;
         let r, fx;
         // 描くだけのとき：前後が決まっている組は、重なって見えるかどうかだけを調べる
-        const known = !opts.check && opts.loose ? opts.fixed(A, B) : 0;
+        const known = (!opts.check || opts.sure) && opts.loose ? opts.fixed(A, B) : 0;
         if (known) {
           const seen = opts.rest && opts.rest(A, B);
           if (!(seen == null ? meets(A, B) : seen)) continue;

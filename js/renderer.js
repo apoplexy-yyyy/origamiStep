@@ -118,12 +118,12 @@
         res[i].push({ k: q.a.k, t: q.a.t, draw: i > j, ghost: q.ghost });
         res[j].push({ k: q.b.k, t: q.b.t.slice().sort((x, y) => x - y), draw: j > i, ghost: q.ghost });
       }
-      // 手前の層に同じ折りすじが引いてあれば、奥の層の線は引かない（奥の面の白い色が、手前の線のふちからにじむので）
+      // 手前の層の同じ所に折りすじや継ぎ目があれば、奥の層の線は引かない（奥の面の白い色が、手前の線のふちからにじむので）
       const over = [], tol = 0.003;
       for (let i = res.length - 1; i >= 0; i--) {
         const P = sorted[i].pts, mine = [];
         for (const c of res[i]) {
-          if (!c.draw || c.ghost) continue;
+          if (!c.draw) continue;
           const a = onEdge(P, c, 0), b = onEdge(P, c, 1);
           if (over.some((o) => onSeg(a, o, tol) && onSeg(b, o, tol))) c.draw = false;
           else mine.push([a, b]);
