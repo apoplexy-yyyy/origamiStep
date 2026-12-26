@@ -3456,10 +3456,11 @@
     const solve = (h, psi) => {
       const pa = v3(Math.cos(h), 0, Math.sin(h)), aa = v3(Math.cos(psi), Math.sin(psi), 0), u = V3.dot(pa, aa);
       // cross：背・手の先との角度を保つ向き。はじめは上、終わりは2枚の間
-      const D = 1 - u * u, x = D < 1e-12 ? 0.5 : (cA - cP * u) / D, y = D < 1e-12 ? 0.5 : (cP - cA * u) / D, n = V3.cross(aa, pa);
-      const w0 = V3.add(V3.mul(aa, x), V3.mul(pa, y)), r2 = Math.max(0, 1 - V3.dot(w0, w0)), nl = Math.hypot(...n);
-      const up = v3(0, 1, 0), s = nl < 1e-9 ? [0, 0, 0] : V3.mul(n, (V3.dot(n, up) > 0 ? -1 : 1) * Math.sqrt(r2) / nl);
-      const q = nl < 1e-9 ? v3(cP, -Math.sqrt(1 - cP * cP), 0) : V3.add(w0, s);
+      // 閉じきる直前は aa と pa がほとんど同じ向きになる。小さい数どうしの割り算で誤差が広がらないよう、aa と、それに直角な向き pp で表す
+      const n = V3.cross(aa, pa), nl = Math.hypot(...n), gap = V3.sub(pa, aa), cPA = Math.abs(cP - cA) < 1e-6 ? 0 : cP - cA;
+      const pp = nl < 1e-9 ? [0, 0, 0] : V3.mul(V3.sub(pa, V3.mul(aa, u)), 1 / nl), y = nl < 1e-9 ? 0 : (cPA + cA * V3.dot(gap, gap) / 2) / nl;
+      const up = v3(0, 1, 0), s = V3.mul(nl < 1e-9 ? up : V3.mul(n, (V3.dot(n, up) > 0 ? 1 : -1) / nl), -Math.sqrt(Math.max(0, 1 - cA * cA - y * y)));
+      const q = V3.add(V3.add(V3.mul(aa, cA), V3.mul(pp, y)), s);
       const P3 = V3.add(C3, V3.mul(pa, lCP)), A3 = V3.add(C3, V3.mul(aa, lCA)), Q3 = V3.add(C3, V3.mul(q, lCQ));
       // 首の先：背の面の中で、top・cross からの長さを保つ
       const d = [Q3[0] - A3[0], Q3[1] - A3[1]], L = G.len(d), rq = lQT * lQT - Q3[2] * Q3[2], e = (lAT * lAT - rq + L * L) / (2 * L), z = Math.sqrt(Math.max(0, lAT * lAT - e * e));
