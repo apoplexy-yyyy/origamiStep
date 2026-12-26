@@ -4283,10 +4283,11 @@
   }
 
   // strict: 候補をさがすとき用。紙が動かない・ちぎれる形なら、時間のかかる重なり順の計算をせずに、エラーにする
-  function compileStep(facets, step, strict) {
+  // limit（ミリ秒）：重なり順を探すのを、この時間でやめる（編集画面の小さな絵など。見つからなければ、元の決め方のまま）
+  function compileStep(facets, step, strict, limit) {
     const c = compileRaw(facets, step, strict);
     if (strict && (!c.pieces.some((p) => p.moved) || torn(c.pieces, c.post))) throw new Error('この形には折れません');
-    settle(c, step);
+    settle(c, step, limit);
     if (step.inside) c.inside = true;
     if (step.wrap && c.type !== 'reverse') wrapMotion(c, step);
     if (step.open && !c.layerIssue) {
@@ -4426,13 +4427,13 @@
     for (const keep of [sameMotion(P), bothStill(P)]) {
       let clash = false;
       const fixed = (i, j) => { const a = keep(i, j), b = rule(i, j); if (a && b && a !== b) clash = true; return b || a; };
-      const r = O.Layers.solve(post, prefer, fixed, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000 });
+      const r = O.Layers.solve(post, prefer, fixed, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000, until: had && had.until });
       sets.push(clash ? [] : r);
       if (r.length && !clash && r[0].cost < 0.01 && !(max > 1)) break;
     }
     const [a, b] = sets;
     // front があるのに合う順がなければ、動かない紙の順も変えてよいことにする（折ったあとで形を整える手順。下にもぐった紙を表へ出すなど）
-    if (front && !a.length && !(b && b.length)) return O.Layers.solve(post, prefer, rule, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000 });
+    if (front && !a.length && !(b && b.length)) return O.Layers.solve(post, prefer, rule, { max: max || 1, joints: js, conditions, area, order, nodes: known ? 400 : 8000, until: had && had.until });
     if (max > 1) return a.concat(b || []).sort((x, y) => x.cost - y.cost);
     return !b || !b.length || (a.length && a[0].cost < 2 * b[0].cost) ? a : b;
   }
@@ -4497,12 +4498,13 @@
       }
     }
   }
-  function settle(c, step) {
+  function settle(c, step, limit) {
     if (!O.Layers || !c.post || !c.pieces || c.pieces.length !== c.post.length) return;
     if (!['fold', 'collapse', 'petal', 'reverse', 'squash', 'pull', 'refold', 'together'].includes(c.type || step.type || 'fold')) return;
     const js = O.Layers.joints(c.post), had = { js, conditions: O.Layers.conditions(c.post, js) };
     const bad = O.Layers.check(c.post, js, had.conditions);
     if (!bad.length && !step.front) return;
+    if (limit) had.until = performance.now() + limit;
     const r = layerOrders(c, step.front, 1, null, had);
     if (!r.length) {
       if (step.front) throw new Error('重なり順の指定（front）：この見え方は、紙が突き抜けるので、ありえません');
@@ -4513,8 +4515,10 @@
     const still = c.pieces.map((q, k) => k).filter((k) => !c.pieces[k].moved);
     const over = (pts, z, zk) => still.some((k) => zk(k) > z && Math.abs(G.area(O.Rigid.overlap2(pts, c.pieces[k].pts))) > 1e-6);
     const inside = (pc, i) => over(pc.pts, pc.zStart, (k) => c.pieces[k].zStart) && over(c.post[i].pts, r[0].z[i], (k) => r[0].z[k]);
+    // 内側へ折りこむ手順（inside）では、始めに上に紙がある紙（いっしょに動く紙も数える）を、途中だけ手前へ出さない
+    const under = (pc) => step.inside && c.pieces.some((q) => q !== pc && q.zStart > pc.zStart && Math.abs(G.area(O.Rigid.overlap2(pc.pts, q.pts))) > 1e-6);
     c.pieces.forEach((pc, i) => {
-      if (pc.zHold == null) pc.zHold = pc.moved && pc.kind === 'valley' && pc.zLift != null && !inside(pc, i) ? pc.zLift : pc.zStart;
+      if (pc.zHold == null) pc.zHold = pc.moved && pc.kind === 'valley' && pc.zLift != null && !inside(pc, i) && !under(pc) ? pc.zLift : pc.zStart;
       pc.zEnd = r[0].z[i];
       c.post[i].z = r[0].z[i];
     });

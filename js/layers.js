@@ -145,6 +145,7 @@
   //   prefer(i, j)：できればこうしたい前後（+1 = i が上、-1 = j が上、0 = どちらでも）
   //   fixed(i, j) ：必ずこうなる前後（いっしょに動く紙どうしなど。なければ 0）
   //   opts.max   ：求める数（1 なら、prefer にいちばん近いものだけ）
+  //   opts.until ：この時刻（performance.now）になったら、探すのをやめる（画面の小さな絵など、待たせたくないとき）
   // 返り値：[{ z: [面ごとの順位], cost }]（cost の小さい順。なければ空）。out.exact が false なら、探しきれていない
   function solve(facets, prefer, fixed, opts) {
     opts = Object.assign({ max: 1, nodes: 20000 }, opts);
@@ -258,7 +259,7 @@
     let nodes = 0;
     const worst = () => (out.length < opts.max ? Infinity : out[out.length - 1].cost);
     const go = (k) => {
-      if (++nodes > opts.nodes) return;
+      if (++nodes > opts.nodes || (opts.until && performance.now() > opts.until)) { nodes = Math.max(nodes, opts.nodes + 1); return; }
       if (price() >= worst()) return;
       while (k < vars.length && val[vars[k]]) k++;
       if (k === vars.length) {

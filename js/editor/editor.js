@@ -858,7 +858,7 @@
       formJobs.push(function* () {
         if (memo.has(key)) return;
         let post = null;
-        try { post = O.Engine.compileStep(facets, { type: 'fold', folds }).post; } catch (e) { /* 折れない */ }
+        try { post = O.Engine.compileStep(facets, { type: 'fold', folds }, false, 250).post; } catch (e) { /* 折れない */ }
         memo.set(key, post);
       });
     }
@@ -932,6 +932,8 @@
     }).join('')}${btn(!cur.length, [], '<span>指定しない</span>')}</div>
       <small>白い丸の場所に重なっている ${n} 枚です。この線で曲げる紙を選んでください（オレンジがその紙。いくつでも選べます）。</small></div>`;
   }
+  let pickOpen = '';      // 同時に折るものが多い手順で、絵を開いている折り
+  const MANY_FOLDS = 5;   // これ以上を同時に折る手順は、絵をぜんぶ作ると重いので、押したものだけ作る
   function pickHtml(f, obj, p, lab) {
     const note = (t) => `<div class="ef">${lab}<small>${t}</small></div>`;
     const at = obj.at || obj.move, path = p.slice(0, -1);
@@ -943,6 +945,9 @@
     if (!n) return note('「動かす側の点」が紙の上にありません。');
     const own = getAt(doc, path.slice(0, -2));
     if (n > 1 && obj.span && own.type === 'fold') return sheetPickHtml(obj, p, lab, facets, at);
+    if (own.type === 'fold' && own.folds.length >= MANY_FOLDS && n > 1 && pickOpen !== JSON.stringify(p)) {
+      return `<div class="ef">${lab}<span class="ef-btns"><button data-act="pickopen" data-path="${P(p)}">折ったあとの絵を見て選ぶ</button></span><small>${obj.pick && obj.pick.length ? `今の指定：上から${groupName(obj.pick)}` : '今は、この側をぜんぶ折ります。'}</small></div>`;
+    }
     const jobs = formJobs.length;
     const seen = new Set(), cards = [];
     const put = (c) => {
@@ -1537,6 +1542,7 @@
         if (b.dataset.pick) (getAt(doc, folds) || []).forEach((_, k) => matchPick(folds.concat(k)));
         break;
       }
+      case 'pickopen': pickOpen = b.dataset.path; break;
       case 'layers': layersAt = sel; break;
       case 'layerset': { const c = layerList[+b.dataset.n]; if (c && c.front) steps[sel].front = c.front; else delete steps[sel].front; showAfter = true; $('#ed-after').checked = true; break; }
       case 'mirror': { const m = mirrorFold(path, b.dataset.how); if (m) getAt(doc, path.slice(0, -1)).push(m); active = null; break; }
