@@ -36,7 +36,7 @@
   // m: 元の紙の座標 → 今の座標 の対応（(0,0),(1,0),(0,1) の行き先で表す）
   const ID = [[0, 0], [1, 0], [0, 1]];
   const clone = (f) => ({
-    pts: f.pts.map((p) => [p[0], p[1]]), face: f.face, z: f.z, tags: f.tags.slice(), m: f.m || ID, force: f.force, pk: f.pk,
+    pts: f.pts.map((p) => [p[0], p[1]]), face: f.face, z: f.z, tags: f.tags.slice(), m: f.m || ID, force: f.force, pk: f.pk, from: f.from,
   });
   const flipFace = (face) => (face === 'front' ? 'back' : 'front');
   const matchExpr = (f, expr) => expr.split('&').every((t) => f.tags.includes(t.trim()));
@@ -1149,13 +1149,38 @@
     return (pos.d <= neg.d + 1e-9 ? pos : neg).p;
   }
 
+  // 折って戻したあと、折りすじが1本も付かなかった面は、切り分けずに元の1枚へ戻す
+  // （2点の間だけの折りすじでも、動かすためには線の先まで切るので、そのままだと関係のない継ぎ目が残る）
+  function rejoin(facets, work, pieces, marks) {
+    const groups = facets.map(() => []);
+    work.forEach((f, i) => { if (f.from != null) groups[f.from].push(i); });
+    if (work.some((f) => f.from == null)) return pieces;
+    const back = new Map(), drop = new Set();
+    groups.forEach((g, n) => {
+      if (g.length < 2 || g.some((i) => work[i].tags.some((t) => t[0] !== '~' && !facets[n].tags.includes(t)))) return;
+      const poly = origPoly(facets[n]);
+      const inside = (p) => poly.every((q, k) => { const r = poly[(k + 1) % poly.length]; return Math.abs(G.side(p, q, r)) > 1e-7; });
+      const folded = g.some((i) => { const ps = origPoly(work[i]); return ps.some((p, k) => {
+        const q = ps[(k + 1) % ps.length], L = G.len(G.sub(q, p));
+        return L > 1e-5 && inside(G.lerp(p, q, 0.5)) && minus([p, q], marks).reduce((t, x) => t + G.len(G.sub(x[1], x[0])), 0) < L - 1e-5;
+      }); });
+      if (folded) return;
+      const f = clone(facets[n]);
+      unghost([f], marks);
+      back.set(g[0], Object.assign({}, pieces[g[0]], { pts: f.pts, tags: f.tags, m: f.m }));
+      g.slice(1).forEach((i) => drop.add(i));
+    });
+    return pieces.map((p, i) => back.get(i) || p).filter((_, i) => !drop.has(i));
+  }
+
   function compileCrease(facets, step) {
     const subs = (step.folds || [step]).map((sf) => {
       if (sf.move) return sf;
       const move = autoCreaseMove(facets, sf);
       return move ? Object.assign({}, sf, { move }) : sf;
     });
-    let work = facets.map(clone);
+    let work = facets.map((f, n) => Object.assign(clone(f), { from: n }));
+    const marks = [];   // この手順で本当に付いた折りすじ（元の紙の座標）
     markPicks(work, subs);
     subs.forEach((sf, k) => {
       const [a, b] = sf.line;
@@ -1190,10 +1215,11 @@
         const forced = (f) => !!(f.force && f.force.includes(k));
         work = pullConnected(work,
           (f) => forced(f) || (selects(f, sf) && Math.sign(G.side(G.centroid(f.pts), a, b)) === sign),
-          (f) => !forced(f) && !subs.some((s2) => selects(f, s2)),
+          (f) => !forced(f) && !selects(f, sf),   // 折りは1本ずつ順にするので、ほかの折りで動く紙も、つながっていればいっしょに動く
           a, b, sign, [sf.line], (f, cut) => { f.force = (f.force || []).concat([k]); note(f, cut); });
       }
       unghost(work, real);
+      marks.push(...real);
       // 切った線の両側の面に、印を付ける
       for (const c of cuts) for (const f of work) {
         const e = edgeOn({ pts: origPoly(f) }, c[0], c[1]);
@@ -1218,7 +1244,7 @@
       const moved = pieces.filter((p) => p.segOps[k]).map((p) => Object.assign({}, p, { ops: [p.segOps[k]] }));
       return foldGuide(moved, sf, sf.kind || 'valley', 'crease');
     });
-    return { pieces, post: finish(pieces), guides: guides.filter(Boolean), segments: subs.length };
+    return { pieces, post: finish(rejoin(facets, work, pieces, marks)), guides: guides.filter(Boolean), segments: subs.length };
   }
 
   // ---- flip / rotate ------------------------------------------------------
