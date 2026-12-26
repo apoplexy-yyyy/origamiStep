@@ -92,14 +92,21 @@
   };
   const apart = (A, B) => { const a = boxOf(A), b = boxOf(B); return a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]; };
 
+  // 目に見えないほど細い重なり（幅がおよそ 0.0004 未満）。となり合う紙が、遠近感でわずかに重なって見えるだけの所（検査のときだけ、前後を調べない）
+  function hair(ov) {
+    let L = 0;
+    for (let i = 0; i < ov.length; i++) for (let j = i + 1; j < ov.length; j++) L = Math.max(L, G.len(G.sub(ov[i], ov[j])));
+    return Math.abs(G.area(ov)) < L * 4e-4;
+  }
+
   // A と B の前後関係：+1 = A が手前、-1 = B が手前、0 = 重ならない
   // mixed: 重なりの中で前後が入れ替わる（＝どこかで突き抜けている）
   // tol：これより奥行きの差が小さければ同じ平面とみなす（ふだんは TOL_Z）
-  function relation(A, B, tol) {
+  function relation(A, B, tol, skipHair) {
     tol = tol || TOL_Z;
     if (apart(A, B)) return NONE;
     const ov = overlap2(A.p2, B.p2);
-    if (!ov.length || Math.abs(G.area(ov)) < 1e-9) return { rel: 0 };
+    if (!ov.length || Math.abs(G.area(ov)) < 1e-9 || (skipHair && hair(ov))) return { rel: 0 };
     const c = G.centroid(ov);
     // 重なりの内側に少し寄せた点で比べる（辺の上の点は接しているだけのことがある）
     const samples = [c].concat(ov.map((p) => G.lerp(p, c, 0.15)));
@@ -182,7 +189,7 @@
           if (!(seen == null ? meets(A, B) : seen)) continue;
           r = { rel: fx = known };
         } else {
-          r = relation(A, B, opts.tol);
+          r = relation(A, B, opts.tol, opts.check);
           // fixed：前後が決まっている組（重なって見えるときだけ使う）
           fx = r.rel && opts.fixed ? opts.fixed(A, B) : 0;
         }

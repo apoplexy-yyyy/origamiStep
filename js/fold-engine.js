@@ -2131,7 +2131,8 @@
     };
     return cstep.pieces.map((pc) => {
       const tr = T[pc.plate];
-      return { id: pc.id, pc, T: tr, R: tr.R, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
+      // 反転する前の先は、付いている半分と同じ板として動く（裏返って見えるときの前後も、板ごと逆になる）
+      return { id: pc.id, pc, T: tr, R: tr.R, with: !flipped && pc.isTip && T['T' + pc.plate.slice(1)] ? pc.plate.slice(1) : undefined, p3: pc.pts.map((p) => R3.applyT(tr, p)) };
     });
   }
 
@@ -3654,6 +3655,65 @@
     const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3 && Math.abs(p[2]) < 1e-3));
     return fits(0, P) && fits(1, c.post);
   }
+  // 段の線をずらして、外側の部分（たてがみ・頭・しっぽなど）を平らなまま回す（open.turn）。どのコマも平らに折りたたまれた形で、
+  // 段の内側の折り目だけが、前の線から新しい線へすべっていく。外側の部分は、2本の線が交わる点のまわりに回る
+  function turnMotion(c) {
+    const R3 = O.Rigid, P = c.pieces, at3 = (p) => [p[0], p[1], 0];
+    const two = P.find((pc) => pc.moved && pc.ops.length === 2);
+    if (!two || P.some((pc) => pc.moved && pc.ops.length > 2)) return false;
+    // ops は先にかかるほうから：前の線（開く折り目）、新しい線
+    const [V, N] = two.ops, d1 = G.sub(V.b, V.a), d2 = G.sub(N.b, N.a), k = G.cross(d1, d2);
+    if (Math.abs(k) < 1e-9) return false;
+    const C = G.add(V.a, G.mul(d1, G.cross(G.sub(N.a, V.a), d2) / k));
+    const near = (p) => Math.abs(G.side(p, V.a, V.b)) < 1e-6, on = (p) => Math.abs(G.side(p, N.a, N.b)) < 1e-6;
+    // すべる折り目が通る紙は、2本の線の間におさまっていること
+    if (P.some((pc) => pc.moved && pc.ops.length === 1 && !pc.pts.every((p) => near(p) || on(p)))) return false;
+    const vN = G.norm(G.sub(N.b, N.a)), vV = G.norm(G.sub(V.b, V.a));
+    let w = 2 * Math.atan2(G.cross(vV, vN), G.dot(vV, vN));
+    w = Math.atan2(Math.sin(w), Math.cos(w));
+    const C3 = at3(C), over = R3.axisRot(at3(vN), Math.PI);
+    c.opens = true; c.endRanked = true;
+    c.adjSet = new Set(joints(P).map((q) => q.i + '|' + q.j));
+    c.poseAt = (t) => {
+      const R = R3.axisRot([0, 0, 1], w * ease(t)), go = (p) => R3.applyT({ R, c: C3 }, at3(p));
+      const pose = P.map((pc, i) => {
+        const slid = pc.moved && pc.ops.length === 1;
+        return { id: i, pc, at: c.post[i].z, R: slid ? (t < 0.5 ? R3.IDENT : over) : pc.moved ? R : R3.IDENT,
+          p3: pc.pts.map((p) => (!pc.moved || (slid && on(p)) ? at3(p) : go(p))) };
+      });
+      // 前後は折り上がりの順で決める。すべる折り目の紙だけは、細くなって向きが変わるまで、始めの順のままにする
+      const slid = (it) => it.pc.moved && it.pc.ops.length === 1, was = (X, Y) => Math.sign(X.pc.zStart - Y.pc.zStart);
+      pose.tie = (X, Y) => (t < 0.5 && slid(X) + slid(Y) && overlaps(X.pc.pts, Y.pc.pts) ? was(X, Y) : 0);
+      return pose;
+    };
+    const fits = (t, at) => c.poseAt(t).every((it) => it.p3.every((p, v) => G.len(G.sub(p, at[it.id].pts[v])) < 1e-3));
+    return fits(0, P) && fits(1, c.post);
+  }
+  // 手順の inside: true（2つ折りの手前と奥を、同時に内側へ折る）。実物では2枚を少し開いて、手前の紙は手前のまま、奥の紙は奥のまま入れるので、
+  // すれちがわない。重なっている組の前後を、始め（または折り上がり）の順のまま変えない。始めと終わりで前後が変わる組だけは、動きから決める
+  function insideOrder(cstep) {
+    if (cstep.insideMap && cstep.insideMap.post === cstep.post) return cstep.insideMap.map;
+    const P = cstep.pieces, Q = cstep.post, map = new Map();
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      if (!P[i].moved && !P[j].moved) continue;
+      const a = overlaps(P[i].pts, P[j].pts) ? Math.sign(P[i].zStart - P[j].zStart) : 0;
+      const b = overlaps(Q[i].pts, Q[j].pts) ? Math.sign(Q[i].z - Q[j].z) : 0;
+      const v = a && b ? (a === b ? a : 0) : a || b;
+      if (v) { map.set(i + '|' + j, [v, !!a]); map.set(j + '|' + i, [-v, !!a]); }
+    }
+    // 途中でだけ重なる組も、手前のまとまりは手前のまま（まとまりどうしの前後が、ほかの組ですべて同じ向きのとき）
+    const vote = new Map(), gk = (i, j) => P[i].group + '|' + P[j].group;
+    for (const [k, [v]] of map) {
+      const [i, j] = k.split('|').map(Number);
+      if (P[i].moved && P[j].moved && P[i].group !== P[j].group) vote.set(gk(i, j), vote.has(gk(i, j)) && vote.get(gk(i, j)) !== v ? 0 : v);
+    }
+    for (let i = 0; i < P.length; i++) for (let j = 0; j < P.length; j++) {
+      const v = i !== j && P[i].moved && P[j].moved && !map.has(i + '|' + j) && vote.get(gk(i, j));
+      if (v) map.set(i + '|' + j, [v, false]);
+    }
+    cstep.insideMap = { post: Q, map };
+    return map;
+  }
   function swingPose(cstep, w) {
     swingSides(cstep);
     const T = (cstep.swings || [cstep.swing]).map((k, g) => swingPlates(k, Array.isArray(w) ? w[g] : w));
@@ -4209,12 +4269,13 @@
     const c = compileRaw(facets, step, strict);
     if (strict && (!c.pieces.some((p) => p.moved) || torn(c.pieces, c.post))) throw new Error('この形には折れません');
     settle(c, step);
+    if (step.inside) c.inside = true;
     if (step.wrap && c.type !== 'reverse') wrapMotion(c, step);
     if (step.open && !c.layerIssue) {
       // 開く動きが、この形に合わないとき（線を書きかえたあとなど）は、ふつうの動きのままにする
       const keep = Object.assign({}, c);
       let ok = false;
-      try { ok = (step.open.nose ? noseMotion : step.open.neck ? neckMotion : step.open.slim ? slimMotion : step.open.sink ? sinkMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
+      try { ok = (step.open.nose ? noseMotion : step.open.neck ? neckMotion : step.open.slim ? slimMotion : step.open.sink ? sinkMotion : step.open.turn ? turnMotion : openMotion)(c, step.open); } catch (e) { ok = false; }
       if (!ok) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, keep); }
     }
     if (!strict && c.type !== 'sequence' && !c.parts) (c.guides || []).forEach((g) => { if (g.type === 'line' && g.seg) markHidden(c, g); });
@@ -4591,7 +4652,11 @@
       if (cstep.ears) { const w = Math.PI * ease(t); return frameFromPose(cstep, earPose(cstep, w), null, w > Math.PI / 2, opts); }
       // 動き始めと終わりの、座標の丸めと区別がつかないほど小さい角度は、小さな面の前後が乱れるので、わずかに開いた角度（約0.06°）にそろえる
       const w = swingTurns(cstep, t).map((v) => (v > 0 && v < SWING_MIN ? SWING_MIN : v < Math.PI && v > Math.PI - SWING_MIN ? Math.PI - SWING_MIN : v)), pose = swingPose(cstep, w), hid = cstep.swings ? swingHidden(cstep).map : new Map();
-      if (hid.size) pose.tie = (A, B) => {
+      const pair = cstep.inside ? insideOrder(cstep) : null;
+      if (hid.size || pair) pose.tie = (A, B) => {
+        // 始めに重なっていない組は、動き始めのふちの重なり（ごく細い）では決めない
+        const set = pair && pair.get(A.id + '|' + B.id);
+        if (set) return set[1] || t > 0.1 ? set[0] : null;
         const s = A.pc.moved ? 1 : -1, [m, o] = s > 0 ? [A, B] : [B, A], q = hid.get(m.id + '|' + o.id), v = w[m.pc.group || 0];
         return !q ? 0 : q.to && v <= q.to ? s * q.first : q.last && v >= q.from ? s * q.last : 0;
       };
