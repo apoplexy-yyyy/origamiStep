@@ -21,6 +21,7 @@
     if (cfg.type === 'wings') return buildWings(m);
     if (cfg.type === 'pakupaku') return buildPaku(m);
     if (cfg.type === 'fan') return buildFan(m);
+    if (cfg.type === 'bend') return buildBend(m);
     const st = m.states[m.states.length - 1];
     const ys = st.flatMap((f) => f.pts.map((p) => p[1]));
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -51,6 +52,7 @@
     if (v.wings) return frameWings(v, t);
     if (v.paku) return framePaku(v, t);
     if (v.fan) return frameFan(v, t);
+    if (v.bend) return frameBend(v, t);
     const cfg = v.cfg;
     const b = ease(Math.min(1, t / BLEND));
     // 胴体は最初から真下にぶら下げておく（真上から見ると線になるので、平らな図と見た目は同じ）
@@ -93,6 +95,58 @@
     items.sort((a, b2) => a.g - b2.g || a.zt - b2.zt);
     items.forEach((it, i) => { it.z = i; });
     return items;
+  }
+
+  // ---- 折りすじで曲げて立たせる（4本足の動物など）------------------------------
+  // 完成した平らな図は上から見た姿。線（lines）の外側の紙を下へ曲げて、足で立たせる。まん中の紙が背中になる。
+  //   finish3d: { type: 'bend', lines: [{ line: [[x, y], [x, y]], out: [x, y] }], deg: 曲げる角度, tags: { 名前: 角度 }, yaw: 向き, elev: 見下ろす角度 }
+  //     out: 曲げる側の点   tags: その名前の紙だけ、別の角度にする（足の上にかぶさる紙を、少しだけ開いておくときなど）
+  function buildBend(m) {
+    const G = O.G, cfg = m.finish3d, st = m.states[m.states.length - 1];
+    const bb = G.bbox(st.map((f) => f.pts)), c = [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2];
+    const lines = cfg.lines.map(({ line: [a, b], out }) => {
+      const d = G.norm(G.sub(b, a)), n0 = [-d[1], d[0]], n = G.dot(n0, G.sub(out, a)) < 0 ? G.mul(n0, -1) : n0;
+      return { a, b, n, sgn: Math.sign(G.side(out, a, b)) };
+    });
+    const polys = [];
+    const add = (f, pts, k) => {
+      if (!G.isValid(pts)) return;
+      const tag = k < 0 ? null : Object.keys(cfg.tags || {}).find((x) => f.tags.includes(x));
+      polys.push({ id: polys.length, face: f.face, z: f.z, pts, k, deg: tag ? cfg.tags[tag] : cfg.deg || 90, group: k + '|' + (tag || ''), src: O.Engine.paperPts(Object.assign({}, f, { pts })) });
+    };
+    for (const f of st) {
+      let rest = f.pts;
+      lines.forEach((l, k) => {
+        if (!G.isValid(rest)) return;
+        add(f, G.clip(rest, l.a, l.b, l.sgn), k);
+        rest = G.clip(rest, l.a, l.b, -l.sgn);
+      });
+      add(f, rest, -1);
+    }
+    let R = 0;
+    for (const f of st) for (const p of f.pts) R = Math.max(R, G.len(G.sub(p, c)));
+    R *= 1.03;
+    return { bend: true, cfg, c, lines, polys, box: { x0: c[0] - R, y0: c[1] - R * 0.8, x1: c[0] + R, y1: c[1] + R * 0.8 } };
+  }
+
+  function frameBend(v, t) {
+    const G = O.G, cfg = v.cfg, b = ease(Math.min(1, t / BLEND));
+    const elev = (90 - b * (90 - (cfg.elev || 24))) * D, yaw = (b * (cfg.yaw == null ? -25 : cfg.yaw) + Math.max(0, t - BLEND) * SPIN) * D;
+    const se = Math.sin(elev), ce = Math.cos(elev), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    // 模型の座標（x, y, 上向き z）→ 画面と奥行き（大きいほど手前）
+    const view = (x, y, z) => { const x2 = x * cy - y * sy, y2 = x * sy + y * cy; return [x2, y2 * se - z * ce, y2 * ce + z * se]; };
+    const items = v.polys.map((pl) => {
+      const l = v.lines[pl.k], w = b * pl.deg * D;
+      const p3 = pl.pts.map((p) => {
+        const h = l ? G.dot(G.sub(p, l.a), l.n) : 0, q = l ? G.add(p, G.mul(l.n, h * (Math.cos(w) - 1))) : p;
+        return view(q[0] - v.c[0], q[1] - v.c[1], -h * Math.sin(w));
+      });
+      const nz = l ? view(l.n[0] * Math.sin(w), l.n[1] * Math.sin(w), Math.cos(w))[2] : view(0, 0, 1)[2], up = nz >= 0;
+      return { id: pl.id, p3, src: pl.src, rig: pl.group, group: pl.group, flip: !up, zs: pl.z, rank: up ? pl.z : -pl.z,
+        face: up ? pl.face : pl.face === 'front' ? 'back' : 'front', shade: Math.min(1, (1 - Math.abs(nz)) * 0.8) };
+    });
+    O.Rigid.analyze(items, null).order.forEach((i, r) => { items[i].z = r; });
+    return items.map((it) => ({ pts: it.p3.map((p) => [p[0] + v.c[0], p[1] + v.c[1]]), face: it.face, z: it.z, shade: it.shade, src: it.src, rig: it.rig }));
   }
 
   // ---- 羽を広げる（鶴）--------------------------------------------------------

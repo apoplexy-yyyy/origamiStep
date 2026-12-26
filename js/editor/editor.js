@@ -242,7 +242,9 @@
     const md = doc.model;
     const steps = md.steps.slice(0, n == null ? md.steps.length : n).map(clean);
     // 色・難しさ・説明文などは、掲載するときに管理者が決める（ここではサイトの色で表示）
-    return { id: 'draft', name: md.name || '（無題）', color: '#e05a47', level: 1, startFace: md.startFace, paper: paperPts(), steps };
+    const m = { id: 'draft', name: md.name || '（無題）', color: '#e05a47', level: 1, startFace: md.startFace, paper: paperPts(), steps };
+    if (md.finish3d && md.finish3d.type === 'bend' && steps.length === md.steps.length) m.finish3d = md.finish3d;   // 完成形を立体で見せる指定（読み込んだデータにあるとき）
+    return m;
   }
 
   // 必須の項目が埋まっているか。足りなければ理由を返す
