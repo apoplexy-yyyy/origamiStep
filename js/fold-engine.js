@@ -1851,12 +1851,18 @@
       const L = near.dir(l), m = [L[0], L[1]], ml = G.len(m), w = Math.acos(Math.max(-1, Math.min(1, G.dot(l, s) / ml)));
       return mapOf(l, s, L, at2(rot2(G.mul(m, 1 / ml), Math.sign(G.cross(l, s)) * w * (turn == null ? 1 : turn))), o, near.pt(o));
     };
+    // wrap: 'near' … 奥の紙は平らなまま止めておき、手前の束だけを、折り線の上で手前へ開く
+    k.hold = step.wrap === 'near' && k.root.only;
+    if (k.hold) {
+      const q = R3.matVec(R3.axisRot(at2(k.root.b), 0.1), [k.root.r[0] * Math.cos(0.1), k.root.r[1] * Math.cos(0.1), -Math.sin(0.1)]);
+      k.turn = Math.abs(q[2]) < 1e-6 ? 1 : -1;   // 奥の面が、平らな面へもどる向き
+    }
     c.cover = wrapCover(P, k);
     if (k.inside || k.necks.length) c.tuck = wrapTuck(P, c.post, k, k.inside);
     if (k.necks.length) c.tuck0 = wrapTuck(P, P.map((pc) => ({ z: pc.zStart })), k, true);
     c.poseAt = (t) => {
       const up = ease(Math.min(1, t / 0.42)), down = ease(Math.min(1, Math.max(0, (t - 0.58) / 0.42)));
-      const a = WRAP_OPEN * (up - down), over = ease(Math.min(1, Math.max(0, (t - 0.25) / 0.5)));
+      const a = WRAP_OPEN * (k.hold ? 0.5 : 1) * (up - down), over = ease(Math.min(1, Math.max(0, (t - 0.25) / 0.5)));
       const root = k.root, T = {};
       T.R = mapOf(root.b, root.r, at2(root.b), [root.r[0] * Math.cos(a), root.r[1] * Math.cos(a), Math.sin(a)], root.o, at2(root.o));
       let near = T.R;
@@ -1872,8 +1878,15 @@
       T.T = mapOf(k.l, k.s, L, at2(rot2(s, 2 * half * over)), k.o, near.pt(k.o));
       let end = T.T;
       for (const x of k.outs) end = T[x.name] = bend(x, end, 1 - 2 * over);   // 先が裏返ると、その先の曲がりも逆向きになる
+      const HR = k.hold && R3.axisRot(at2(root.b), a * k.turn), hold = (q) => R3.V.add(at2(root.o), R3.matVec(HR, R3.V.sub(q, at2(root.o))));
       const pose = P.map((pc, i) => {
+        if (k.hold && k.zone[i] === 'R' && k.half[i] < 0) return { id: i, pc, bent: false, with: 'RB', R: R3.IDENT, p3: pc.pts.map(at2) };
         const M = T[k.zone[i]], back = k.half[i] < 0, S = [1, 1, -1];
+        if (k.hold) {
+          const mR = back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R, body = k.zone[i] === 'R';
+          return { id: i, pc, bent: body, with: k.zone[i] + (back ? 'B' : 'F'), R: R3.matMul(HR, mR),
+            p3: pc.pts.map((p) => { if (body && root.near(p) <= 0) return at2(p); const q = body ? loose(p) : M.pt(p); return hold(back ? [q[0], q[1], -q[2]] : q); }) };
+        }
         return { id: i, pc, bent: !!loose && k.zone[i] === 'R' && !(root.only && pc.pts.some((p) => root.near(p) > 0 && Math.abs(G.dot(G.sub(p, root.o), root.r)) > 1e-9)), with: k.zone[i] + (back ? 'B' : 'F'), R: back ? M.R.map((row, x) => row.map((v, y) => v * S[x] * S[y])) : M.R,
           p3: pc.pts.map((p) => { const q = loose && k.zone[i] === 'R' ? loose(p) : M.pt(p); return back ? [q[0], q[1], -q[2]] : q; }) };
       });
@@ -1892,6 +1905,11 @@
         pose.sure = root.only;
         pose.tie = (X, Y) => {
           const p = soft(X.id), q = soft(Y.id);
+          // 奥を止めておく形では、先は、止まっている奥の紙の束の手前を通る（始めも終わりも手前にあるもの）
+          if (k.hold && p !== q && k.half[p ? X.id : Y.id] < 0) {
+            const d = Math.sign(X.pc.zStart - Y.pc.zStart);
+            if (d && d === Math.sign(c.post[X.id].z - c.post[Y.id].z)) return d;
+          }
           // 折り線の上だけを開く形では、開かない紙との前後は、始めの重なりのまま
           if (root.only && p && q && k.half[X.id] !== k.half[Y.id]) return k.half[X.id];
           if (root.only && p && q && (far[X.id] || far[Y.id])) return Math.sign(X.pc.zStart - Y.pc.zStart);
@@ -1946,8 +1964,8 @@
   // かぶせ折りの骨組み。この形でなければ、その理由（文字）を返す
   // 胴まで開けない形（しっぽが曲がっているなど）は、折る所の近くだけを開く（soft）。付け根へ向かって開き方が小さくなるので、紙はわずかにたわむ
   function wrapKin(c, step) {
-    const full = wrapKinOf(c, step);
-    if (typeof full !== 'string') return full;
+    const full = step.wrap === 'near' ? '近くだけを開ける形ではありません' : wrapKinOf(c, step);
+    if (step.wrap !== 'near' && typeof full !== 'string') return full;
     for (let m = 3; m >= 0; m--) {
       const k = wrapKinOf(c, step, m);
       if (typeof k !== 'string') return k;
@@ -2090,7 +2108,7 @@
       // 開き方を少しずつ小さくする長さがないとき（すぐそばに、前に折った角があるなど）は、付け根で、折り線の上だけを開く
       // 開く範囲に、曲がった背（手前と奥がつながる所）が入ると、そこで紙が離れてしまうので、そのときも折り線の上だけを開く
       const torn2 = at && spine.some((q) => zone[q.i] === 'R' && zone[q.j] === 'R' && q.seg.some((p) => { const d = G.sub(p, root.o); return Math.abs(G.dot(d, root.r)) > 0.01 && (at[1] - G.dot(d, root.b)) / (at[1] - at[0]) > 0.01; }));
-      const tight = !at || torn2 || Math.abs(at[1] - at[0]) < 0.05;
+      const tight = step.wrap === 'near' || !at || torn2 || Math.abs(at[1] - at[0]) < 0.05;
       if (tight && soft) return '近くだけを開ける長さがありません';
       root.soft = tight ? [0, 1] : at;
       // 開き方（0〜1）。折り線がななめで、背の折れる点より先の側までもどるときは、折り線の上の点だけを開く（首がすぐ胴につながる形で、しっぽなどを開かないように）
